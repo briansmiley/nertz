@@ -325,6 +325,9 @@ const MIGRATIONS: string[] = [
      draft text not null,
      primary key (logged_by, draft)
    ) strict;`,
+  // Existing follows keep receiving pings. An explicit bell belongs to the follow and goes with it on unfollow.
+  `alter table profile add column beacon_all integer not null default 1 check (beacon_all in (0, 1));
+   alter table follow add column bell integer check (bell in (0, 1));`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

@@ -66,6 +66,8 @@ export function deviceIn(said: unknown): Device | null {
 
 export function profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, tableOf, pushKey }: ProfileKeeping) {
   const { ours, who, still, session, body, nobody } = preamble({ accounts, home });
+  // Presence of the default tells the client whether to offer bells, without asking once per person.
+  const profile = (account: Account): Account => pushKey ? account : { ...account, beaconAll: undefined };
   /** The accounts a picture is being read or drawn for. */
   const drawing = new Set<string>();
   return async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
@@ -87,7 +89,7 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     if ((req.method ?? 'GET') === 'GET') {
       const { as, cookies } = await accounts.comeBack(req.headers);
       if (cookies.length) res.setHeader('set-cookie', cookies);
-      return json(res, 200, as ? { ...as.account, session: as.session } : { ways: accounts.ways });
+      return json(res, 200, as ? { ...profile(as.account), session: as.session } : { ways: accounts.ways });
     }
     const asker = await who(req, res, ['GET', 'PUT', 'DELETE']);
     if (!asker) return;
@@ -98,14 +100,15 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       // What is said is changed, and nothing else: a name, cleaned and not empty; a handle, in any case (kept in lower);
       // whether the page is private, yes or no; who one's Beacon pings; one's deck style. A handle that is someone else's, or the site's, is 409, and then
       // nothing is changed. The one it had is free from then on, and its old links lead nowhere.
-      const { name: raw, handle: asked, private: hidden, beacon, deckStyle: chosen, id } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown; beacon?: unknown; deckStyle?: unknown; id?: unknown };
+      const { name: raw, handle: asked, private: hidden, beacon, beaconAll, deckStyle: chosen, id } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown; beacon?: unknown; beaconAll?: unknown; deckStyle?: unknown; id?: unknown };
       if (id !== undefined && id !== me.id) return void nobody(res); // (a window from before AS_HEADER says whose deck style it is so)
       const name = raw === undefined ? undefined : typeof raw === 'string' ? cleanName(raw) : '';
       const handle = asked === undefined ? undefined : typeof asked === 'string' ? handleOf(asked) : null;
       const deckStyle = chosen === undefined ? undefined : parseDeckStyle(chosen);
       const lit = (v: unknown): v is Beacon | undefined => v === undefined || BEACONS.some((b) => b === v);
+      if (beaconAll !== undefined && (typeof beaconAll !== 'boolean' || !pushKey)) return json(res, 400, null);
       const shown = name !== undefined || handle !== undefined || hidden !== undefined;
-      if (name === '' || handle === null || (hidden !== undefined && typeof hidden !== 'boolean') || !lit(beacon) || deckStyle === null || (!shown && beacon === undefined && deckStyle === undefined)) return json(res, 400, null);
+      if (name === '' || handle === null || (hidden !== undefined && typeof hidden !== 'boolean') || !lit(beacon) || deckStyle === null || (!shown && beacon === undefined && beaconAll === undefined && deckStyle === undefined)) return json(res, 400, null);
       // (A name taken first can move the page too: to the name's, where the handle was only the one made for it.)
       if (handle !== undefined && !accounts.rehandle(me.id, handle)) return json(res, 409, null);
       const now: Account = { ...me, ...(handle !== undefined && { handle }) };
@@ -113,8 +116,9 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       if (hidden !== undefined) (accounts.setPrivate(me.id, hidden), (now.private = hidden));
       if (deckStyle !== undefined) (accounts.setDeckStyle(me.id, deckStyle), (now.deckStyle = deckStyle));
       if (beacon !== undefined) (accounts.setBeacon(me.id, beacon), (now.beacon = beacon));
+      if (beaconAll !== undefined) (accounts.setBeaconAll(me.id, beaconAll), (now.beaconAll = beaconAll));
       if (shown) changed(now); // (the tables keep nothing of an account's Beacon or deck style: a window tells its own the look of its cards)
-      return json(res, 200, now);
+      return json(res, 200, profile(now));
     }
     // All of it at once, or none; then the tables. (With its sessions gone, a cookie of theirs is nobody's, in whatever browser.)
     const { id } = asker;
@@ -140,16 +144,35 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     const at = path === PEOPLE_PATH ? null : path.slice(PEOPLE_PATH.length + 1);
     const me = await who(req, res, at === null ? ['GET'] : ['PUT', 'DELETE']);
     if (!me) return;
-    const handle = at === null ? null : handleOf(at);
+    const settingBell = method === 'PUT' && at?.endsWith('/bell');
+    const handle = at === null || settingBell ? null : handleOf(at);
     const them = handle === null ? null : accounts.whose(handle);
-    if (method === 'PUT') {
+    if (method === 'PUT' && !settingBell) {
       if (!them || (them.private && them.id !== me.id)) return json(res, 404, null);
       if (them.id === me.id) return json(res, 400, null);
       accounts.follow(me.id, them.id, true);
     }
     if (method === 'DELETE' && them) accounts.follow(me.id, them.id, false);
     const undo = method === 'DELETE' && at?.startsWith('private/') ? at.slice('private/'.length) : undefined;
+    // Read the body before resolving the follow, so an unfollow or sign-out while it arrives wins.
+    let bell: boolean | null | undefined;
+    if (settingBell) {
+      if (!pushKey) return json(res, 404, null);
+      const sent = await body(req, res, me, MAX_BODY_BYTES);
+      if (!sent) return;
+      const choice = (sent.said as { bell?: unknown } | null)?.bell;
+      if (choice !== null && typeof choice !== 'boolean') return json(res, 400, null);
+      bell = choice;
+    }
     const list = accounts.people(me.id, undo);
+    if (bell !== undefined && at) {
+      const target = at.slice(0, -'/bell'.length);
+      const publicHandle = handleOf(target);
+      const person = list.find((p) => p.following && (p.handle ? p.handle === publicHandle : p.unfollow && `private/${p.unfollow}` === target));
+      if (!person || !accounts.setBell(me.id, person.id, bell)) return json(res, 404, null);
+      if (bell === null) delete person.bell;
+      else person.bell = bell;
+    }
     const query = new URL(req.url ?? '/', 'http://localhost').searchParams;
     if (method === 'GET' && query.has('versus')) {
       const byId = rounds && list.some((p) => p.handle) ? rounds.comparisons(me.id) : null;
@@ -250,6 +273,6 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     }
     const now: Account = { ...me, ...accounts.current(me.id) };
     changed(now);
-    json(res, 200, now);
+    json(res, 200, profile(now));
   }
 }

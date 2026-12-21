@@ -1180,7 +1180,7 @@ of people, for a win percentage, a tie counting half. One choice, kept in the br
 
 `GET /profile/people?list` asks who you follow and who follows you. Following and Followers alone ask for
 `?versus` too, your record against each of them over the rounds played here. Someone whose page is private has
-no handle in the list and no figures. You can still unfollow them in the margin of Following. The game asks
+no handle in the list and no figures. You can still unfollow them in Following. The game asks
 first, as you cannot follow them again while their page is private.
 
 Rounds played offline count too, for whoever was last signed in in that browser as the round ends, whose name the table shows (a sign-in that was good is trusted
@@ -1197,7 +1197,7 @@ and both times answered 200. Played with nobody but bots, they count as such: in
 Humans and bots. Whatever sitting one names, it is kept as one of the account's own, so nobody's rounds go into someone else's.
 
 `/profile` is one's own profile, by one's cookie (`server/profile.ts`): `GET` it (or, for nobody signed in, just the ways
-in: a 200, so that a guest's page load logs no error); `PUT {name?, handle?, private?, beacon?}` a new name to go by, a handle of their own (in any case: kept in
+in: a 200, so that a guest's page load logs no error); `PUT {name?, handle?, private?, beacon?, beaconAll?}` a new name to go by, a handle of their own (in any case: kept in
 lower), whether their page is private, their Beacon (below), or any of them together (anything else, or none, is a 400; a handle someone else
 has, or one kept for the site, is a 409, and then nothing is changed); `DELETE` the account. Changes are taken only from `PUBLIC_URL`.
 Deleting takes the profile, the user, its sessions and its link to Google in one transaction, and leaves their hands and
@@ -1231,6 +1231,15 @@ When someone signed in sits down at a table, those who follow them can be pinged
   that stops once someone else is signed in there, or nobody, signed out in any window, offline too: `settlePush`. The server takes a browser as
   that of the signing in it was turned on in, asks again as each ping goes out, and forgets it once that is over; it is told again each time it is known who is signed in; at most `MAX_DEVICES` to an account). It is off once either end has let go, and until one has, says so and tries again. Turned on, it shows a notification at once ("Notifications are on"): a device that hides
   them says so nowhere else. On an iPhone the game has to be on the Home Screen first, and the row says how.
+- **From** applies to your account on every device. **Everyone I follow** is the default. With **Selected only**,
+  only people whose bells you turn on can trigger a ping. Tap a bell in Following, on a profile or beside Follow
+  at the table to change it for one person. Tap an opponent’s name during a round to find both controls.
+  A bell saves your preference even if they never send. Their Send choice stays private. Receive off silences every bell on that device.
+
+The default is `beaconAll` on your profile. A follow inherits it unless you set a bell.
+`PUT /profile/people/<handle>/bell?list` takes `{bell: true | false | null}` and returns the updated list.
+For a private page use `private/<unfollow>` in place of the handle. Toggling back to the default sends null.
+Changing the default preserves exceptions. Unfollowing clears the choice.
 
 A ping goes out when someone with their Beacon on comes to a **public** table with a seat free, by opening it or
 joining it: never for a private table (a new table's first eight seconds, its host's time to make it private, are

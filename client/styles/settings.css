@@ -477,6 +477,11 @@ label.check {
     0 0 6px 1px var(--marigold);
 }
 
+.beacon .faces [role='radiogroup'] {
+  flex-wrap: wrap;
+  row-gap: 0.35rem;
+}
+
 .beacon .faces button:disabled {
   opacity: 0.45;
   cursor: default;

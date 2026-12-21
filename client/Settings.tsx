@@ -25,7 +25,7 @@ import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
 import { Results } from './Sheet';
 import { UsageSlip } from './Usage';
-import { setBeacon, signedIn, useAccount } from './account';
+import { setBeacon, setBeaconAll, signedIn, useAccount } from './account';
 import { usePush } from './push';
 import { useRemembered } from './who';
 import { fitting } from './fittings';
@@ -121,6 +121,7 @@ function YourBeacon({ you }: { you: Account }) {
           Send or receive a notification when you or people you follow open or join a public table.
           <span className="line">Mutuals: only followers you follow back.</span>
           <span className="line">Receive is for this device only.</span>
+          <span className="line">Choose a default for all devices. Tap a bell in Following to change it for one person.</span>
         </Info>
       </h3>
       <span id="beacon-send">Send</span>
@@ -156,6 +157,20 @@ function YourBeacon({ you }: { you: Account }) {
             </div>
           </>
         )
+      )}
+      {you.beaconAll !== undefined && (
+        <>
+          <span id="beacon-from">From</span>
+          <div className="faces">
+            <span role="radiogroup" aria-labelledby="beacon-from">
+              {([true, false] as const).map((all) => (
+                <button key={String(all)} type="button" role="radio" aria-checked={you.beaconAll === all} className={you.beaconAll === all ? 'on' : ''} onClick={() => void setBeaconAll(all)}>
+                  {all ? 'Everyone I follow' : 'Selected only'}
+                </button>
+              ))}
+            </span>
+          </div>
+        </>
       )}
     </div>
   );

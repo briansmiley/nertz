@@ -270,6 +270,82 @@ describe('beacon, end to end', () => {
     expect(pushed).toEqual([{ device: deviceOf('bob'), ping: { name: 'Ada', code: table.code, url: `/?room=${table.code}` } }]);
   });
 
+  it('filters pings by each receiver’s bell or default, within what the sender allows', async () => {
+    await start();
+    const [ada, bob, cyd] = [await signedIn(ADA), await signedIn(BOB), await signedIn(CYD)];
+    const path = '/profile/people/ada';
+    for (const [follower, whose] of [[bob, 'bob'], [cyd, 'cyd']] as const) {
+      expect(await put(follower, path)).toBe(200);
+      await takes(follower, whose);
+    }
+    expect(await (await bob.ask('/profile')).json()).toMatchObject({ beaconAll: true });
+    expect(await put(bob, path + '/bell', { bell: false })).toBe(200);
+    expect(await put(cyd, '/profile', { beaconAll: false })).toBe(200);
+    expect(await (await cyd.ask('/profile')).json()).toMatchObject({ beaconAll: false });
+    await put(ada, '/profile', { beacon: 'followers' });
+    await opens(ada, 'Ada'); // Bob muted Ada and Cyd picks people individually.
+    await put(ada, '/profile', { beacon: 'mutuals' });
+    expect(await put(cyd, path + '/bell', { bell: true })).toBe(200);
+    await opens(ada, 'Ada'); // Ada has not followed Cyd back.
+    await put(ada, '/profile/people/cyd');
+    const first = await opens(ada, 'Ada');
+    await vi.waitFor(() => expect(pushed).toHaveLength(1));
+    expect(pushed[0]).toMatchObject({ device: deviceOf('cyd'), ping: { code: first.code } });
+    await put(ada, '/profile', { beacon: 'followers' });
+    expect(await put(bob, path + '/bell', { bell: null })).toBe(200);
+    const second = await opens(ada, 'Ada');
+    await vi.waitFor(() => expect(pushed).toHaveLength(2));
+    expect(pushed[1]).toMatchObject({ device: deviceOf('bob'), ping: { code: second.code } });
+  });
+
+  it('keeps the choice private and on the follow only, even if the page goes private', async () => {
+    await start();
+    const [ada, bob] = [await signedIn(ADA), await signedIn(BOB)];
+    const path = '/profile/people/ada';
+    const list = async (browser: Browser) => (await (await browser.ask('/profile/people?list')).json()) as { bell?: boolean; unfollow?: string }[];
+    expect(await put(bob, '/profile', { beaconAll: 0 })).toBe(400);
+    expect(await put(bob, path + '/bell', { bell: true })).toBe(404);
+    expect(await list(bob)).toEqual([]);
+    await put(bob, path);
+    for (const value of [{}, { bell: 'off' }, { bell: 0 }]) expect(await put(bob, path + '/bell', value)).toBe(400);
+    expect((await bob.ask(path + '/bell', { bell: true }, { method: 'PUT', origin: 'https://evil.example' })).status).toBe(403);
+    expect(await put(bob, path + '/bell', { bell: true })).toBe(200); // even with Send and Receive off
+    await put(bob, path);
+    expect((await list(bob))[0]).toMatchObject({ bell: true });
+    expect((await list(ada))[0]).not.toHaveProperty('bell');
+    expect(rows(join(dir, 'nertz.db'), 'device')).toHaveLength(0);
+    await put(ada, '/profile', { private: true });
+    expect(await put(bob, path + '/bell', { bell: false })).toBe(404);
+    const key = (await list(bob))[0]!.unfollow;
+    expect(await put(bob, `/profile/people/private/${key}/bell`, { bell: false })).toBe(200);
+    expect((await list(bob))[0]).toMatchObject({ handle: null, bell: false });
+    await put(ada, '/profile', { private: false });
+    await bob.ask(path, undefined, { method: 'DELETE' });
+    expect(await put(bob, path + '/bell', { bell: false })).toBe(404);
+    await put(bob, path);
+    expect((await list(bob))[0]).not.toHaveProperty('bell');
+  });
+
+  it('keeps both kinds of exception when the default changes and never subscribes a device by changing a bell', async () => {
+    await start();
+    const [ada, bob, cyd] = [await signedIn(ADA), await signedIn(BOB), await signedIn(CYD)];
+    await put(bob, '/profile/people/ada');
+    await put(bob, '/profile/people/cyd');
+    await put(bob, '/profile/people/ada/bell', { bell: false });
+    await put(bob, '/profile', { beaconAll: false });
+    await put(bob, '/profile/people/cyd/bell', { bell: true });
+    await put(bob, '/profile', { beaconAll: true });
+    await put(ada, '/profile', { beacon: 'followers' });
+    await put(cyd, '/profile', { beacon: 'followers' });
+    await opens(cyd, 'Cyd');
+    await takes(bob, 'bob');
+    await opens(ada, 'Ada');
+    await put(bob, '/profile', { beaconAll: false });
+    const allowed = await opens(cyd, 'Cyd');
+    await vi.waitFor(() => expect(pushed).toHaveLength(1));
+    expect(pushed[0]).toMatchObject({ device: deviceOf('bob'), ping: { code: allowed.code } });
+  });
+
   it('set to mutuals pings only the followers they follow back; and nobody twice within the hour', async () => {
     await start();
     const [ada, bob, cyd] = [await signedIn(ADA), await signedIn(BOB), await signedIn(CYD)];

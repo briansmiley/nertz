@@ -270,6 +270,28 @@
   stroke-linejoin: round;
 }
 
+/* The same bell on paper and on felt. Inherited choices are quieter. */
+button.bell {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+button.bell svg {
+  width: 21px;
+  height: 21px;
+}
+
+button.bell[data-default]:not(:hover, :focus-visible) svg {
+  opacity: 0.72;
+}
+
 /* In its place, for someone not signed in: a G, a mark and no button, staying as quiet under the pointer. */
 .follow.small.guest {
   padding: 0;
