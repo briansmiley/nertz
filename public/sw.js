@@ -124,10 +124,21 @@ self.addEventListener('fetch', (e) => {
 /** The game's icon as this site wears it: plain in production, and with a wrench anywhere else (index.html says the same of the page's; client/sw.test.ts holds the two to one list). */
 const ICON = ['nertz.binarysmile.com', 'nertz.fly.dev'].includes(self.location.hostname) ? '/icon-512.png' : '/icon-512-dev.png';
 
-// A ping: `{ title, body, url }`, `url` a path of this site's. One of the same table takes the place of the last.
+// A ping: `{ pings: [{ title, body, url }] }`, every table this browser's own may be called to just now (server/beacon.ts
+// `sent`), `url` a path of this site's. What is shown is made to say that and no more: a table it does not name is
+// over, and its notification goes; one that says what is shown already is left alone, not shown again. A push has to
+// show something, so if nothing is new the first is shown again.
 self.addEventListener('push', (e) => {
-  const ping = e.data?.json();
-  if (ping?.title) e.waitUntil(self.registration.showNotification(ping.title, { body: ping.body, icon: ICON, tag: ping.url, data: ping.url }));
+  const pings = e.data?.json()?.pings;
+  if (!Array.isArray(pings) || pings.length === 0) return;
+  e.waitUntil(
+    (async () => {
+      const shown = await self.registration.getNotifications().catch(() => []);
+      for (const was of shown) if (!pings.some((ping) => ping.url === was.tag)) was.close();
+      const news = pings.filter((ping) => !shown.some((was) => was.tag === ping.url && was.title === ping.title && was.body === ping.body));
+      for (const ping of news.length ? news : pings.slice(0, 1)) await self.registration.showNotification(ping.title, { body: ping.body, icon: ICON, tag: ping.url, data: ping.url });
+    })(),
+  );
 });
 
 // The push service has given this browser another address, or taken the one it had: the server is told which it was and

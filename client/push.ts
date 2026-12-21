@@ -101,6 +101,16 @@ export const settlePush = (who: string | null): Promise<void> =>
   });
 onWho((you) => void settlePush(you?.id ?? null).catch(() => {}));
 
+/** The game is looked at: whatever its pings showed has been seen, and goes. */
+export async function seen(): Promise<void> {
+  for (const shown of (await (await worker())?.getNotifications().catch(() => [])) ?? []) shown.close();
+}
+if (typeof document !== 'undefined') {
+  const look = (): void => void (document.visibilityState === 'visible' && seen().catch(() => {}));
+  document.addEventListener('visibilitychange', look);
+  look();
+}
+
 /** Whether `had` was made with the server's `key`: one made with another takes none of its pings. */
 function madeWith(had: PushSubscription, key: string): boolean {
   const its = had.options?.applicationServerKey;

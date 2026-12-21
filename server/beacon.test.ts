@@ -8,7 +8,7 @@ import { MAX_PLAYERS } from '../shared/protocol';
 import type { Device } from '../shared/types';
 import { generateVAPIDKeys, sendNotification, WebPushError } from 'web-push';
 import { MAX_DEVICES } from './accounts';
-import { byPush, openBeacon, PING_EVERY_MS, pushFromEnv, said, type Ping, type Push } from './beacon';
+import { byPush, openBeacon, PING_EVERY_MS, PING_WAIT_MS, pushFromEnv, said, sent, type Calling, type Ping, type Push } from './beacon';
 import { startServer, type NertzServer } from './index';
 import { deviceIn } from './profile';
 import type { Room } from './room';
@@ -75,6 +75,10 @@ describe('a table, as a beacon sees it', () => {
 describe('pings, counted', () => {
   /** Nobody's page has a name: whoever sat down goes by theirs at the table. */
   const as = { current: () => null, takes: () => true };
+  /** A table `accounts` are at, each going by their account's name with a capital, and nobody else. */
+  const table = (code: string, ...accounts: string[]): Calling => ({ code, callers: accounts.map((account) => ({ account, name: account[0]!.toUpperCase() + account.slice(1) })), present: () => false });
+  /** Long enough for those who wait for nothing to be pinged. */
+  const told = (): Promise<void> => new Promise((done) => setTimeout(done, 5));
 
   // SMI-711: with the push service down as someone sat down, nobody could be told of them for an hour.
   it('counts one that reached none of a follower\'s browsers as none, and one that reached any of them', async () => {
@@ -83,11 +87,11 @@ describe('pings, counted', () => {
     const push = vi.fn<Push>(async (device) => {
       if (down.includes(device)) throw new Error('down');
     });
-    const beacon = openBeacon({ accounts: { ...as, pinged: () => [{ id: 'bob', devices: [DEVICE, OTHER] }], unsubscribe: () => {} }, push });
+    const beacon = openBeacon({ accounts: { ...as, pinged: () => [{ id: 'bob', devices: [DEVICE, OTHER] }], unsubscribe: () => {} }, push, tables: () => [table('ABCD', 'ada')], wait: 0 });
     const pings = async (): Promise<number> => {
       push.mockClear();
-      beacon.ping('ada', 'Ada', 'ABCD', () => false);
-      await new Promise((turn) => setImmediate(turn));
+      beacon.ping('ada');
+      await told();
       return push.mock.calls.length;
     };
     expect(await pings()).toBe(2);
@@ -100,15 +104,15 @@ describe('pings, counted', () => {
     const devices = Array.from({ length: 25 }, (_, i) => ({ ...DEVICE, endpoint: `${DEVICE.endpoint}${i}` }));
     let [on, most] = [0, 0];
     const names = new Set<string>();
-    const push: Push = async (_, ping) => {
-      names.add(ping.name);
+    const push: Push = async (_, pings) => {
+      for (const ping of pings) for (const name of ping.names) names.add(name);
       most = Math.max(most, ++on);
       await new Promise((turn) => setImmediate(turn));
       on--;
       done++;
     };
     let done = 0;
-    openBeacon({ accounts: { takes: () => true, current: () => ({ name: 'Ada' }) as never, pinged: () => devices.map((d, i) => ({ id: `f${i}`, devices: [d] })), unsubscribe: () => {} }, push }).ping('ada', 'not Bob', 'ABCD', () => false);
+    openBeacon({ accounts: { takes: () => true, current: () => ({ name: 'Ada' }) as never, pinged: () => devices.map((d, i) => ({ id: `f${i}`, devices: [d] })), unsubscribe: () => {} }, push, tables: () => [{ ...table('ABCD', 'ada'), callers: [{ account: 'ada', name: 'not Bob' }] }], wait: 0 }).ping('ada');
     await vi.waitFor(() => expect(done).toBe(25));
     expect([most, [...names]]).toEqual([10, ['Ada']]);
   });
@@ -120,11 +124,12 @@ describe('pings, counted', () => {
     const wait = new Promise<void>((ok) => (go = ok));
     const push = vi.fn<Push>(() => wait);
     let out = false;
-    const beacon = openBeacon({ accounts: { ...as, takes: (id) => !(out && id === 'f10'), pinged: () => devices.map((d, i) => ({ id: `f${i}`, devices: [d] })), unsubscribe: () => {} }, push });
-    beacon.ping('ada', 'Ada', 'ABCD', () => false);
+    const beacon = openBeacon({ accounts: { ...as, takes: (id) => !(out && id === 'f10'), pinged: () => devices.map((d, i) => ({ id: `f${i}`, devices: [d] })), unsubscribe: () => {} }, push, tables: () => [table('ABCD', 'ada')], wait: 0 });
+    beacon.ping('ada');
+    await told();
     out = true;
     go();
-    await new Promise((done) => setTimeout(done, 5));
+    await told();
     expect(push).toHaveBeenCalledTimes(10);
   });
 
@@ -148,36 +153,87 @@ describe('pings, counted', () => {
 
   it('pings each follower of someone once an hour, at every browser they take them on, and forgets a browser that is gone', async () => {
     let at = 0;
-    const nobody = () => false;
+    let tables = [table('ABCD', 'ada')];
     const OTHER: Device = { ...DEVICE, endpoint: 'https://fcm.googleapis.com/send/other' };
-    const pushed: { device: Device; ping: Ping }[] = [];
+    const pushed: { device: Device; pings: Ping[] }[] = [];
     const unsubscribe = vi.fn<(account: string, endpoint: string, auth?: string) => void>();
     const accounts = { ...as, pinged: () => [{ id: 'bob', devices: [DEVICE, OTHER] }], unsubscribe };
-    const beacon = openBeacon({ accounts, push: async (device, ping) => (pushed.push({ device, ping }), device === OTHER ? 'gone' : undefined), now: () => at });
+    const beacon = openBeacon({ accounts, push: async (device, pings) => (pushed.push({ device, pings }), device === OTHER ? 'gone' : undefined), tables: () => tables, wait: 0, now: () => at });
+    const comes = async (account: string): Promise<void> => (beacon.ping(account), told());
 
-    beacon.ping('ada', 'Ada', 'ABCD', nobody);
-    beacon.ping('ada', 'Ada', 'WXYZ', nobody); // (left, and sat down somewhere else)
-    expect(pushed).toEqual([DEVICE, OTHER].map((device) => ({ device, ping: { name: 'Ada', code: 'ABCD', url: '/?room=ABCD' } })));
-    expect(said(pushed[0]!.ping)).toBe('Ada is at a table');
+    await comes('ada');
+    tables = [table('WXYZ', 'ada')];
+    await comes('ada'); // (left, and sat down somewhere else)
+    expect(pushed).toEqual([DEVICE, OTHER].map((device) => ({ device, pings: [{ names: ['Ada'], code: 'ABCD', url: '/?room=ABCD' }] })));
     await vi.waitFor(() => expect(unsubscribe.mock.calls).toEqual([['bob', OTHER.endpoint, OTHER.auth]])); // (as it was tried, and no other)
 
     at = PING_EVERY_MS - 1;
-    beacon.ping('ada', 'Ada', 'WXYZ', nobody);
+    await comes('ada');
     expect(pushed).toHaveLength(2);
-    beacon.ping('cyd', 'Cyd', 'WXYZ', nobody); // (someone else they follow is counted apart)
+    tables = [table('WXYZ', 'ada', 'cyd')];
+    await comes('cyd'); // (someone else they follow is counted apart; and whoever is there still is told of with them)
     expect(pushed).toHaveLength(4);
+    expect(pushed[3]!.pings).toEqual([{ names: ['Ada', 'Cyd'], code: 'WXYZ', url: '/?room=WXYZ' }]);
     at = PING_EVERY_MS;
-    beacon.ping('ada', 'Ada', 'WXYZ', nobody);
-    expect(pushed.map((m) => m.ping.code)).toEqual(['ABCD', 'ABCD', 'WXYZ', 'WXYZ', 'WXYZ', 'WXYZ']);
+    await comes('ada');
+    expect(pushed).toHaveLength(6);
   });
 
-  it('does not ping someone at the table already, nor count it as one', () => {
+  it('says who is at a table, however many', () => {
+    const of = (...names: string[]) => said({ names });
+    expect([of('Ada'), of('Ada', 'Bob'), of('Ada', 'Bob', 'Cyd'), of('Ada', 'Bob', 'Cyd', 'Dee', 'Eve')]).toEqual(['Ada is at a table', 'Ada and Bob are at a table', 'Ada, Bob and Cyd are at a table', 'Ada, Bob and 3 others are at a table']);
+    expect(sent([{ names: ['Ada', 'Bob'], code: 'ABCD', url: '/?room=ABCD' }])).toEqual({ pings: [{ title: 'Ada and Bob are at a table', body: 'Table ABCD', url: '/?room=ABCD' }] });
+  });
+
+  it('does not ping someone at the table already, nor count it as one', async () => {
     const push = vi.fn<Push>(async () => {});
-    const beacon = openBeacon({ accounts: { ...as, pinged: () => [{ id: 'bob', devices: [DEVICE] }], unsubscribe: () => {} }, push });
-    beacon.ping('ada', 'Ada', 'ABCD', (id) => id === 'bob');
+    let tables: Calling[] = [{ ...table('ABCD', 'ada'), present: (id) => id === 'bob' }];
+    const beacon = openBeacon({ accounts: { ...as, pinged: () => [{ id: 'bob', devices: [DEVICE] }], unsubscribe: () => {} }, push, tables: () => tables, wait: 0 });
+    beacon.ping('ada');
+    await told();
     expect(push).not.toHaveBeenCalled();
-    beacon.ping('ada', 'Ada', 'WXYZ', () => false);
+    tables = [table('WXYZ', 'ada')];
+    beacon.ping('ada');
+    await told();
     expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a moment after', () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+    const bob = { ...as, pinged: () => [{ id: 'bob', devices: [DEVICE] }], unsubscribe: () => {} };
+
+    it('tells of those who sit down together in the one ping, and of every table there is to be called to', async () => {
+      const push = vi.fn<Push>(async () => {});
+      let tables: Calling[] = [];
+      const beacon = openBeacon({ accounts: bob, push, tables: () => tables });
+      tables = [table('OLDR', 'eve'), table('ABCD', 'ada')];
+      beacon.ping('ada');
+      await vi.advanceTimersByTimeAsync(PING_WAIT_MS / 2);
+      tables = [table('OLDR', 'eve'), table('ABCD', 'ada', 'cyd', 'dee')];
+      beacon.ping('cyd');
+      beacon.ping('dee');
+      expect(push).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(PING_WAIT_MS / 2);
+      // (The table someone just came to first; then the one whoever was pinged of before is at still.)
+      expect(push.mock.calls).toEqual([[DEVICE, [{ names: ['Ada', 'Cyd', 'Dee'], code: 'ABCD', url: '/?room=ABCD' }, { names: ['Eve'], code: 'OLDR', url: '/?room=OLDR' }]]]);
+      await vi.advanceTimersByTimeAsync(PING_WAIT_MS * 2);
+      expect(push).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells nobody of someone gone by then, nor counts it; and names only those whose Beacon reaches them', async () => {
+      const push = vi.fn<Push>(async () => {});
+      let tables: Calling[] = [table('ABCD', 'ada')];
+      const beacon = openBeacon({ accounts: { ...bob, pinged: (account) => (account === 'off' ? [] : bob.pinged()) }, push, tables: () => tables });
+      beacon.ping('ada');
+      tables = [table('OLDR', 'eve')]; // (Ada left; Eve, there all along, is no news)
+      await vi.advanceTimersByTimeAsync(PING_WAIT_MS);
+      expect(push).not.toHaveBeenCalled();
+      tables = [table('ABCD', 'ada', 'off')];
+      beacon.ping('ada');
+      await vi.advanceTimersByTimeAsync(PING_WAIT_MS);
+      expect(push.mock.calls).toEqual([[DEVICE, [{ names: ['Ada'], code: 'ABCD', url: '/?room=ABCD' }]]]);
+    });
   });
 
   it('forgets a browser its push service says is gone, and no other; and never logs where one is reached', async () => {
@@ -187,7 +243,7 @@ describe('pings, counted', () => {
     const refusal = (status: number) => new WebPushError('refused', status, {}, 'body', DEVICE.endpoint);
     for (const [i, err] of [refusal(410), refusal(404), refusal(403), Object.assign(new Error(DEVICE.endpoint), { code: 'ECONNRESET' })].entries()) {
       vi.mocked(sendNotification).mockRejectedValueOnce(err);
-      openBeacon({ accounts: { ...as, pinged: () => [{ id: 'bob', devices: [DEVICE] }], unsubscribe }, push }).ping('ada', 'Ada', 'ABCD', () => false);
+      openBeacon({ accounts: { ...as, pinged: () => [{ id: 'bob', devices: [DEVICE] }], unsubscribe }, push, tables: () => [table('ABCD', 'ada')], wait: 0 }).ping('ada');
       await vi.waitFor(() => expect(log).toHaveBeenCalledTimes(i + 1));
     }
     expect(unsubscribe).toHaveBeenCalledTimes(2);
@@ -210,7 +266,8 @@ describe('beacon, end to end', () => {
   const LIST_AFTER_MS = 120;
   let server: NertzServer;
   let dir: string;
-  let pushed: { device: Device; ping: Ping }[];
+  /** Each ping sent, with the tables it told of by their codes. */
+  let pushed: { device: Device; pings: Ping[]; codes: string[] }[];
   let clients: Client[];
   const signedIn = async (who: Googler): Promise<Browser> => {
     const browser = new Browser(server.port);
@@ -237,7 +294,8 @@ describe('beacon, end to end', () => {
       accounts: ACCOUNTS,
       listAfterMs: options.listAfterMs ?? 0,
       push: options.push === false ? null : { publicKey: 'the-public-key', privateKey: 'the-private-key', subject: 'mailto:nertz@example.com' },
-      ...(options.push !== false && { pings: async (device, ping) => void pushed.push({ device, ping }) }),
+      pingWaitMs: 0,
+      ...(options.push !== false && { pings: async (device, pings) => void pushed.push({ device, pings, codes: pings.map((ping) => ping.code) }) }),
     });
   };
 
@@ -266,8 +324,8 @@ describe('beacon, end to end', () => {
     expect(await put(ada, '/profile', { beacon: 'followers' })).toBe(200);
     const table = await opens(ada, 'Ada');
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
-    // Only that table, and only to Bob: Cyd follows her too, and takes no pings.
-    expect(pushed).toEqual([{ device: deviceOf('bob'), ping: { name: 'Ada', code: table.code, url: `/?room=${table.code}` } }]);
+    // Only to Bob: Cyd follows her too, and takes no pings. Of each table she is at, by the name her page goes by.
+    expect(pushed).toEqual([{ device: deviceOf('bob'), pings: expect.arrayContaining([{ names: ['Ada'], code: table.code, url: `/?room=${table.code}` }]), codes: expect.arrayContaining([table.code]) }]);
   });
 
   it('filters pings by each receiver’s bell within what the sender allows', async () => {
@@ -289,12 +347,12 @@ describe('beacon, end to end', () => {
     await put(ada, '/profile/people/cyd');
     const first = await opens(ada, 'Ada');
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
-    expect(pushed[0]).toMatchObject({ device: deviceOf('cyd'), ping: { code: first.code } });
+    expect(pushed[0]).toMatchObject({ device: deviceOf('cyd'), codes: expect.arrayContaining([first.code]) });
     await put(ada, '/profile', { beacon: 'followers' });
     expect(await put(bob, path + '/bell', { bell: true })).toBe(200);
     const second = await opens(ada, 'Ada');
     await vi.waitFor(() => expect(pushed).toHaveLength(2));
-    expect(pushed[1]).toMatchObject({ device: deviceOf('bob'), ping: { code: second.code } });
+    expect(pushed[1]).toMatchObject({ device: deviceOf('bob'), codes: expect.arrayContaining([second.code]) });
   });
 
   it('keeps the choice private and on the follow only, even if the page goes private', async () => {
@@ -355,7 +413,7 @@ describe('beacon, end to end', () => {
     await opens(ada, 'Ada');
     const allowed = await opens(cyd, 'Cyd');
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
-    expect(pushed[0]).toMatchObject({ device: deviceOf('bob'), ping: { code: allowed.code } });
+    expect(pushed[0]).toMatchObject({ device: deviceOf('bob'), codes: expect.arrayContaining([allowed.code]) });
   });
 
   it('set to mutuals pings only the followers they follow back; and nobody twice within the hour', async () => {
@@ -369,13 +427,13 @@ describe('beacon, end to end', () => {
     expect(await put(ada, '/profile', { beacon: 'mutuals' })).toBe(200);
     const first = await opens(ada, 'Ada');
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
-    expect(pushed[0]).toMatchObject({ device: deviceOf('bob'), ping: { code: first.code } });
+    expect(pushed[0]).toMatchObject({ device: deviceOf('bob'), codes: expect.arrayContaining([first.code]) });
 
     // To every follower: Cyd is pinged now, and Bob was within the hour.
     expect(await put(ada, '/profile', { beacon: 'followers' })).toBe(200);
     const second = await opens(ada, 'Ada');
     await vi.waitFor(() => expect(pushed).toHaveLength(2));
-    expect(pushed[1]).toMatchObject({ device: deviceOf('cyd'), ping: { code: second.code } });
+    expect(pushed[1]).toMatchObject({ device: deviceOf('cyd'), codes: expect.arrayContaining([second.code]) });
   });
 
   // SMI-711: signed out offline, or with the word that it takes no more lost on the way, a browser went on being pinged.
@@ -423,7 +481,7 @@ describe('beacon, end to end', () => {
     const open = await opens(ada, 'Ada');
     expect(pushed).toEqual([]);
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
-    expect(pushed[0]).toMatchObject({ device: deviceOf('bob'), ping: { code: open.code } });
+    expect(pushed[0]).toMatchObject({ device: deviceOf('bob'), codes: expect.arrayContaining([open.code]) });
   });
 
   it('takes a browser only from whoever is signed in, from a page of ours, until it says no more; and has no key to give without one set', async () => {

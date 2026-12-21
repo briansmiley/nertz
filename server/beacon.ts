@@ -3,8 +3,12 @@
 // they follow back, or every follower); a ping arrives at each browser a receiver turned them on in (web push; server/accounts.ts `pinged`),
 // and at none unless they did.
 //
-// A room says who has come to it (`RoomOptions.came`) and whether their followers may be called there (`Room.calls`:
-// never to a private table, nor a full one); the server waits out a new table's first moments, its host's time to make
+// What is sent is not that one sitting down but how things stand a moment after it: every table the receiver may be
+// called to just then, each with all of those they follow who are at it. So several who sit down together are one
+// ping, and a browser that shows what the last one says shows no table that is over (public/sw.js).
+//
+// A room says who has come to it (`RoomOptions.came`) and who of it followers may be called by (`Room.callers`:
+// nobody at a private table, nor a full one); the server waits out a new table's first moments, its host's time to make
 // it private (server/index.ts). What is here is the rest: who it goes to, how often, and the sending.
 import { createECDH } from 'node:crypto';
 import { getVapidHeaders, sendNotification, WebPushError } from 'web-push';
@@ -20,21 +24,41 @@ const PING_KEPT_S = 10 * 60;
 /** How many pings are on their way at once. Each is sealed for its browser first, which is the game's time: the rest wait, a batch at a time, with the game having its turn between. */
 const AT_ONCE = 10;
 
-/** A ping: who is at a table, by the name their page goes by (theirs at the table, if it has none), and where that table is: a path of this site's. */
+/** How long whoever is to be pinged waits to be: those who sit down meanwhile are told of in the one ping. */
+export const PING_WAIT_MS = 20_000;
+/** The most tables one ping tells of: those someone just came to first. */
+const PING_TABLES = 6;
+
+/** A table followers may be called to just now (server/index.ts says which), and who of it they may be called by: each by their account and the name they go by there. */
+export interface Calling {
+  code: string;
+  callers: { account: string; name: string }[];
+  /** Whether `account` is at it already: nobody is called to where they are. */
+  present(account: string): boolean;
+}
+
+/** A table, as one receiver is told of it: who of those they follow is at it, by the names their pages go by (theirs at the table, for a page with none), and where it is: a path of this site's. */
 export interface Ping {
-  name: string;
+  names: string[];
   code: string;
   url: string;
 }
 
-/** What a ping says. */
-export const said = ({ name }: Pick<Ping, 'name'>): string => `${name} is at a table`;
+/** What a ping says of a table. */
+export const said = ({ names }: Pick<Ping, 'names'>): string => {
+  const [first, second, ...more] = names;
+  if (second === undefined) return `${first} is at a table`;
+  return `${more.length === 0 ? `${first} and ${second}` : more.length === 1 ? `${first}, ${second} and ${more[0]}` : `${first}, ${second} and ${more.length} others`} are at a table`;
+};
+
+/** A ping as it goes to a browser (public/sw.js shows it): every table it tells of, each as a notification says it. */
+export const sent = (pings: Ping[]): { pings: { title: string; body: string; url: string }[] } => ({ pings: pings.map((ping) => ({ title: said(ping), body: `Table ${ping.code}`, url: ping.url })) });
 
 /** A push service's refusal of a ping, by its status alone: its own error names the browser's address, which is not for the log. */
 class Refused extends Error {}
 
 /** How a ping goes to a browser. Answers 'gone' for one that takes no more (its push service says so): it is forgotten. */
-export type Push = (device: Device, ping: Ping) => Promise<'gone' | void>;
+export type Push = (device: Device, pings: Ping[]) => Promise<'gone' | void>;
 
 /** The keys pings to browsers are signed with (`npx web-push generate-vapid-keys`), and who to tell if they go wrong: a `mailto:` or `https:` address. */
 export interface PushOptions {
@@ -69,9 +93,9 @@ export function pushFromEnv(env: NodeJS.ProcessEnv = process.env): PushOptions |
 /** To a browser, by web push: shown by the service worker (public/sw.js), which opens the table when it is tapped. */
 export const byPush =
   ({ publicKey, privateKey, subject }: PushOptions): Push =>
-  async ({ endpoint, p256dh, auth }, ping) => {
+  async ({ endpoint, p256dh, auth }, pings) => {
     try {
-      await sendNotification({ endpoint, keys: { p256dh, auth } }, JSON.stringify({ title: said(ping), body: `Table ${ping.code}`, url: ping.url }), { vapidDetails: { subject, publicKey, privateKey }, TTL: PING_KEPT_S, timeout: 10_000 });
+      await sendNotification({ endpoint, keys: { p256dh, auth } }, JSON.stringify(sent(pings)), { vapidDetails: { subject, publicKey, privateKey }, TTL: PING_KEPT_S, timeout: 10_000 });
     } catch (err) {
       if (!(err instanceof WebPushError)) throw new Refused((err as NodeJS.ErrnoException).code ?? 'not sent');
       if (err.statusCode === 404 || err.statusCode === 410) return 'gone';
@@ -80,19 +104,25 @@ export const byPush =
   };
 
 export interface Beacon {
-  /** `account`, who goes by `name` there, is at table `code`, and their followers may be called to it: each is pinged, unless they are `there` already, or were pinged of this account within the hour. One none of whose browsers could be reached was not pinged. */
-  ping(account: string, name: string, code: string, there: (account: string) => boolean): void;
+  /**
+   * `account` has come to a table its followers may be called to. Each of them is pinged a moment on (`wait`), unless
+   * pinged of this account within the hour: of every table they may be called to by then, and only if one of those
+   * who came meanwhile is still at one. One none of whose browsers could be reached was not pinged.
+   */
+  ping(account: string): void;
 }
 
-export function openBeacon({ accounts, push, now = Date.now }: { accounts: Pick<Accounts, 'pinged' | 'takes' | 'unsubscribe' | 'current'>; push: Push; now?: () => number }): Beacon {
+export function openBeacon({ accounts, push, tables, wait = PING_WAIT_MS, now = Date.now }: { accounts: Pick<Accounts, 'pinged' | 'takes' | 'unsubscribe' | 'current'>; push: Push; tables: () => Calling[]; wait?: number; now?: () => number }): Beacon {
   /** The one place a ping is counted: by who it is of and who it goes to. Kept in memory: a restart forgiving an hour's count costs little. */
   const allowance = windowed<string>(1, PING_EVERY_MS, now);
-  /** Sends `ping` to a browser of `to`'s, if it takes theirs still, and says in the log how it went, by its push service alone (a ping taken there and not seen was hidden by the device): whether it went. */
-  const send = async (to: string, device: Device, ping: Ping): Promise<boolean> => {
+  /** Who waits to be pinged, and of whose coming. */
+  const waiting = new Map<string, Set<string>>();
+  /** Sends `pings` to a browser of `to`'s, if it takes theirs still, and says in the log how it went, by its push service alone (a ping taken there and not seen was hidden by the device): whether it went. */
+  const send = async (to: string, device: Device, pings: Ping[]): Promise<boolean> => {
     if (!accounts.takes(to, device)) return false; // (turned off, or signed out there, while it waited its turn)
-    const log = (what: string): void => console.log(`beacon: a ping to table ${ping.code} ${what} (${new URL(device.endpoint).hostname})`);
+    const log = (what: string): void => console.log(`beacon: a ping to table ${pings.map((ping) => ping.code).join(', ')} ${what} (${new URL(device.endpoint).hostname})`);
     try {
-      const went = await push(device, ping);
+      const went = await push(device, pings);
       log(went === 'gone' ? 'found the browser gone' : 'sent');
       if (went === 'gone') accounts.unsubscribe(to, device.endpoint, device.auth); // (as it was tried: told of anew meanwhile, it is not gone)
       return went !== 'gone';
@@ -101,21 +131,45 @@ export function openBeacon({ accounts, push, now = Date.now }: { accounts: Pick<
       return false;
     }
   };
-  return {
-    ping(account, name, code, there) {
-      const ping: Ping = { name: accounts.current(account)?.name ?? name, code, url: `/?room=${code}` };
-      const to = accounts.pinged(account).flatMap(({ id, devices }) => {
-        const of = `${account}\n${id}`;
-        if (there(id) || !allowance.take(of)) return [];
-        let [left, went] = [devices.length, false];
-        return devices.map((device) => async (): Promise<void> => {
-          went = (await send(id, device, ping)) || went;
-          if (--left === 0 && !went) allowance.give(of); // (not one of them reached: the next time is their first)
-        });
+  /** Those who have waited are pinged, as things stand now. */
+  const tell = (ids: string[]): void => {
+    const calling = tables();
+    /** Who each caller's Beacon reaches, asked once. */
+    const reached = new Map<string, Map<string, Device[]>>();
+    const reaches = (account: string): Map<string, Device[]> => reached.get(account) ?? (reached.set(account, new Map(accounts.pinged(account).map(({ id, devices }) => [id, devices]))), reached.get(account)!);
+    const to = ids.flatMap((id) => {
+      const of = waiting.get(id)!;
+      waiting.delete(id);
+      const back = (): void => of.forEach((account) => allowance.give(`${account}\n${id}`));
+      let devices: Device[] = [];
+      const told = calling.flatMap(({ code, callers, present }) => {
+        const theirs = present(id) ? [] : callers.filter(({ account }) => reaches(account).has(id));
+        if (theirs.length === 0) return [];
+        devices = reaches(theirs[0]!.account).get(id)!;
+        return [{ news: theirs.some(({ account }) => of.has(account)), ping: { names: theirs.map(({ account, name }) => accounts.current(account)?.name ?? name), code, url: `/?room=${code}` } }];
       });
-      void (async () => {
-        for (let i = 0; i < to.length; i += AT_ONCE) await Promise.all(to.slice(i, i + AT_ONCE).map((go) => go()));
-      })();
+      const pings = [...told.filter((t) => t.news), ...told.filter((t) => !t.news)].slice(0, PING_TABLES).map((t) => t.ping);
+      if (!told.some((t) => t.news)) return (back(), []); // (whoever came has gone, or the table is theirs too by now: the next time is their first)
+      let [left, went] = [devices.length, false];
+      return devices.map((device) => async (): Promise<void> => {
+        went = (await send(id, device, pings)) || went;
+        if (--left === 0 && !went) back(); // (not one of them reached)
+      });
+    });
+    void (async () => {
+      for (let i = 0; i < to.length; i += AT_ONCE) await Promise.all(to.slice(i, i + AT_ONCE).map((go) => go()));
+    })();
+  };
+  return {
+    ping(account) {
+      const ids = accounts.pinged(account).flatMap(({ id }) => {
+        if (!allowance.take(`${account}\n${id}`)) return [];
+        const of = waiting.get(id);
+        if (of) return (of.add(account), []);
+        waiting.set(id, new Set([account]));
+        return [id];
+      });
+      if (ids.length > 0) setTimeout(() => tell(ids), wait).unref();
     },
   };
 }

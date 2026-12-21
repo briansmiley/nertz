@@ -1245,7 +1245,17 @@ A ping goes out when someone with their Beacon on comes to a **public** table wi
 joining it: never for a private table (a new table's first eight seconds, its host's time to make it private, are
 waited out first, as for the home page's list), never for a full one, never from or to a guest, never from someone whose page is private, and never to someone at that table already. Each follower is
 pinged of any one person at most once an hour, however often they leave and come back (`PING_EVERY_MS`; counted in
-memory). One none of whose browsers could be reached was not pinged, and is the next time. It says "Ada is at a table", by the name on their page, and leads to `/?room=<code>`: in the window already at that table, else a new one, so that no other game is left. A browser that cannot be reached just then gets it within ten minutes or not at all (`PING_KEPT_S`). Each one sent is a line in the server's log.
+memory). One none of whose browsers could be reached was not pinged, and is the next time. A browser that cannot be reached just then gets it within ten minutes or not at all (`PING_KEPT_S`). Each one sent is a line in the server's log.
+
+What goes out is not that one sitting down but how things stand twenty seconds after it (`PING_WAIT_MS`): every table
+the follower may be called to by then, each with all of those they follow who are at it and whose Beacon reaches them
+(`{pings: [{title, body, url}]}`, six tables at most). So four who sit down together are one ping, "Ada, Bob and 2
+others are at a table", by the names on their pages; and if whoever came has gone by then, there is none. Each table
+is one notification, and leads to `/?room=<code>`: in the window already at that table, else a new one, so that no
+other game is left. The browser makes what it shows say what the last ping said and no more (`public/sw.js`): the
+notification of a table the ping does not name goes, and one that says the same already is left as it is. Nothing
+takes one away between pings (a phone shows something for every push it is sent, so none can be sent to clear the
+last), but opening the game clears them all (`client/push.ts` `seen`).
 
 Pings need a pair of VAPID keys (`npx web-push generate-vapid-keys`): set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`,
 and `VAPID_SUBJECT` if the push services should write to somewhere other than `PUBLIC_URL` (a `mailto:` or `https:`
