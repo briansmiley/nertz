@@ -1,5 +1,6 @@
 // Rounds kept, one person's record of them, and how much the game is played: the table by itself, a room handing its
 // rounds over, and the whole way round over the wire (signed in, a round played, the record asked for).
+import { AS_HEADER } from '../shared/paths';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -14,7 +15,7 @@ import { openDb, type Db } from './db';
 import { startServer, type NertzServer } from './index';
 import type { RoundLog } from './roundlog';
 import { openReports } from './reports';
-import { Room, type Kept, type SignedAs } from './room';
+import { Room, type SignedAs } from './room';
 import { openRounds, USAGE_DAYS, USAGE_LISTED, type RoundRecord } from './rounds';
 import { offlineRound } from './stats';
 import { ACCOUNTS, ADA, BOB, Browser, Client, fakeGoogle, FakeConn, roomWith, rows, signedAs, startOver, startRound } from './testkit';
@@ -803,25 +804,6 @@ describe('a room hands its rounds over', () => {
     });
   });
 
-  // SMI-711: a table kept by the build before does not say by which signing in anyone sits there.
-  it('kept by the build before, a seat is whose it says until its window is back or the round is scored', () => {
-    const { room } = roomWith(0);
-    const conns = [new FakeConn(), new FakeConn(), new FakeConn()];
-    ['ada', 'bob', 'cy'].forEach((id, i) => room.join(conns[i]!, id, `tok-000${id[0]}`, true, signedAs(id)));
-    startRound(room, conns[0]!);
-    for (const conn of conns) room.handle(conn, { t: 'intent', seq: 0, intent: { k: 'draw' } });
-    const kept: RoundRecord[] = [];
-    const back = Room.restored(JSON.parse(JSON.stringify(room.kept())) as Kept, { schedule: () => {}, record: (r) => kept.push(r), stands: (session) => session === 'ada-1' })!;
-    back.lapse();
-    const [ada, cy] = [new FakeConn(), new FakeConn()];
-    back.join(ada, 'ada', 'tok-000a', false, { ...signedAs('ada'), session: 'ada-1' }, true);
-    back.join(cy, 'cy', 'tok-000c', false, null, true); // (signed out since)
-    for (const conn of [ada, cy]) back.handle(conn, { t: 'intent', seq: 0, intent: { k: 'end', on: true } });
-    expect(kept[0]!.hands.map((h) => h.account)).toEqual(['ada', 'bob', null]);
-    back.flush();
-    expect(ada.last.room.players.map((p) => !!p.guest)).toEqual([false, true, true]);
-  });
-
   it('a window back to a place its player has since taken up in another is told so, and does not take it back', () => {
     const { room } = roomWith(0);
     const [laptop, phone, late] = [new FakeConn(), new FakeConn(), new FakeConn()];
@@ -1227,7 +1209,7 @@ describe('over the wire', () => {
     const round = (account: string, n: number, more = {}): string => JSON.stringify({ id: n.toString(16).padStart(24, '0'), account, at: Date.now(), round: { ...played, number: n + 1 }, ...more });
     /** A POST /stats from `b`, said to be `length` bytes long (or nothing said: sent in chunks), its body not sent until `end`. */
     const sending = (b: Browser, length?: number) => {
-      const req = request({ port: server.port, path: '/stats', method: 'POST', headers: { cookie: b.cookie, origin: ACCOUNTS.url, 'content-type': 'application/json', ...(length === undefined ? {} : { 'content-length': length }) } });
+      const req = request({ port: server.port, path: '/stats', method: 'POST', headers: { cookie: b.cookie, origin: ACCOUNTS.url, [AS_HEADER]: b === ada ? adas : bobs, 'content-type': 'application/json', ...(length === undefined ? {} : { 'content-length': length }) } });
       const answer = new Promise<number>((done, fail) => {
         req.on('response', (res) => {
           res.resume();
@@ -1296,14 +1278,14 @@ describe('over the wire', () => {
     for (const c of [a, b, g]) expect(c.last.room.players.map((p) => [p.name, p.guest])).toEqual([['Ada', undefined], ['Bob', undefined], ['Guest', true]]);
 
     const line = (c: Client) => room.lastRound!.scores.find((s) => s.id === c.last.room.me)!.delta;
-    const page = (await (await ada.ask(`/stats/${bobs}?results`)).json()) as Page;
+    const page = (await (await ada.ask(`/stats/${bobs}`)).json()) as Page;
     expect(page).toEqual({
       name: 'Bob',
       picture: null, // (none put up: Google's is never shown to anyone else)
       stats: await (await bob.ask('/stats')).json(),
       versus: { contested: 1, won: Number(line(a) > line(b)), tied: Number(line(a) === line(b)), edge: expect.any(Number), points: line(a), theirs: line(b), snipes: 0, sniped: 0 },
     });
-    expect(await (await bob.ask(`/stats/${adas}?among=humans`)).json()).toMatchObject({ versus: { rounds: 1, points: line(b), theirs: line(a), snipes: 0, sniped: 0 } });
+    expect(await (await bob.ask(`/stats/${adas}?among=humans`)).json()).toMatchObject({ versus: { contested: 1, points: line(b), theirs: line(a), snipes: 0, sniped: 0 } });
     // One's own: one's record, and nobody to be against.
     expect(await (await ada.ask(`/stats/${adas}`)).json()).toEqual({ name: 'Ada', picture: null, stats: await (await ada.ask('/stats')).json(), versus: null });
 

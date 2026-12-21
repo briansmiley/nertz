@@ -13,7 +13,7 @@ import { json, preamble, readUpTo, TOO_BIG } from './http';
 import { MAX_SENT_BYTES, pictureAt, type Pictures } from './pictures';
 import { transaction, type Db } from './db';
 import type { Reports } from './reports';
-import { oldList, type Rounds } from './rounds';
+import type { Rounds } from './rounds';
 
 /** All of it that can be changed, and room to spare. */
 const MAX_BODY_BYTES = 1024;
@@ -132,8 +132,7 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
   };
 
   /**
-   * GET ?list for the people, ?versus for your record against each whose page you can see. A window from before
-   * they were asked apart gets both together. PUT a public handle to follow, DELETE it to unfollow. For a private
+   * GET for the people, ?versus for your record against each whose page you can see. PUT a public handle to follow, DELETE it to unfollow. For a private
    * page only the follower has a way to undo it. Unfollowing is answered alike whether there was a follow or not.
    */
   async function people(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
@@ -179,7 +178,6 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       return json(res, 200, results);
     }
     const known = list.map((person) => ({ ...person, bell: pushKey ? person.bell : undefined, table: (person.handle && tableOf?.(person.id)) || null }));
-    if (!query.has('list')) return json(res, 200, oldList(rounds && db, me.id, known));
     const people: Person[] = known.map(({ id, ...person }) => person);
     json(res, 200, people);
   }

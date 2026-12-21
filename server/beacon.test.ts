@@ -301,7 +301,7 @@ describe('beacon, end to end', () => {
     await start();
     const [ada, bob] = [await signedIn(ADA), await signedIn(BOB)];
     const path = '/profile/people/ada';
-    const list = async (browser: Browser) => (await (await browser.ask('/profile/people?list')).json()) as { bell?: boolean; unfollow?: string }[];
+    const list = async (browser: Browser) => (await (await browser.ask('/profile/people')).json()) as { bell?: boolean; unfollow?: string }[];
     expect(await put(bob, '/profile', { beaconAll: false })).toBe(400);
     expect(await put(bob, path + '/bell', { bell: true })).toBe(404);
     expect(await list(bob)).toEqual([]);
@@ -328,8 +328,8 @@ describe('beacon, end to end', () => {
   it('changes only the current follows of the caller, including private pages, without subscribing a device', async () => {
     await start();
     const [ada, bob, cyd] = [await signedIn(ADA), await signedIn(BOB), await signedIn(CYD)];
-    const all = '/profile/people/all/bells?list';
-    const list = async (browser: Browser) => (await browser.ask('/profile/people?list')).json();
+    const all = '/profile/people/all/bells';
+    const list = async (browser: Browser) => (await browser.ask('/profile/people')).json();
     expect(await put(bob, all, { bell: false })).toBe(200);
     await put(bob, '/profile/people/ada');
     await put(cyd, '/profile/people/ada');

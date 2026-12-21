@@ -1,4 +1,5 @@
 // One's own profile, end to end against a real server, signed in with Google played by a fake `fetch`.
+import { AS_HEADER } from '../shared/paths';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import sharp from 'sharp';
@@ -317,8 +318,9 @@ describe('profile', () => {
 
   it('takes a change sent with no size said (as over HTTP/2, or chunked through a proxy), and still not too much of one', async () => {
     const ada = await signedIn(ADA);
+    const { id } = (await profile(ada)) as { id: string };
     const unsized = (said: object): Promise<Response | null> =>
-      fetch(`http://localhost:${server.port}/profile`, { method: 'PUT', headers: { cookie: ada.cookie, origin: ACCOUNTS.url, 'content-type': 'application/json' }, body: new Blob([JSON.stringify(said)]).stream(), duplex: 'half' } as RequestInit).catch(() => null);
+      fetch(`http://localhost:${server.port}/profile`, { method: 'PUT', headers: { cookie: ada.cookie, origin: ACCOUNTS.url, [AS_HEADER]: id, 'content-type': 'application/json' }, body: new Blob([JSON.stringify(said)]).stream(), duplex: 'half' } as RequestInit).catch(() => null);
     expect((await unsized({ handle: 'lovelace' }))?.status).toBe(200);
     expect(await profile(ada)).toMatchObject({ handle: 'lovelace' });
     const tooMuch = await unsized({ name: 'x'.repeat(5000) }); // (refused as it comes: the asking may fail rather than read the 413)
@@ -774,9 +776,10 @@ describe('profile', () => {
     it('is drawn one at a time for each account, and for so many accounts at once: the next is told to wait, with nothing of it read', async () => {
       const [ada, bob] = [await signedIn(ADA), await signedIn(BOB)];
       const first = await put(ada, '0,0,1', await halves());
+      const { id } = (await profile(ada)) as { id: string };
       /** A picture begun and never finished: what it is answered, if that does not wait for the rest. */
       const begun = (browser: Browser, at = PICTURE) => {
-        const asked = request({ host: 'localhost', port: server.port, path: at, method: 'PUT', headers: { origin: ACCOUNTS.url, cookie: browser.cookie, 'content-type': 'application/octet-stream' } });
+        const asked = request({ host: 'localhost', port: server.port, path: at, method: 'PUT', headers: { origin: ACCOUNTS.url, cookie: browser.cookie, [AS_HEADER]: id, 'content-type': 'application/octet-stream' } });
         const status = new Promise<number | undefined>((resolve) => asked.on('response', (res) => (res.resume(), resolve(res.statusCode))).on('error', () => resolve(undefined)));
         asked.write(Buffer.alloc(1024));
         return { status, end: () => void asked.destroy() };
@@ -881,10 +884,9 @@ describe('profile', () => {
     const followingOf = async (browser: Browser): Promise<unknown> => (await browser.ask(FOLLOWING)).json();
     const follow = (browser: Browser, handle: string): Promise<Response> => browser.ask(`${FOLLOWING}/${handle}`, undefined, { method: 'PUT' });
     const unfollow = (browser: Browser, handle: string): Promise<Response> => browser.ask(`${FOLLOWING}/${handle}`, undefined, { method: 'DELETE' });
-    const NONE = { rounds: 0, ahead: 0, behind: 0, edge: 0, points: 0, theirs: 0, snipes: 0, sniped: 0 };
     /** Someone listed (followed, unless said): a page anyone signed in can see, with you against them (no rounds here), or one that is theirs alone. */
-    const seen = (name: string, handle: string, way = { following: true, follower: false }, table: string | null = null) => ({ name, handle, picture: null, versus: NONE, table, ...way });
-    const hidden = (name: string, way = { following: true, follower: false }) => ({ name, handle: null, picture: null, versus: null, table: null, ...way });
+    const seen = (name: string, handle: string, way = { following: true, follower: false }, table: string | null = null) => ({ name, handle, picture: null, table, ...way });
+    const hidden = (name: string, way = { following: true, follower: false }) => ({ name, handle: null, picture: null, table: null, ...way, ...(way.following && { unfollow: expect.any(String) as string }) });
     const FOLLOWS_YOU = { following: false, follower: true };
     const BOTH = { following: true, follower: true };
     const CY: Googler = { sub: 'google-789', email: 'cy@example.com', name: 'Cyrus Young' };
@@ -929,15 +931,14 @@ describe('profile', () => {
       expect(await followingOf(ada)).toEqual([seen('Bob', 'bob')]);
     });
 
-    it('a private page with no name can still be unfollowed, and makes no blank line in an older window', async () => {
+    it('a private page with no name can still be unfollowed', async () => {
       const ada = await signedIn(ADA);
       await signedIn(BOB);
       await follow(ada, 'bob');
       write("update profile set private = 1, name = null where handle = 'bob'");
-      expect(await followingOf(ada)).toEqual([]);
-      const [row] = (await (await ada.ask(FOLLOWING + '?list')).json()) as { unfollow: string }[];
+      const [row] = (await (await ada.ask(FOLLOWING)).json()) as { unfollow: string }[];
       expect(row).toEqual({ name: null, handle: null, picture: null, table: null, following: true, follower: false, unfollow: expect.any(String) });
-      expect(await (await unfollow(ada, 'private/' + row!.unfollow + '?list')).json()).toEqual([]);
+      expect(await (await unfollow(ada, 'private/' + row!.unfollow)).json()).toEqual([]);
       expect(rows('follow')).toEqual([]);
     });
 
@@ -950,7 +951,7 @@ describe('profile', () => {
       await follow(cy, 'bob');
       await follow(bob, 'ada');
       await bob.ask('/profile', { private: true }, { method: 'PUT' });
-      const list = async (who: Browser) => (await (await who.ask(FOLLOWING + '?list')).json()) as { unfollow: string }[];
+      const list = async (who: Browser) => (await (await who.ask(FOLLOWING)).json()) as { unfollow: string }[];
       const [row] = await list(ada);
       const privateBob = { name: 'Bob', handle: null, picture: null, table: null };
       expect(row).toEqual({ ...privateBob, ...BOTH, unfollow: expect.stringMatching(/^[a-f0-9]{64}$/) });
@@ -961,7 +962,7 @@ describe('profile', () => {
       expect(await list(ada)).toEqual([row]);
       expect((await follow(ada, path)).status).toBe(404);
       expect((await ada.ask(`${FOLLOWING}/${path}`, undefined, { method: 'DELETE', as: null })).status).toBe(401); // (no window from before has this key to send: it says whose it is)
-      expect(await (await unfollow(ada, path + '?list')).json()).toEqual([{ ...privateBob, ...FOLLOWS_YOU }]);
+      expect(await (await unfollow(ada, path)).json()).toEqual([{ ...privateBob, ...FOLLOWS_YOU }]);
       expect(await list(ada)).toEqual([{ ...privateBob, ...FOLLOWS_YOU }]);
       expect(await (await ada.ask(FOLLOWING + '?versus')).json()).toEqual([]);
     });
@@ -1035,10 +1036,9 @@ describe('profile', () => {
         write('insert into hand (round, seat, player, name, account, played, nertz_left, delta, nertz) values (?, 1, 1, \'Bob\', ?, 0, 0, ?, 0)', round, b!, bobs);
       }
       const listed = { name: 'Bob', handle: 'bob', picture: null, table: null, following: true, follower: false };
-      expect(await (await follow(ada, 'bob?list')).json()).toEqual([listed]);
-      expect(await (await ada.ask(FOLLOWING + '?list')).json()).toEqual([listed]);
+      expect(await (await follow(ada, 'bob')).json()).toEqual([listed]);
+      expect(await (await ada.ask(FOLLOWING)).json()).toEqual([listed]);
       expect(await (await ada.ask(FOLLOWING + '?versus')).json()).toEqual([{ handle: 'bob', contested: 3, won: 2, tied: 0 }]);
-      expect(await (await follow(ada, 'bob')).json()).toEqual([{ ...seen('Bob', 'bob'), versus: { rounds: 3, ahead: 2, behind: 1, edge: 1 / 3, points: 22, theirs: 18, snipes: 0, sniped: 0 } }]);
       expect(await (await bob.ask(FOLLOWING + '?versus')).json()).toEqual([{ handle: 'ada', contested: 3, won: 1, tied: 0 }]);
       await bob.ask('/profile', { private: true }, { method: 'PUT' });
       expect(await (await ada.ask(FOLLOWING + '?versus')).json()).toEqual([]);
@@ -1088,15 +1088,11 @@ describe('profile', () => {
     expect(rows('session')).toHaveLength(2);
   });
 
-  // For main's open tabs, which do not say whose window they are: this release only (server/http.ts `unnamed`).
-  it('asked for with nobody named, is the cookie\'s as it was: but for deleting the account, and all that is new', async () => {
+  it('a change asked for with nobody named is refused, whatever it is', async () => {
     const ada = await signedIn(ADA);
     const status = async (method: string, path: string, body?: object) => (await ada.ask(path, body, { method, as: null })).status;
-    expect(await status('PUT', '/profile', { name: 'Ada Two' })).toBe(200);
-    expect(await status('DELETE', '/profile/picture')).toBe(200);
-    expect(await status('PUT', '/profile/people/nobody-here')).toBe(404);
-    expect(await status('POST', '/stats', { id: 'x' })).toBe(400);
-    for (const [method, path] of [['DELETE', '/profile'], ['DELETE', '/profile/session'], ['POST', '/real'], ['PUT', '/profile/push']] as const) expect([path, await status(method, path, {})]).toEqual([path, path === '/profile/push' ? 404 : 401]);
+    for (const [method, path] of [['PUT', '/profile'], ['DELETE', '/profile/picture'], ['PUT', '/profile/people/nobody-here'], ['POST', '/stats'], ['DELETE', '/profile'], ['DELETE', '/profile/session'], ['POST', '/real']] as const) expect([path, await status(method, path, {})]).toEqual([path, 401]);
+    expect(await profile(ada)).toMatchObject({ name: 'Ada' });
   });
 
   it('answers in one order: no such way to ask, from elsewhere, from nobody, then too much', async () => {
