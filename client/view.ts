@@ -11,6 +11,16 @@ import { useRemembered } from './who';
  */
 export type Side = 'form' | 'in' | 'page' | 'following' | 'followers' | 'real' | 'games' | 'theirs' | 'wait';
 
+/**
+ * How deep in each side is, by where it is opened from (and back goes to): the form, and loading, at the top; the way
+ * in from the form; your page from either; who you follow or who follows you, and all your real games, from your page;
+ * a real game from your page or all of them; someone else's page from a list or a real game.
+ */
+const DEPTH: Record<Side, number> = { form: 0, wait: 0, in: 1, page: 2, following: 3, followers: 3, games: 3, real: 4, theirs: 5 };
+
+/** Which way the pad turns over from `from` to `to`: deeper, -1 (its right edge lifted, over to the left); back out, 1; as deep, 0 (no turn). */
+export const turnWay = (from: Side, to: Side): -1 | 0 | 1 => Math.sign(DEPTH[from] - DEPTH[to]) as -1 | 0 | 1;
+
 /** The home page, its pad turned to `side`: of someone else's page, whose; of a real game, which kept one (none: the one being written). */
 export type HomeView = { k: 'home'; side: Exclude<Side, 'theirs' | 'real'> } | { k: 'home'; side: 'theirs'; handle: string } | { k: 'home'; side: 'real'; game: string | null };
 

@@ -1,7 +1,7 @@
 import { useAnimate } from 'motion/react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { calm } from './prefs';
-import type { Side } from './view';
+import { turnWay, type Side } from './view';
 
 /** Each half of the pad's turn over: edge-on, then down again on its other side. */
 const PAD_HALF = 0.2;
@@ -17,15 +17,15 @@ const hold = (pad: HTMLElement, width?: number, height?: number): void => {
 
 /**
  * The score pad. Given a `side`, it is a slip with sides: a new side comes up by the pad turning over like a card,
- * showing what it had until it is edge-on and the new side from there, away from the side it was first shown on and
- * back the other way. As it comes down, it eases from the size of the side it turned away from to the new side's.
- * Reduced motion (`calm`): the new side, without the turn.
+ * showing what it had until it is edge-on and the new side from there: going deeper, its right edge lifted and over to
+ * the left, and back out, the other way (client/view.ts `turnWay`). As it comes down, it eases from the size of the side
+ * it turned away from to the new side's. A side as deep as the one up: the new side, easing so, without the turn. Reduced
+ * motion (`calm`): the new side, without either.
  * `up`: the side up now, whoever gave `side` keeping it: behind `side` while the pad turns away from it, and asked to be `side` (`onUp`) once it is edge-on.
  */
 export function Pad({ children, wide, side, up = side, onUp, className }: { children: ReactNode; wide?: boolean; side?: Side; up?: Side; onUp?: (side: Side) => void; className?: string }) {
   const [scope, animate] = useAnimate<HTMLElement>();
   const turn = (): void => void (side && onUp?.(side));
-  const first = useRef(side);
   /** What the side up showed last, kept on it while it turns away. */
   const shown = useRef(children);
   if (up === side) shown.current = children;
@@ -58,7 +58,9 @@ export function Pad({ children, wide, side, up = side, onUp, className }: { chil
     }
     if (calm()) return turn();
     turned.current = true;
-    const way = side === first.current ? -90 : 90;
+    const way = side && up ? turnWay(up, side) * 90 : 0;
+    // As deep (one list to the other): no turn, but held at the size of the side going, for the new side to ease from.
+    if (!way) return (hold(pad, pad.offsetWidth, pad.offsetHeight), turn());
     let off = false;
     void animate(pad, { rotateY: way, transformPerspective: PAD_PERSPECTIVE }, { duration: PAD_HALF, ease: 'easeIn' }).then(() => {
       if (off) return;

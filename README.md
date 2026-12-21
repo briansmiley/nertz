@@ -1089,7 +1089,9 @@ picture (or initial) and name take the Guest's place, and pressing them turns th
 new handle is asked for with Set or Enter, which says Taken, or Failed, when it is not had), a **Private** switch at the end of the name's line,
 their record over the rounds they played
 signed in, deleting their account at the foot on the left and signing out on the right. The pad turns over like a card,
-to their page or the way in and back again (with reduced motion, the other side simply comes up). Turned to their page,
+to their page or the way in and back again: going deeper (the way in, your page, a list or a real game on it, a player
+off one) its right edge lifts and it turns over to the left, and back out it turns the other way, the browser's back
+too; from Following to Followers, as deep, the other list simply comes up (and with reduced motion, any other side does). Turned to their page,
 the address is their page's (`/u/<handle>`, and it follows a handle changed there): the browser's back turns it over again, and that address, opened by them
 signed in, is the home page with the pad turned to it. The address is the only thing that says the pad is turned to
 their page (`client/address.ts`); signing out of it, or deleting the account, goes back to `/`. Turned to the way in, the
