@@ -1118,6 +1118,21 @@ input.choosepicture {
   }
 }
 
+/* Scrolling inside the pad: a thin thumb out in the right margin, the rules showing through its track, and the figures
+   kept in line with the W–L heading whether the scrollbar overlays or takes room (the lines never run wider than the
+   page's own width). Wider than the one column below, to the fraction of a pixel. */
+@media (width > 760px) {
+  .peoplelist ul {
+    margin-right: -1rem;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--ink-soft) 45%, transparent) transparent;
+  }
+
+  .peoplelist li {
+    max-width: 100cqi;
+  }
+}
+
 @media (max-width: 760px) {
   .peoplelist ul {
     max-height: none;
