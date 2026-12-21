@@ -605,6 +605,14 @@
     width: 100%;
   }
 
+  /* The name beside the sheet stands level with its top, and stays there as a long sheet scrolls by: centred, in a tall
+     window it stood far below a short one. */
+  .home.realpage .hero {
+    align-self: start;
+    position: sticky;
+    top: 2rem;
+  }
+
   .home.realpage .spread {
     zoom: 0.6;
   }
