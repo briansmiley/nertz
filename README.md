@@ -1230,7 +1230,7 @@ When someone signed in sits down at a table, those who follow them can be pinged
   that stops once someone else is signed in there, or nobody, signed out in any window, offline too: `settlePush`. The server takes a browser as
   that of the signing in it was turned on in, asks again as each ping goes out, and forgets it once that is over; it is told again each time it is known who is signed in; at most `MAX_DEVICES` to an account). It is off once either end has let go, and until one has, says so and tries again. Turned on, it shows a notification at once ("Notifications are on"): a device that hides
   them says so nowhere else. On an iPhone the game has to be on the Home Screen first, and tapping the bell shows how.
-- **From** appears when the bell is on and applies to your account on every device. **Following** is the default. With **Selected**,
+- **From** applies across devices. It stays editable in grey when the bell is off. **Following** is the default. With **Selected**,
   only people whose bells you turn on can trigger a ping. Tap a bell in Following, on a profile or beside Follow
   at the table to change it for one person. Tap an opponent’s name during a round to find both controls.
   A bell saves your preference even if they never send. Their Send to choice stays private. Turning off the device bell silences every ping there and keeps your choices.

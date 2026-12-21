@@ -115,12 +115,10 @@ function YourBeacon({ you }: { you: Account }) {
   const receiving = pushes === 'on' || pushes === 'stuck';
   const home = pushes === 'home';
   const label = home ? 'How to receive notifications on this device' : 'Receive notifications on this device';
-  const reveal = () => section.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const toggle = () => {
-    if (home) setHow(!how);
-    else void setPush(!receiving);
-    // Reveal the new row even without motion. Don't pull the menu back after a slow permission prompt.
-    requestAnimationFrame(reveal);
+    if (!home) return void setPush(!receiving);
+    setHow(!how);
+    if (!how) requestAnimationFrame(() => section.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
   };
   return (
     <div className="beacon" ref={section}>
@@ -144,9 +142,9 @@ function YourBeacon({ you }: { you: Account }) {
       {pushes === 'blocked' && <small>Notifications blocked in browser settings</small>}
       {pushes === 'failed' && <small role="alert">Couldn't turn notifications on. Try again.</small>}
       {pushes === 'stuck' && <small role="alert">Couldn't turn notifications off yet. Try again.</small>}
-      <span id="beacon-send">Send to</span>
+      <span>Send to</span>
       <div className="faces">
-        <span role="radiogroup" aria-labelledby="beacon-send">
+        <span role="radiogroup" aria-label="Send notifications to">
           {BEACONS.map((b) => (
             <button key={b} type="button" role="radio" aria-checked={audience === b} disabled={you.private} className={audience === b ? 'on' : ''} onClick={(e) => (sendTo(b), e.currentTarget.blur())}>
               {BEACON_SAID[b]}
@@ -156,24 +154,16 @@ function YourBeacon({ you }: { you: Account }) {
         {you.private && <small>Your page is private</small>}
       </div>
       {you.beaconAll !== undefined && (
-        <div
-          className="beacon-from"
-          inert={!receiving}
-          onTransitionEnd={(e) => {
-            if (receiving && e.propertyName === 'grid-template-rows') reveal();
-          }}
-        >
-          <div>
-            <span id="beacon-from">From</span>
-            <div className="faces">
-              <span role="radiogroup" aria-labelledby="beacon-from">
-                {([true, false] as const).map((all) => (
-                  <button key={String(all)} type="button" role="radio" aria-checked={following === all} className={following === all ? 'on' : ''} onClick={() => receiveFrom(all)}>
-                    {all ? 'Following' : 'Selected'}
-                  </button>
-                ))}
-              </span>
-            </div>
+        <div className={receiving ? 'beacon-from' : 'beacon-from muted'}>
+          <span>From</span>
+          <div className="faces">
+            <span role="radiogroup" aria-label="Receive notifications from">
+              {([true, false] as const).map((all) => (
+                <button key={String(all)} type="button" role="radio" aria-checked={following === all} className={following === all ? 'on' : ''} onClick={() => receiveFrom(all)}>
+                  {all ? 'Following' : 'Selected'}
+                </button>
+              ))}
+            </span>
           </div>
         </div>
       )}
