@@ -1253,9 +1253,15 @@ url}`). So four who sit down together are one ping, "Ada, Bob and 2 others are p
 and if whoever came has gone by then, there is none. It leads to the table if they are all at one (`/?room=<code>`: in
 the window already at that table, else a new one, so that no other game is left), and to the follower's own Following
 list, which says who is where, if they are at several. A browser shows the one notification, which each ping writes
-over (`public/sw.js`), so there is never a pile, nor one left of a table that is over once the next comes. Nothing
-takes it away between pings (a phone shows something for every push it is sent, so none can be sent to clear it), but
-opening the game does (`client/push.ts` `seen`).
+over (`public/sw.js`), so there is never a pile.
+
+What it says is kept true. While someone has been pinged, the server looks again every thirty seconds
+(`PING_CHECK_MS`) at how things stand for them, and once that has been otherwise than their notification says for two
+minutes (`PING_GONE_MS`: a window that dropped and came back is nothing to say) it is written over, with who is
+playing now, or "No one's at a table now", after which nothing more is sent until the next ping. These are `quiet`:
+they make no sound, count against nobody's hour, and where the notification is no longer showing (tapped, put away,
+or the game opened, which clears it: `client/push.ts` `seen`) none is left showing. A phone shows something for every
+push it is sent, so even then one is shown, and closed at once.
 
 Pings need a pair of VAPID keys (`npx web-push generate-vapid-keys`): set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`,
 and `VAPID_SUBJECT` if the push services should write to somewhere other than `PUBLIC_URL` (a `mailto:` or `https:`

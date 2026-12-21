@@ -8,7 +8,7 @@ import { MAX_PLAYERS } from '../shared/protocol';
 import type { Device } from '../shared/types';
 import { generateVAPIDKeys, sendNotification, WebPushError } from 'web-push';
 import { MAX_DEVICES } from './accounts';
-import { byPush, openBeacon, PING_EVERY_MS, PING_WAIT_MS, pushFromEnv, said, sent, type Calling, type Ping, type Push } from './beacon';
+import { byPush, openBeacon, PING_CHECK_MS, PING_EVERY_MS, PING_GONE_MS, PING_WAIT_MS, pushFromEnv, said, sent, type Calling, type Ping, type Push } from './beacon';
 import { startServer, type NertzServer } from './index';
 import { deviceIn } from './profile';
 import type { Room } from './room';
@@ -227,6 +227,30 @@ describe('pings, counted', () => {
       openBeacon({ accounts: { ...bob, current }, push, tables: () => tables }).ping('ada');
       await vi.advanceTimersByTimeAsync(PING_WAIT_MS);
       expect(push.mock.calls).toEqual([[DEVICE, { names: ['Ada', 'Eve'], codes: ['ABCD', 'OLDR'], url: '/u/bobs/following' }]]);
+    });
+
+    it('sets right what a browser shows once things have stood otherwise a while: quietly, and for the last time that nobody is at a table', async () => {
+      const push = vi.fn<Push>(async () => {});
+      let tables: Calling[] = [table('ABCD', 'ada', 'cyd')];
+      openBeacon({ accounts: bob, push, tables: () => tables }).ping('ada');
+      await vi.advanceTimersByTimeAsync(PING_WAIT_MS);
+      expect(push).toHaveBeenCalledTimes(1);
+      // A window that dropped and came back is nothing to say.
+      tables = [];
+      await vi.advanceTimersByTimeAsync(PING_GONE_MS - PING_CHECK_MS);
+      tables = [table('ABCD', 'ada', 'cyd')];
+      await vi.advanceTimersByTimeAsync(PING_GONE_MS * 2);
+      expect(push).toHaveBeenCalledTimes(1);
+      tables = [table('ABCD', 'cyd')];
+      await vi.advanceTimersByTimeAsync(PING_GONE_MS + PING_CHECK_MS);
+      expect(push.mock.calls[1]).toEqual([DEVICE, { names: ['Cyd'], codes: ['ABCD'], url: '/?room=ABCD', quiet: true }]);
+      tables = [];
+      await vi.advanceTimersByTimeAsync(PING_GONE_MS + PING_CHECK_MS);
+      expect(push.mock.calls[2]).toEqual([DEVICE, { names: [], codes: [], url: '/', quiet: true }]);
+      expect(sent(push.mock.calls[2]![1])).toEqual({ title: "No one's at a table now", body: '', url: '/', quiet: true });
+      tables = [table('ABCD', 'cyd')]; // (and nothing more is said until someone comes whom they may be pinged of)
+      await vi.advanceTimersByTimeAsync(PING_GONE_MS * 3);
+      expect(push).toHaveBeenCalledTimes(3);
     });
 
     it('tells nobody of someone gone by then, nor counts it; and names only those whose Beacon reaches them', async () => {
