@@ -253,6 +253,19 @@ describe('pings, counted', () => {
       expect(push).toHaveBeenCalledTimes(3);
     });
 
+    it('says nothing of what it only found out long after, having slept', async () => {
+      const push = vi.fn<Push>(async () => {});
+      let tables: Calling[] = [table('ABCD', 'ada')];
+      let slept = 0;
+      openBeacon({ accounts: bob, push, tables: () => tables, now: () => Date.now() + slept }).ping('ada');
+      await vi.advanceTimersByTimeAsync(PING_WAIT_MS);
+      tables = [];
+      await vi.advanceTimersByTimeAsync(PING_CHECK_MS);
+      slept = 3 * 60 * 60_000; // (suspended with nobody connected, and woken hours on)
+      await vi.advanceTimersByTimeAsync(PING_GONE_MS * 3);
+      expect(push).toHaveBeenCalledTimes(1);
+    });
+
     it('tells nobody of someone gone by then, nor counts it; and names only those whose Beacon reaches them', async () => {
       const push = vi.fn<Push>(async () => {});
       let tables: Calling[] = [table('ABCD', 'ada')];
