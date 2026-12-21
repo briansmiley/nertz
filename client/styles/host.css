@@ -94,7 +94,7 @@ svg.host text {
 }
 
 /* Its slip, put by it in the page (where, measured), over the sheets: Follow and the bell, and their page, in a line. */
-.pop.named {
+.pop.nameslip {
   position: fixed;
   z-index: var(--z-slip);
   right: auto;
@@ -102,20 +102,20 @@ svg.host text {
   font-weight: 400;
 }
 
-.pop.named > div {
+.pop.nameslip > div {
   display: flex;
   align-items: center;
   gap: 1rem;
 }
 
-.pop.named .follow-actions {
+.pop.nameslip .follow-actions {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
 }
 
-.pop.named .follow,
-.pop.named a {
+.pop.nameslip .follow,
+.pop.nameslip a {
   padding: 0;
   border: 0;
   background: none;
@@ -128,8 +128,8 @@ svg.host text {
 }
 
 @media (hover: hover) {
-  .pop.named .follow:hover,
-  .pop.named a:hover {
+  .pop.nameslip .follow:hover,
+  .pop.nameslip a:hover {
     color: var(--ink);
   }
 }

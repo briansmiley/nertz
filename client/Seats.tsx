@@ -54,7 +54,7 @@ export function Named({ handle, name }: { handle: string | undefined; name: stri
       </span>
       {open &&
         createPortal(
-          <div ref={slip} className="pop named" role="dialog" aria-label={name}>
+          <div ref={slip} className="pop nameslip" role="dialog" aria-label={name}>
             <h3>{name}</h3>
             <div>
               <Follow handle={handle} name={name} />
