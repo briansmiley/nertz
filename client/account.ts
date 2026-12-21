@@ -16,6 +16,7 @@ import { dropRounds } from './record';
 import './push'; // (pings to this browser go by who is signed in: client/who.ts `onWho`)
 import { forgetStyle } from './style'; // (and so does how the cards are dressed)
 import { store } from './store';
+import { alone } from './queue';
 import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, remembered, revised, shown } from './who';
 import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle } from '../shared/protocol';
@@ -312,8 +313,21 @@ export const rehandle = async (handle: string): Promise<Claimed> => claimedBy(aw
 /** Your page made yours alone, or anyone's signed in again: whether it was taken. */
 export const setPrivate = async (on: boolean): Promise<boolean> => (await put({ private: on })) === true;
 
-/** Who your Beacon pings when you sit down at a public table: whether it was taken. */
-export const setBeacon = async (beacon: Beacon): Promise<boolean> => (await put({ beacon })) === true;
+/** Save Send to in tap order, even across windows with Web Locks. Ignoring a stale reply alone would
+ * still let a slow earlier request overwrite Off on the server. Without locks, wait for this window's last save. */
+let lastBeacon: Promise<boolean> | undefined;
+export function setBeacon(beacon: Beacon): Promise<boolean> {
+  const you = signedIn(signed.get());
+  if (!you) return Promise.resolve(false);
+  const before = lastBeacon;
+  lastBeacon = alone('nertz.beacon', async () => {
+    await before;
+    const now = signedIn(signed.get());
+    if (now?.id !== you.id || now.session !== you.session) return false;
+    return (await put({ beacon })) === true;
+  }).catch(() => false);
+  return lastBeacon;
+}
 
 /** The longest side of a picture as it is sent: the server draws it afresh (server/pictures.ts); this only keeps what is sent small, whatever a phone's camera made. */
 const SENT_SIDE = 1024;
