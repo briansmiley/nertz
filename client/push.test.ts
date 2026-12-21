@@ -42,6 +42,14 @@ describe('pings to this browser', () => {
     expect(sub).not.toBeNull();
   });
 
+  it('stay off if the bell was switched back before permission came through', async () => {
+    let wanted = true;
+    const pending = turnOn('ada', KEY, () => wanted);
+    wanted = false;
+    expect(await pending).toBe('off');
+    expect([sub, told, shown]).toEqual([null, [], []]);
+  });
+
   it('stop once someone else is signed in, or nobody', async () => {
     for (const who of ['bob', null]) {
       await turnOn('ada', KEY);

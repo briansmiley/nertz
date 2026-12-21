@@ -270,6 +270,73 @@
   stroke-linejoin: round;
 }
 
+/* The same bell on paper and on felt. */
+button.bell {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+button.bell svg {
+  width: 21px;
+  height: 21px;
+}
+
+/* Keep the frame still. Draw the slash from the top left, or erase it as the spade and ringing marks come in. */
+.bell-slash {
+  stroke-dasharray: 120;
+  stroke-dashoffset: 0;
+}
+
+.bell-rings {
+  stroke-dasharray: 32;
+  stroke-dashoffset: 32;
+}
+
+.bell-spade {
+  transform-origin: 48px 48px;
+  transform: scale(0);
+  opacity: 0;
+}
+
+.bell[aria-pressed='true'] .bell-slash {
+  stroke-dashoffset: 120;
+}
+
+.bell[aria-pressed='true'] .bell-rings {
+  stroke-dashoffset: 0;
+}
+
+.bell[aria-pressed='true'] .bell-spade {
+  transform: scale(1);
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bell-slash,
+  .bell-rings {
+    transition: stroke-dashoffset 150ms ease-out;
+  }
+
+  .bell-spade {
+    transition: transform 120ms ease-in, opacity 100ms;
+  }
+
+  .bell[aria-pressed='true'] .bell-spade {
+    transition: transform 165ms cubic-bezier(0.18, 0.85, 0.36, 1.4) 55ms, opacity 80ms 55ms;
+  }
+
+  .bell[aria-pressed='true'] .bell-rings {
+    transition-delay: 90ms;
+  }
+}
+
 /* In its place, for someone not signed in: a G, a mark and no button, staying as quiet under the pointer. */
 .follow.small.guest {
   padding: 0;

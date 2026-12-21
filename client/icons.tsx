@@ -5,6 +5,23 @@
 import robotBroken from './art/robot-broken.png?inline';
 import robotFixed from './art/robot-fixed.png?inline';
 
+/** Beacon. The bell keeps its frame when muted, as the speaker does. */
+export function BellIcon() {
+  return (
+    <svg viewBox="0 0 96 96" aria-hidden="true" fill="#fcfaf4" stroke="#47505a" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M42 19V11a6 6 0 0 1 12 0v8" />
+      <path d="M37 74c0 22 22 22 22 0" />
+      <path d="M48 15C31 15 24 27 23 43c-1 15-5 16-10 22-4 5-2 10 4 10h62c6 0 8-5 4-10-5-6-9-7-10-22C72 27 65 15 48 15Z" />
+      <path className="bell-spade" fill="#47505a" stroke="none" d="M48 30c-4 7-14 12-14 20 0 8 9 10 13 5l-3 8h8l-3-8c4 5 13 3 13-5 0-8-10-13-14-20Z" />
+      <path className="bell-rings" fill="none" d="M17 16Q7 25 6 40M79 16q10 9 11 24" />
+      <g className="bell-slash">
+        <path d="M12 9l72 78" strokeWidth="11" />
+        <path d="M12 9l72 78" stroke="#c84232" strokeWidth="5.5" />
+      </g>
+    </svg>
+  );
+}
+
 /** Sound: the speaker, and struck through in red while it is off. */
 export function Speaker({ off }: { off: boolean }) {
   return <img className="art" src={off ? '/icons/muted.png' : '/icons/volume.png'} alt="" aria-hidden="true" />;

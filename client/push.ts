@@ -4,7 +4,7 @@
 // pings they are (`OF_KEY`), until one end or the other has ended them (`drop`): each time it is known who is
 // signed in (client/who.ts), the server is told again of a browser that takes theirs, and one that takes anyone else's,
 // or was turned off, takes none from then on (`settlePush`), however the signing in ended, and with no server to tell.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PUSH_PATH } from '../shared/paths';
 import { askJson } from './ask';
 import { alone } from './queue';
@@ -135,14 +135,16 @@ export const pushesFor = (who: string, key: string): Promise<Pushes> =>
 const ICON = (): string => (typeof document !== 'undefined' && document.querySelector<HTMLLinkElement>('#touch-icon')?.href) || '/icon-180.png';
 
 /** Turns the pings of `who` on in this browser, asking for its leave: how it then stands. */
-export async function turnOn(who: string, key: string): Promise<Pushes> {
+export async function turnOn(who: string, key: string, wanted = () => true): Promise<Pushes> {
   const leave = await Notification.requestPermission(); // (first: it has to come of the press itself)
+  if (!wanted()) return 'off'; // switched back while the permission prompt was open
   if (leave !== 'granted') return leave === 'denied' ? 'blocked' : 'off';
   const taken = await inTurn(async () => {
     const push = await manager();
     return !!push && take(push, who, key);
   }).catch(() => false);
   if (!taken) return 'failed';
+  if (!wanted()) return 'off';
   // (Shown at once: a computer that hides the browser's notifications says nothing of it, and the one not seen does.)
   await (await worker())?.showNotification('Notifications are on', { icon: ICON(), tag: 'on' }).catch(() => {});
   return 'on';
@@ -150,6 +152,7 @@ export async function turnOn(who: string, key: string): Promise<Pushes> {
 
 /** Whether this browser takes the pings of `who` (whoever is signed in), the way to say it should or should not, and whether the server sends pings at all (with none sent there is no Beacon to show). */
 export function usePush(who: string): [Pushes, (on: boolean) => Promise<void>, boolean] {
+  const latest = useRef(0);
   const [pushes, setPushes] = useState<Pushes>('none');
   const [key, setKey] = useState<string | null>(null);
   useEffect(() => {
@@ -168,9 +171,15 @@ export function usePush(who: string): [Pushes, (on: boolean) => Promise<void>, b
   }, [who]);
   const set = async (on: boolean): Promise<void> => {
     if (!key) return;
-    if (on) return setPushes(await turnOn(who, key).catch((): Pushes => 'failed'));
-    await forgetPush().catch(() => {});
-    setPushes(await pushesFor(who, key).catch((): Pushes => 'failed')); // (as it now stands: the browser may not have let go of them)
+    // Show each tap immediately. Subscription changes run in order, but only the last tap can settle the display.
+    const request = ++latest.current;
+    const current = () => latest.current === request;
+    setPushes(on ? 'on' : 'off');
+    if (!on) await forgetPush().catch(() => {});
+    if (!current()) return;
+    const result = on ? turnOn(who, key, current) : pushesFor(who, key);
+    const actual = await result.catch((): Pushes => on ? 'failed' : 'stuck');
+    if (current()) setPushes(actual);
   };
   return [pushes, set, key !== null];
 }

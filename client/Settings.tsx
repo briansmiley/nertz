@@ -19,13 +19,14 @@ import { BEACONS, type Account, type Beacon, type RoomView } from '../shared/typ
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
-import { Bug, Gear, Incognito, MenuIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
+import { BellIcon, Bug, Gear, Incognito, MenuIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
 import { OwnBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
 import { Results } from './Sheet';
 import { UsageSlip } from './Usage';
 import { setBeacon, signedIn, useAccount } from './account';
+import { useChoice } from './choice';
 import { usePush } from './push';
 import { useRemembered } from './who';
 import { fitting } from './fittings';
@@ -51,9 +52,8 @@ const FACES_SAID: Record<Faces, [string, string]> = {
  * A small (i) beside a setting: its explanation shows on hover, on keyboard focus, or on a tap (which focuses it; a
  * tap anywhere else puts it away). Inside a checkbox's label, so a click on it must not tick the box. Its empty
  * `data-tip` keeps the tip of anything it sits in from showing over its own. As it shows, its tip
- * is lifted out to lie where it hangs under the row, so the menu's scrolling settings don't cut it off: it lies over the
- * menu's foot instead. A scroll puts a tapped tip away; one pointed at or tabbed to (which can scroll) goes along with
- * its row.
+ * is lifted out of the menu's scrolling settings so they don't cut it off. A scroll puts a tapped tip away.
+ * A tip pointed at or tabbed to goes along with its row.
  */
 function Info({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -87,7 +87,7 @@ function Info({ children }: { children: ReactNode }) {
   );
 }
 
-/** Puts an (i)'s tip, fixed, where it hangs under its row: out of any scrolling box that would cut it off. */
+/** Fix the tip under its row, outside any scrolling box that would cut it off. */
 function lift(info: HTMLElement) {
   const tip = info.querySelector<HTMLElement>('.tip')!;
   tip.style.cssText = 'display: block';
@@ -102,61 +102,56 @@ function lift(info: HTMLElement) {
 }
 
 /** Each choice of who your Beacon pings, as the settings list it. */
-const BEACON_SAID: Record<Beacon, string> = { off: 'Off', mutuals: 'Mutuals', followers: 'Followers' };
+const BEACON_SAID: Record<Beacon, string> = { followers: 'All followers', mutuals: 'Mutuals', off: 'Off' };
 
-/**
- * Your Beacon, for whoever is signed in: whose followers are pinged when you sit down at a public table (Send; the
- * heading is lit while it is on; none are while your page is private), and whether the pings of those you follow come to this browser (Receive: only where it
- * can take them, and where it cannot yet, what it takes). Nothing of it where the server sends no pings.
- */
+/** Sending is an account choice. The heading's bell is just for this device. Turning it off leaves each person's bell alone. */
 function YourBeacon({ you }: { you: Account }) {
   const [pushes, setPush, sends] = usePush(you.id);
+  const [audience, sendTo] = useChoice(you.beacon, setBeacon);
   const [how, setHow] = useState(false);
+  const section = useRef<HTMLDivElement>(null);
   if (!sends) return null;
+  const receiving = pushes === 'on' || pushes === 'stuck';
+  const home = pushes === 'home';
+  const label = home ? 'How to receive notifications on this device' : 'Receive notifications on this device';
+  const toggle = () => {
+    if (!home) return void setPush(!receiving);
+    setHow(!how);
+    if (!how) requestAnimationFrame(() => section.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+  };
   return (
-    <div className="beacon">
-      <h3 className={you.beacon === 'off' || you.private ? undefined : 'lit'}>
-        Beacon
-        <Info>
-          Send or receive a notification when you or people you follow open or join a public table.
-          <span className="line">Mutuals: only followers you follow back.</span>
-          <span className="line">Receive is for this device only.</span>
-        </Info>
-      </h3>
-      <span id="beacon-send">Send</span>
+    <div className="beacon" ref={section}>
+      <div className="beacon-head">
+        <h3>Notifications</h3>
+        {pushes !== 'none' && (
+          <button
+            type="button"
+            className="bell"
+            aria-label={label}
+            aria-pressed={home ? undefined : receiving}
+            aria-expanded={home ? how : undefined}
+            disabled={pushes === 'blocked'}
+            onClick={toggle}
+          >
+            <BellIcon />
+          </button>
+        )}
+      </div>
+      {home && how && <small>To receive notifications, tap Share, then Add to Home Screen. Open Nertz from there.</small>}
+      {pushes === 'blocked' && <small>Notifications blocked in browser settings</small>}
+      {pushes === 'failed' && <small role="alert">Couldn't turn notifications on. Try again.</small>}
+      {pushes === 'stuck' && <small role="alert">Couldn't turn notifications off yet. Try again.</small>}
+      <span>Send to:</span>
       <div className="faces">
-        <span role="radiogroup" aria-labelledby="beacon-send">
+        <span role="radiogroup" aria-label="Send notifications to">
           {BEACONS.map((b) => (
-            <button key={b} type="button" role="radio" aria-checked={you.beacon === b} disabled={you.private} className={you.beacon === b ? 'on' : ''} onClick={(e) => (void setBeacon(b), e.currentTarget.blur())}>
+            <button key={b} type="button" role="radio" aria-checked={audience === b} disabled={you.private} className={audience === b ? 'on' : ''} onClick={(e) => (sendTo(b), e.currentTarget.blur())}>
               {BEACON_SAID[b]}
             </button>
           ))}
         </span>
         {you.private && <small>Your page is private</small>}
       </div>
-      {pushes === 'home' ? (
-        <>
-          <span>Receive</span>
-          <div className="how">
-            <button type="button" aria-expanded={how} onClick={(e) => (setHow(!how), e.currentTarget.blur())}>
-              Add to Home Screen
-            </button>
-            {how && <small>Tap Share, then Add to Home Screen. Open Nertz from there.</small>}
-          </div>
-        </>
-      ) : (
-        pushes !== 'none' && (
-          <>
-            <label htmlFor="beacon-receive">Receive</label>
-            <div className="check">
-              <input id="beacon-receive" type="checkbox" checked={pushes === 'on' || pushes === 'stuck'} disabled={pushes === 'blocked'} onChange={(e) => void setPush(e.target.checked)} />
-              {pushes === 'blocked' && <small>Blocked in browser settings</small>}
-              {pushes === 'failed' && <small role="alert">Couldn't turn it on. Try again.</small>}
-              {pushes === 'stuck' && <small role="alert">Couldn't turn it off yet. Try again.</small>}
-            </div>
-          </>
-        )
-      )}
     </div>
   );
 }
