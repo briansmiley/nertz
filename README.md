@@ -1260,7 +1260,7 @@ last), but opening the game clears them all (`client/push.ts` `seen`).
 Pings need a pair of VAPID keys (`npx web-push generate-vapid-keys`): set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`,
 and `VAPID_SUBJECT` if the push services should write to somewhere other than `PUBLIC_URL` (a `mailto:` or `https:`
 address). Without the keys, or with two that are not a pair (the server says so as it starts), there is no Beacon: nothing of it is shown, and nothing is sent (`GET /profile/push` is
-404). `PUT /profile/push` takes a browser's `PushSubscription`, signed in, at one of the push services it knows (`PUSH_HOSTS`);
+404). A PR's preview makes a pair of its own, once (`.github/workflows/preview.yml`), so pings can be tried there. `PUT /profile/push` takes a browser's `PushSubscription`, signed in, at one of the push services it knows (`PUSH_HOSTS`);
 `DELETE /profile/push {endpoint, of}` forgets one of the account `of`, as the server does itself when a push service says a browser is gone.
 `PUT /profile/push?moved`, with the address it had as `was`, is its service worker's (public/sw.js): the browser goes on taking the pings it took,
 of whoever it did, and one that took none is a 404.
