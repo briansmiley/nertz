@@ -141,7 +141,7 @@ function YourBeacon({ you }: { you: Account }) {
       {pushes === 'blocked' && <small>Notifications blocked in browser settings</small>}
       {pushes === 'failed' && <small role="alert">Couldn't turn notifications on. Try again.</small>}
       {pushes === 'stuck' && <small role="alert">Couldn't turn notifications off yet. Try again.</small>}
-      <span>Send to</span>
+      <span>Send to:</span>
       <div className="faces">
         <span role="radiogroup" aria-label="Send notifications to">
           {BEACONS.map((b) => (
