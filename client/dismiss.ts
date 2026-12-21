@@ -60,7 +60,7 @@ let press: { pointer: number; touch: boolean; slip: Slip } | null = null;
  * an open slip is shut to the pointer (`data-slipped` on <html>, styles/base.css), as if behind a sheet of glass, so
  * that press touches nothing: no button under it is pressed, lit or tipped, and no card is picked up. It only puts the
  * slip away, as it ends. Only the last slip opened is live, so a press beside a slip opened inside another (a dropdown
- * on a slip) puts away the inner one alone.
+ * on a slip), or Escape, puts away the inner one alone.
  */
 export function useDismiss(root: RefObject<Element | null>, open: boolean, close: () => void): void {
   const shut = useRef(close);
@@ -70,7 +70,7 @@ export function useDismiss(root: RefObject<Element | null>, open: boolean, close
     const slip: Slip = { root, close: shut };
     slips.push(slip);
     mark();
-    const onKey = (e: KeyboardEvent) => e.code === 'Escape' && shut.current();
+    const onKey = (e: KeyboardEvent) => e.code === 'Escape' && slips.at(-1) === slip && shut.current();
     window.addEventListener('keydown', onKey);
     return () => {
       slips.splice(slips.indexOf(slip), 1);

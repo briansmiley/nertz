@@ -19,23 +19,30 @@ import { Follow, GuestMark } from './Profile';
  * A name at the table, where you are told their page (someone else's, they and you signed in: `PlayerView.handle`, or
  * the line of someone who has left): pressed, a slip by it to follow them and open their page. The page opens in a tab
  * of its own, since this window shows nothing but the table while it is at one (view.ts). The slip is put straight into
- * the page, under the line where there is room and over it where not: a long name is cut short by its line, and would
- * cut the slip short too.
+ * the page (into the score sheet over a round, to be inside its keyboard trap), under the line where there is room and
+ * over it where not, and put there again as the screen turns: a long name is cut short by its line, and would cut the
+ * slip short too. It goes with their page (a private or deleted account).
  */
 export function Named({ handle, name }: { handle: string | undefined; name: string }) {
   const [open, setOpen] = useState(false);
+  const on = open && !!handle;
   const by = useRef<HTMLSpanElement>(null);
   const slip = useRef<HTMLDivElement>(null);
-  useDismiss(slip, open, () => setOpen(false));
+  useDismiss(slip, on, () => setOpen(false));
   useLayoutEffect(() => {
     const el = slip.current;
     if (!el) return;
-    const r = by.current!.getBoundingClientRect();
-    const below = innerHeight - r.bottom;
-    const up = below < el.offsetHeight + 16 && r.top > below;
-    el.style.top = `${up ? r.top - 6 - el.offsetHeight : r.bottom + 6}px`;
-    el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 8 - el.offsetWidth))}px`;
-  }, [open]);
+    const put = () => {
+      const r = by.current!.getBoundingClientRect();
+      const below = innerHeight - r.bottom;
+      const up = below < el.offsetHeight + 16 && r.top > below;
+      el.style.top = `${up ? r.top - 6 - el.offsetHeight : r.bottom + 6}px`;
+      el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 8 - el.offsetWidth))}px`;
+    };
+    put();
+    addEventListener('resize', put);
+    return () => removeEventListener('resize', put);
+  }, [on]);
   if (!handle) return name;
   const turn = () => setOpen(!open);
   return (
@@ -52,7 +59,7 @@ export function Named({ handle, name }: { handle: string | undefined; name: stri
       >
         {name}
       </span>
-      {open &&
+      {on &&
         createPortal(
           <div ref={slip} className="pop nameslip" role="dialog" aria-label={name}>
             <h3>{name}</h3>
@@ -63,7 +70,7 @@ export function Named({ handle, name }: { handle: string | undefined; name: stri
               </a>
             </div>
           </div>,
-          document.body,
+          by.current!.closest('[aria-modal]') ?? document.body,
         )}
     </>
   );
