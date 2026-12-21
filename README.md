@@ -1261,7 +1261,10 @@ minutes (`PING_GONE_MS`: a window that dropped and came back is nothing to say) 
 playing now, or "No one's at a table now", after which nothing more is sent until the next ping. These are `quiet`:
 they make no sound, count against nobody's hour, and where the notification is no longer showing (tapped, put away,
 or the game opened, which clears it: `client/push.ts` `seen`) none is left showing. A phone shows something for every
-push it is sent, so even then one is shown, and closed at once.
+push it is sent, so even then one is shown, and closed at once. None goes to an iPhone (a browser reached through
+Apple's push service), which makes a sound for every push whatever it is asked: there the notification says what it
+said until the next ping, or the game is opened. And the server sleeps with nobody connected at all, so the last to
+leave is often not told of; one it only finds out long after is not sent.
 
 Pings need a pair of VAPID keys (`npx web-push generate-vapid-keys`): set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`,
 and `VAPID_SUBJECT` if the push services should write to somewhere other than `PUBLIC_URL` (a `mailto:` or `https:`

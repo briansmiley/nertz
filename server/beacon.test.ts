@@ -253,6 +253,17 @@ describe('pings, counted', () => {
       expect(push).toHaveBeenCalledTimes(3);
     });
 
+    it('sets nothing right on an iPhone, which would sound for it', async () => {
+      const push = vi.fn<Push>(async () => {});
+      const [phone, laptop]: Device[] = [{ ...DEVICE, endpoint: 'https://web.push.apple.com/abc' }, DEVICE];
+      let tables: Calling[] = [table('ABCD', 'ada', 'cyd')];
+      openBeacon({ accounts: { ...bob, pinged: () => [{ id: 'bob', devices: [phone!, laptop!] }] }, push, tables: () => tables }).ping('ada');
+      await vi.advanceTimersByTimeAsync(PING_WAIT_MS);
+      tables = [table('ABCD', 'cyd')];
+      await vi.advanceTimersByTimeAsync(PING_GONE_MS + PING_CHECK_MS);
+      expect(push.mock.calls.map(([device, ping]) => [device.endpoint, ping.quiet ?? false])).toEqual([[phone!.endpoint, false], [laptop!.endpoint, false], [laptop!.endpoint, true]]);
+    });
+
     it('says nothing of what it only found out long after, having slept', async () => {
       const push = vi.fn<Push>(async () => {});
       let tables: Calling[] = [table('ABCD', 'ada')];
