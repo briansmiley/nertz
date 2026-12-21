@@ -124,19 +124,17 @@ self.addEventListener('fetch', (e) => {
 /** The game's icon as this site wears it: plain in production, and with a wrench anywhere else (index.html says the same of the page's; client/sw.test.ts holds the two to one list). */
 const ICON = ['nertz.binarysmile.com', 'nertz.fly.dev'].includes(self.location.hostname) ? '/icon-512.png' : '/icon-512-dev.png';
 
-// A ping: `{ pings: [{ title, body, url }] }`, every table this browser's own may be called to just now (server/beacon.ts
-// `sent`), `url` a path of this site's. What is shown is made to say that and no more: a table it does not name is
-// over, and its notification goes; one that says what is shown already is left alone, not shown again. A push has to
-// show something, so if nothing is new the first is shown again.
+// A ping: `{ title, body, url }` (server/beacon.ts `sent`), `url` a path of this site's: who of those this browser's
+// own follows is playing just now. There is the one notification of it, which each ping writes over, so none is left
+// of a table that is over. (And whatever else is showing goes: one shown before there was only the one.)
+const PING = 'playing';
 self.addEventListener('push', (e) => {
-  const pings = e.data?.json()?.pings;
-  if (!Array.isArray(pings) || pings.length === 0) return;
+  const ping = e.data?.json();
+  if (typeof ping?.title !== 'string') return;
   e.waitUntil(
     (async () => {
-      const shown = await self.registration.getNotifications().catch(() => []);
-      for (const was of shown) if (!pings.some((ping) => ping.url === was.tag)) was.close();
-      const news = pings.filter((ping) => !shown.some((was) => was.tag === ping.url && was.title === ping.title && was.body === ping.body));
-      for (const ping of news.length ? news : pings.slice(0, 1)) await self.registration.showNotification(ping.title, { body: ping.body, icon: ICON, tag: ping.url, data: ping.url });
+      for (const was of await self.registration.getNotifications().catch(() => [])) if (was.tag !== PING) was.close();
+      await self.registration.showNotification(ping.title, { body: ping.body, icon: ICON, tag: PING, data: ping.url });
     })(),
   );
 });
@@ -157,7 +155,7 @@ self.addEventListener('pushsubscriptionchange', (e) =>
   ),
 );
 
-// Tapped: the table it names, in the window that is at it if there is one, else a new one. Never another window of the
+// Tapped: where it leads (the table, or the list of who is where), in the window that is at that table if there is one, else a new one. Never another window of the
 // game's: a round may be on in it (one played offline has no table in its address to tell by).
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

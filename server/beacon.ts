@@ -3,9 +3,9 @@
 // they follow back, or every follower); a ping arrives at each browser a receiver turned them on in (web push; server/accounts.ts `pinged`),
 // and at none unless they did.
 //
-// What is sent is not that one sitting down but how things stand a moment after it: every table the receiver may be
-// called to just then, each with all of those they follow who are at it. So several who sit down together are one
-// ping, and a browser that shows what the last one says shows no table that is over (public/sw.js).
+// What is sent is not that one sitting down but how things stand a moment after it: everyone the receiver follows
+// who is at a table they may be called to just then. So several who sit down together are one ping; and a browser
+// shows the one notification, which each ping writes over (public/sw.js), so none is left of a table that is over.
 //
 // A room says who has come to it (`RoomOptions.came`) and who of it followers may be called by (`Room.callers`:
 // nobody at a private table, nor a full one); the server waits out a new table's first moments, its host's time to make
@@ -26,9 +26,6 @@ const AT_ONCE = 10;
 
 /** How long whoever is to be pinged waits to be: those who sit down meanwhile are told of in the one ping. */
 export const PING_WAIT_MS = 20_000;
-/** The most tables one ping tells of: those someone just came to first. */
-const PING_TABLES = 6;
-
 /** A table followers may be called to just now (server/index.ts says which), and who of it they may be called by: each by their account and the name they go by there. */
 export interface Calling {
   code: string;
@@ -37,28 +34,32 @@ export interface Calling {
   present(account: string): boolean;
 }
 
-/** A table, as one receiver is told of it: who of those they follow is at it, by the names their pages go by (theirs at the table, for a page with none), and where it is: a path of this site's. */
+/**
+ * What one receiver is told: who of those they follow is playing, by the names their pages go by (theirs at the table,
+ * for a page with none), those who just came first; at which tables; and where it leads, a path of this site's: the
+ * table if they are all at one, else the receiver's own Following list, which says who is where.
+ */
 export interface Ping {
   names: string[];
-  code: string;
+  codes: string[];
   url: string;
 }
 
-/** What a ping says of a table. */
+/** What a ping says. */
 export const said = ({ names }: Pick<Ping, 'names'>): string => {
   const [first, second, ...more] = names;
-  if (second === undefined) return `${first} is at a table`;
-  return `${more.length === 0 ? `${first} and ${second}` : more.length === 1 ? `${first}, ${second} and ${more[0]}` : `${first}, ${second} and ${more.length} others`} are at a table`;
+  if (second === undefined) return `${first} is playing`;
+  return `${more.length === 0 ? `${first} and ${second}` : more.length === 1 ? `${first}, ${second} and ${more[0]}` : `${first}, ${second} and ${more.length} others`} are playing`;
 };
 
-/** A ping as it goes to a browser (public/sw.js shows it): every table it tells of, each as a notification says it. */
-export const sent = (pings: Ping[]): { pings: { title: string; body: string; url: string }[] } => ({ pings: pings.map((ping) => ({ title: said(ping), body: `Table ${ping.code}`, url: ping.url })) });
+/** A ping as it goes to a browser (public/sw.js shows it). */
+export const sent = (ping: Ping): { title: string; body: string; url: string } => ({ title: said(ping), body: ping.codes.length === 1 ? `Table ${ping.codes[0]}` : `${ping.codes.length} tables`, url: ping.url });
 
 /** A push service's refusal of a ping, by its status alone: its own error names the browser's address, which is not for the log. */
 class Refused extends Error {}
 
 /** How a ping goes to a browser. Answers 'gone' for one that takes no more (its push service says so): it is forgotten. */
-export type Push = (device: Device, pings: Ping[]) => Promise<'gone' | void>;
+export type Push = (device: Device, ping: Ping) => Promise<'gone' | void>;
 
 /** The keys pings to browsers are signed with (`npx web-push generate-vapid-keys`), and who to tell if they go wrong: a `mailto:` or `https:` address. */
 export interface PushOptions {
@@ -93,9 +94,9 @@ export function pushFromEnv(env: NodeJS.ProcessEnv = process.env): PushOptions |
 /** To a browser, by web push: shown by the service worker (public/sw.js), which opens the table when it is tapped. */
 export const byPush =
   ({ publicKey, privateKey, subject }: PushOptions): Push =>
-  async ({ endpoint, p256dh, auth }, pings) => {
+  async ({ endpoint, p256dh, auth }, ping) => {
     try {
-      await sendNotification({ endpoint, keys: { p256dh, auth } }, JSON.stringify(sent(pings)), { vapidDetails: { subject, publicKey, privateKey }, TTL: PING_KEPT_S, timeout: 10_000 });
+      await sendNotification({ endpoint, keys: { p256dh, auth } }, JSON.stringify(sent(ping)), { vapidDetails: { subject, publicKey, privateKey }, TTL: PING_KEPT_S, timeout: 10_000 });
     } catch (err) {
       if (!(err instanceof WebPushError)) throw new Refused((err as NodeJS.ErrnoException).code ?? 'not sent');
       if (err.statusCode === 404 || err.statusCode === 410) return 'gone';
@@ -106,7 +107,7 @@ export const byPush =
 export interface Beacon {
   /**
    * `account` has come to a table its followers may be called to. Each of them is pinged a moment on (`wait`), unless
-   * pinged of this account within the hour: of every table they may be called to by then, and only if one of those
+   * pinged of this account within the hour: of everyone they follow who is at a table they may be called to by then, and only if one of those
    * who came meanwhile is still at one. One none of whose browsers could be reached was not pinged.
    */
   ping(account: string): void;
@@ -117,12 +118,12 @@ export function openBeacon({ accounts, push, tables, wait = PING_WAIT_MS, now = 
   const allowance = windowed<string>(1, PING_EVERY_MS, now);
   /** Who waits to be pinged, and of whose coming. */
   const waiting = new Map<string, Set<string>>();
-  /** Sends `pings` to a browser of `to`'s, if it takes theirs still, and says in the log how it went, by its push service alone (a ping taken there and not seen was hidden by the device): whether it went. */
-  const send = async (to: string, device: Device, pings: Ping[]): Promise<boolean> => {
+  /** Sends `ping` to a browser of `to`'s, if it takes theirs still, and says in the log how it went, by its push service alone (a ping taken there and not seen was hidden by the device): whether it went. */
+  const send = async (to: string, device: Device, ping: Ping): Promise<boolean> => {
     if (!accounts.takes(to, device)) return false; // (turned off, or signed out there, while it waited its turn)
-    const log = (what: string): void => console.log(`beacon: a ping to table ${pings.map((ping) => ping.code).join(', ')} ${what} (${new URL(device.endpoint).hostname})`);
+    const log = (what: string): void => console.log(`beacon: a ping to table ${ping.codes.join(', ')} ${what} (${new URL(device.endpoint).hostname})`);
     try {
-      const went = await push(device, pings);
+      const went = await push(device, ping);
       log(went === 'gone' ? 'found the browser gone' : 'sent');
       if (went === 'gone') accounts.unsubscribe(to, device.endpoint, device.auth); // (as it was tried: told of anew meanwhile, it is not gone)
       return went !== 'gone';
@@ -146,13 +147,16 @@ export function openBeacon({ accounts, push, tables, wait = PING_WAIT_MS, now = 
         const theirs = present(id) ? [] : callers.filter(({ account }) => reaches(account).has(id));
         if (theirs.length === 0) return [];
         devices = reaches(theirs[0]!.account).get(id)!;
-        return [{ news: theirs.some(({ account }) => of.has(account)), ping: { names: theirs.map(({ account, name }) => accounts.current(account)?.name ?? name), code, url: `/?room=${code}` } }];
+        return [{ news: theirs.some(({ account }) => of.has(account)), code, names: theirs.map(({ account, name }) => accounts.current(account)?.name ?? name) }];
       });
-      const pings = [...told.filter((t) => t.news), ...told.filter((t) => !t.news)].slice(0, PING_TABLES).map((t) => t.ping);
       if (!told.some((t) => t.news)) return (back(), []); // (whoever came has gone, or the table is theirs too by now: the next time is their first)
+      const first = [...told.filter((t) => t.news), ...told.filter((t) => !t.news)];
+      const codes = first.map((t) => t.code);
+      const handle = accounts.current(id)?.handle;
+      const ping: Ping = { names: [...new Set(first.flatMap((t) => t.names))], codes, url: codes.length === 1 ? `/?room=${codes[0]}` : handle ? `/u/${handle}/following` : '/' };
       let [left, went] = [devices.length, false];
       return devices.map((device) => async (): Promise<void> => {
-        went = (await send(id, device, pings)) || went;
+        went = (await send(id, device, ping)) || went;
         if (--left === 0 && !went) back(); // (not one of them reached)
       });
     });
