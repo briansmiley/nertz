@@ -488,10 +488,12 @@
     font-size: 4rem;
   }
 
-  /* (Room over the fan for the corner's buttons, and under the pad no more than its shadow: what fits does not scroll.) */
+  /* The fan, the name and the pad's way in (33rem, signed in) stand in the middle of the height, and stay put whatever
+     side the pad turns to; over the fan, room at least for the corner's buttons, and under the pad no more than its
+     shadow: what fits does not scroll. */
   .home {
     gap: 1.25rem;
-    padding-top: 3rem;
+    padding-top: max(3rem, calc((100dvh - 33rem) / 2));
     padding-bottom: 1rem;
   }
 
