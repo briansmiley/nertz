@@ -370,8 +370,8 @@ export interface Account {
   admin?: true;
   /** Their Beacon: who is pinged when they sit down at a public table with a seat free (server/beacon.ts). */
   beacon: Beacon;
-  /** Receive from everyone followed by default. Absent on servers without Beacon. */
-  beaconAll?: boolean;
+  /** This server supports per-person notification bells. */
+  bells?: true;
   /** Which signing in of theirs it is (its id, good for nothing by itself), said to the window that asks who is signed in: the one it signs out. */
   session?: string;
 }
@@ -552,7 +552,7 @@ export interface Person {
   table: string | null;
   /** You follow them. */
   following: boolean;
-  /** Your own choice for this follow. Absent means use your account default. */
+  /** On or off for this follow. Absent for non-follows and servers without notifications. */
   bell?: boolean;
   /** They follow you. */
   follower: boolean;

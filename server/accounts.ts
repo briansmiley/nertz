@@ -92,9 +92,9 @@ export interface Accounts {
   isGone(account: string, who: string): boolean;
   /** `account` follows `followed`, or unfollows them. */
   follow(account: string, followed: string, on: boolean): void;
-  /** A receiver's default, and their exceptions. A bell never creates a follow. */
-  setBeaconAll(account: string, all: boolean): void;
-  setBell(account: string, followed: string, bell: boolean | null): boolean;
+  /** Only existing follows have bells. Changing them never creates a follow or subscribes a device. */
+  setAllBells(account: string, on: boolean): void;
+  setBell(account: string, followed: string, on: boolean): boolean;
   /** Sets who `account`'s Beacon pings. */
   setBeacon(account: string, beacon: Beacon): void;
   /** This browser takes the pings of whoever `as` is, for as long as that signing in stands (and nobody else's: it was whoever's it was before). Past MAX_DEVICES, the one longest not heard from takes no more. */
@@ -290,11 +290,11 @@ export async function fetchPicture(url: string): Promise<Buffer | null> {
 
 /** What each account's profile says now: null for one gone. A table comes back with each account as it is now, even on a boot without sign-in. */
 export function currentProfiles(db: Db): Accounts['current'] {
-  const profile = db.prepare('select name, picture, handle, private, deck_style, beacon, beacon_all from profile where account = ?');
+  const profile = db.prepare('select name, picture, handle, private, deck_style, beacon from profile where account = ?');
   return (account) => {
-    const p = profile.get(account) as { name: string | null; picture: string | null; handle: string; private: number; deck_style: string | null; beacon: Beacon; beacon_all: number } | undefined;
+    const p = profile.get(account) as { name: string | null; picture: string | null; handle: string; private: number; deck_style: string | null; beacon: Beacon } | undefined;
     const deckStyle = p?.deck_style ? styleIn(p.deck_style) : null; // (one that does not read is none chosen: it is never in the way of signing in)
-    return p ? { name: p.name, picture: p.picture && pictureUrl(p.picture), handle: p.handle, private: p.private === 1, ...(deckStyle && { deckStyle }), beacon: p.beacon, beaconAll: !!p.beacon_all } : null;
+    return p ? { name: p.name, picture: p.picture && pictureUrl(p.picture), handle: p.handle, private: p.private === 1, ...(deckStyle && { deckStyle }), beacon: p.beacon } : null;
   };
 }
 
@@ -449,7 +449,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const follow = db.prepare('insert into follow (account, followed) values (?, ?) on conflict do nothing');
   const unfollow = db.prepare('delete from follow where account = ? and followed = ?');
   const setBell = db.prepare('update follow set bell = ? where account = ? and followed = ?');
-  const setBeaconAll = db.prepare('update profile set beacon_all = ? where account = ?');
+  const setAllBells = db.prepare('update follow set bell = ? where account = ?');
   const setBeacon = db.prepare('update profile set beacon = ? where account = ?');
   const subscribe = db.prepare('insert or replace into device (endpoint, account, session, p256dh, auth, added) values (?, ?, ?, ?, ?, (select coalesce(max(added), 0) + 1 from device))');
   const trim = db.prepare('delete from device where account = :me and endpoint not in (select endpoint from device where account = :me order by added desc limit :most)');
@@ -464,8 +464,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const followers = db.prepare(
     `select follow.account as id, endpoint, p256dh, auth
        from follow join device on device.account = follow.account
-       join profile receiver on receiver.account = follow.account
-      where follow.followed = :me and coalesce(follow.bell, receiver.beacon_all) = 1 and ${STANDS}
+      where follow.followed = :me and follow.bell = 1 and ${STANDS}
         and (:beacon = 'followers' or exists (select 1 from follow back where back.account = :me and back.followed = follow.account))
       order by follow.account, device.added`,
   );
@@ -547,8 +546,8 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     refer,
     isGone: (account, who) => !(everyone.all() as { id: string }[]).some(({ id }) => refer(account, id) === who),
     follow: (account, followed, on) => void (on ? follow : unfollow).run(account, followed),
-    setBeaconAll: (account, all) => void setBeaconAll.run(+all, account),
-    setBell: (account, followed, bell) => setBell.run(bell === null ? null : +bell, account, followed).changes > 0,
+    setAllBells: (account, on) => void setAllBells.run(+on, account),
+    setBell: (account, followed, bell) => setBell.run(+bell, account, followed).changes > 0,
     setBeacon: (account, beacon) => void setBeacon.run(beacon, account),
     subscribe: ({ account, session }, { endpoint, p256dh, auth }) =>
       transaction(db, () => {

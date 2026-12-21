@@ -294,14 +294,14 @@ describe('a signing in that has ended (signed out in another window, or the cook
     return account;
   }
 
-  it('queues a bell tapped just after Follow, and sends null to restore the default', async () => {
+  it('queues individual and bulk bells behind a new follow in tap order', async () => {
     const account = await signedInHere();
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
       asked.push(`${init.method} ${url} ${init.body ?? ''}`.trim());
       return new Response('[]');
     });
-    expect(await Promise.all([account.follow('bob', true), account.setBell('bob', false), account.setBell('bob', null)])).toEqual([true, true, true]);
-    expect(asked).toEqual(['PUT /profile/people/bob?list', 'PUT /profile/people/bob/bell?list {"bell":false}', 'PUT /profile/people/bob/bell?list {"bell":null}']);
+    expect(await Promise.all([account.follow('bob', true), account.setBell(null, false), account.setBell('bob', true)])).toEqual([true, true, true]);
+    expect(asked).toEqual(['PUT /profile/people/bob?list', 'PUT /profile/people/all/bells?list {"bell":false}', 'PUT /profile/people/bob/bell?list {"bell":true}']);
   });
 
   it('waits for one follow to be taken before asking for the next, even for someone else', async () => {
@@ -642,11 +642,11 @@ describe('your deck style, kept with your account', () => {
 
 describe('who you follow and who follows you, as the server says it', () => {
   const versus = { rounds: 3, ahead: 2, behind: 1, edge: -0.25, points: 40, theirs: 31, snipes: 0, sniped: 0 };
-  it('reads both bell states, leaving a missing or malformed choice at the default', () => {
+  it('reads both bell states and ignores malformed choices', () => {
     const bob = { name: 'Bob', handle: 'bob', picture: null, table: null, following: true, follower: false };
     for (const bell of [true, false]) expect(readPeople(200, [{ ...bob, bell }])).toEqual([{ ...bob, bell }]);
     expect(readPeople(200, [{ ...bob, bell: 'yes' }, bob])).toEqual([bob, bob]);
-    expect(read(200, { id: 'a', handle: 'ada', beaconAll: false })).toMatchObject({ beaconAll: false });
+    expect(read(200, { id: 'a', handle: 'ada', bells: true })).toMatchObject({ bells: true });
   });
 
   it('are each a name, and where their page is and their picture, but for a private page', () => {

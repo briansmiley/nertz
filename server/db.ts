@@ -328,6 +328,12 @@ const MIGRATIONS: string[] = [
   // Existing follows keep receiving pings. An explicit bell belongs to the follow and goes with it on unfollow.
   `alter table profile add column beacon_all integer not null default 1 check (beacon_all in (0, 1));
    alter table follow add column bell integer check (bell in (0, 1));`,
+  // Resolve the old default once, preserving every effective bell. New follows always start on.
+  `alter table follow add column notify integer not null default 1 check (notify in (0, 1));
+   update follow set notify = 0 where coalesce(bell, (select beacon_all from profile where profile.account = follow.account)) = 0;
+   alter table follow drop column bell;
+   alter table follow rename column notify to bell;
+   alter table profile drop column beacon_all;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

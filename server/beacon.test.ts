@@ -270,7 +270,7 @@ describe('beacon, end to end', () => {
     expect(pushed).toEqual([{ device: deviceOf('bob'), ping: { name: 'Ada', code: table.code, url: `/?room=${table.code}` } }]);
   });
 
-  it('filters pings by each receiver’s bell or default, within what the sender allows', async () => {
+  it('filters pings by each receiver’s bell within what the sender allows', async () => {
     await start();
     const [ada, bob, cyd] = [await signedIn(ADA), await signedIn(BOB), await signedIn(CYD)];
     const path = '/profile/people/ada';
@@ -278,12 +278,11 @@ describe('beacon, end to end', () => {
       expect(await put(follower, path)).toBe(200);
       await takes(follower, whose);
     }
-    expect(await (await bob.ask('/profile')).json()).toMatchObject({ beaconAll: true });
+    expect(await (await bob.ask('/profile')).json()).toMatchObject({ bells: true });
     expect(await put(bob, path + '/bell', { bell: false })).toBe(200);
-    expect(await put(cyd, '/profile', { beaconAll: false })).toBe(200);
-    expect(await (await cyd.ask('/profile')).json()).toMatchObject({ beaconAll: false });
+    expect(await put(cyd, '/profile/people/all/bells', { bell: false })).toBe(200);
     await put(ada, '/profile', { beacon: 'followers' });
-    await opens(ada, 'Ada'); // Bob muted Ada and Cyd picks people individually.
+    await opens(ada, 'Ada'); // Bob muted Ada and Cyd muted everyone.
     await put(ada, '/profile', { beacon: 'mutuals' });
     expect(await put(cyd, path + '/bell', { bell: true })).toBe(200);
     await opens(ada, 'Ada'); // Ada has not followed Cyd back.
@@ -292,7 +291,7 @@ describe('beacon, end to end', () => {
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
     expect(pushed[0]).toMatchObject({ device: deviceOf('cyd'), ping: { code: first.code } });
     await put(ada, '/profile', { beacon: 'followers' });
-    expect(await put(bob, path + '/bell', { bell: null })).toBe(200);
+    expect(await put(bob, path + '/bell', { bell: true })).toBe(200);
     const second = await opens(ada, 'Ada');
     await vi.waitFor(() => expect(pushed).toHaveLength(2));
     expect(pushed[1]).toMatchObject({ device: deviceOf('bob'), ping: { code: second.code } });
@@ -303,11 +302,11 @@ describe('beacon, end to end', () => {
     const [ada, bob] = [await signedIn(ADA), await signedIn(BOB)];
     const path = '/profile/people/ada';
     const list = async (browser: Browser) => (await (await browser.ask('/profile/people?list')).json()) as { bell?: boolean; unfollow?: string }[];
-    expect(await put(bob, '/profile', { beaconAll: 0 })).toBe(400);
+    expect(await put(bob, '/profile', { beaconAll: false })).toBe(400);
     expect(await put(bob, path + '/bell', { bell: true })).toBe(404);
     expect(await list(bob)).toEqual([]);
     await put(bob, path);
-    for (const value of [{}, { bell: 'off' }, { bell: 0 }]) expect(await put(bob, path + '/bell', value)).toBe(400);
+    for (const value of [{}, { bell: 'off' }, { bell: 0 }, { bell: null }]) expect(await put(bob, path + '/bell', value)).toBe(400);
     expect((await bob.ask(path + '/bell', { bell: true }, { method: 'PUT', origin: 'https://evil.example' })).status).toBe(403);
     expect(await put(bob, path + '/bell', { bell: true })).toBe(200); // even with Send and Receive off
     await put(bob, path);
@@ -323,24 +322,37 @@ describe('beacon, end to end', () => {
     await bob.ask(path, undefined, { method: 'DELETE' });
     expect(await put(bob, path + '/bell', { bell: false })).toBe(404);
     await put(bob, path);
-    expect((await list(bob))[0]).not.toHaveProperty('bell');
+    expect((await list(bob))[0]).toMatchObject({ bell: true });
   });
 
-  it('keeps both kinds of exception when the default changes and never subscribes a device by changing a bell', async () => {
+  it('changes only the current follows of the caller, including private pages, without subscribing a device', async () => {
     await start();
     const [ada, bob, cyd] = [await signedIn(ADA), await signedIn(BOB), await signedIn(CYD)];
+    const all = '/profile/people/all/bells?list';
+    const list = async (browser: Browser) => (await browser.ask('/profile/people?list')).json();
+    expect(await put(bob, all, { bell: false })).toBe(200);
     await put(bob, '/profile/people/ada');
+    await put(cyd, '/profile/people/ada');
+    await put(ada, '/profile', { private: true });
+    expect(await put(bob, all, { bell: null })).toBe(400);
+    expect(await put(new Browser(server.port), all, { bell: false })).toBe(401);
+    expect((await bob.ask(all, { bell: false }, { method: 'PUT', origin: 'https://evil.example' })).status).toBe(403);
+    expect(await list(bob)).toMatchObject([{ handle: null, bell: true }]);
+    const muted = await bob.ask(all, { bell: false }, { method: 'PUT' });
+    expect(await muted.json()).toMatchObject([{ handle: null, following: true, bell: false }]);
+    expect(await list(cyd)).toMatchObject([{ handle: null, bell: true }]);
     await put(bob, '/profile/people/cyd');
-    await put(bob, '/profile/people/ada/bell', { bell: false });
-    await put(bob, '/profile', { beaconAll: false });
+    expect(await list(bob)).toMatchObject([{ bell: false }, { handle: 'cyd', bell: true }]);
+    await put(bob, all, { bell: true });
+    expect(await list(bob)).toMatchObject([{ bell: true }, { bell: true }]);
+    await put(bob, all, { bell: false });
     await put(bob, '/profile/people/cyd/bell', { bell: true });
-    await put(bob, '/profile', { beaconAll: true });
-    await put(ada, '/profile', { beacon: 'followers' });
+    expect(await list(bob)).toMatchObject([{ bell: false }, { bell: true }]);
+    expect(rows(join(dir, 'nertz.db'), 'device')).toEqual([]);
+    await put(ada, '/profile', { private: false, beacon: 'followers' });
     await put(cyd, '/profile', { beacon: 'followers' });
-    await opens(cyd, 'Cyd');
     await takes(bob, 'bob');
     await opens(ada, 'Ada');
-    await put(bob, '/profile', { beaconAll: false });
     const allowed = await opens(cyd, 'Cyd');
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
     expect(pushed[0]).toMatchObject({ device: deviceOf('bob'), ping: { code: allowed.code } });
@@ -416,6 +428,9 @@ describe('beacon, end to end', () => {
 
   it('takes a browser only from whoever is signed in, from a page of ours, until it says no more; and has no key to give without one set', async () => {
     await start({ push: false });
+    const without = await signedIn(ADA);
+    expect(await (await without.ask('/profile')).json()).not.toHaveProperty('bells');
+    expect(await put(without, '/profile/people/all/bells', { bell: true })).toBe(404);
     expect((await new Browser(server.port).ask('/profile/push')).status).toBe(404);
     await server.close();
     await start();

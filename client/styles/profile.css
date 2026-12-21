@@ -850,8 +850,49 @@ input.choosepicture {
 /* Who you follow, or who follows you: a line each, written on the pad's own rules, the head staying put while they scroll by (each
    coming to rest on a rule). On one column, where the page itself scrolls, the pad is as long as the list. */
 .peoplelist .you {
+  position: relative;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas: 'back name private';
+}
+
+/* The bell over the column opens its two actions. It has a spade and a caret, never an individual on/off state. */
+.peoplelist .all-bells {
+  position: absolute;
+  top: calc(50% - 1rem);
+  left: calc(var(--margin-x) / 2 - var(--pad-in) - 1rem);
+}
+
+.all-bells > button {
+  width: 2rem;
+  justify-content: center;
+  border: none;
+}
+
+.all-bells > button > svg:first-child {
+  width: 1.45rem;
+  height: 1.45rem;
+}
+
+.all-bells .bell-slash {
+  display: none;
+}
+
+.all-bells .bell-spade {
+  opacity: 1;
+  transform: none;
+}
+
+.all-bells svg.caret {
+  position: absolute;
+  top: 50%;
+  left: calc(50% + 0.65rem);
+  margin: 0;
+  width: 0.48rem;
+}
+
+.all-bells [role='listbox'] {
+  left: 0.4rem;
+  translate: none;
 }
 
 .peoplelist .you > h2 {

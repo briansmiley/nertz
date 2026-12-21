@@ -210,8 +210,8 @@ describe('real games kept', () => {
     const file = join(dir, 'nertz.db');
     const old = openDb(file);
     const ids = [save(openRounds(old), 'ada', 'd1', PLAYERS, ROUNDS, true), save(openRounds(old), 'ada', 'd2', PLAYERS, [], false)];
-    old.exec('alter table follow drop column bell; alter table profile drop column beacon_all; drop table real_left; drop table real_gone; drop index real_player_id; alter table real_player drop column id; alter table real_game drop column rev');
-    old.exec(`pragma user_version = ${(old.prepare('pragma user_version').get() as { user_version: number }).user_version - 2}`);
+    old.exec('alter table follow drop column bell; drop table real_left; drop table real_gone; drop index real_player_id; alter table real_player drop column id; alter table real_game drop column rev');
+    old.exec(`pragma user_version = ${(old.prepare('pragma user_version').get() as { user_version: number }).user_version - 3}`);
     old.close();
     const now = openDb(file);
     const rounds = openRounds(now);

@@ -25,7 +25,7 @@ import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
 import { Results } from './Sheet';
 import { UsageSlip } from './Usage';
-import { setBeacon, setBeaconAll, signedIn, useAccount } from './account';
+import { setBeacon, signedIn, useAccount } from './account';
 import { useChoice } from './choice';
 import { usePush } from './push';
 import { useRemembered } from './who';
@@ -104,11 +104,10 @@ function lift(info: HTMLElement) {
 /** Each choice of who your Beacon pings, as the settings list it. */
 const BEACON_SAID: Record<Beacon, string> = { followers: 'All followers', mutuals: 'Mutuals', off: 'Off' };
 
-/** Sending is an account choice. The heading's bell is just for this device. Turning it off leaves From and each person's bell alone. */
+/** Sending is an account choice. The heading's bell is just for this device. Turning it off leaves each person's bell alone. */
 function YourBeacon({ you }: { you: Account }) {
   const [pushes, setPush, sends] = usePush(you.id);
   const [audience, sendTo] = useChoice(you.beacon, setBeacon);
-  const [following, receiveFrom] = useChoice(you.beaconAll ?? true, setBeaconAll);
   const [how, setHow] = useState(false);
   const section = useRef<HTMLDivElement>(null);
   if (!sends) return null;
@@ -153,20 +152,6 @@ function YourBeacon({ you }: { you: Account }) {
         </span>
         {you.private && <small>Your page is private</small>}
       </div>
-      {you.beaconAll !== undefined && (
-        <div className={receiving ? 'beacon-from' : 'beacon-from muted'}>
-          <span>From</span>
-          <div className="faces">
-            <span role="radiogroup" aria-label="Receive notifications from">
-              {([true, false] as const).map((all) => (
-                <button key={String(all)} type="button" role="radio" aria-checked={following === all} className={following === all ? 'on' : ''} onClick={() => receiveFrom(all)}>
-                  {all ? 'Following' : 'Selected'}
-                </button>
-              ))}
-            </span>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

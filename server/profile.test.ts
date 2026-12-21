@@ -57,7 +57,7 @@ describe('profile', () => {
     const { handle } = (await profile(ada)) as { handle: string };
     expect(await profile(ada)).toEqual({ id, session: expect.any(String), name: 'Ada', picture: null, handle: 'ada', private: false, beacon: 'off' });
     expect(handle).not.toBe(id); // (where their page is: their name's, never who they are signed in as)
-    expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0, google_picture: 1, deck_style: null, beacon: 'off', beacon_all: 1 }]);
+    expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0, google_picture: 1, deck_style: null, beacon: 'off' }]);
     expect(firstName('  Grace  Brewster Hopper')).toBe('Grace');
     expect(firstName('   ')).toBeNull();
   });
@@ -413,6 +413,30 @@ describe('profile', () => {
     }
   });
 
+  it('freezes inherited bells at their effective value and starts new follows with the bell on', () => {
+    const path = join(dir, 'inherited.db');
+    const old = openDb(path);
+    const version = Number(old.prepare('pragma user_version').get()!.user_version);
+    old.exec(`
+      alter table profile add column beacon_all integer not null default 1;
+      alter table follow drop column bell;
+      alter table follow add column bell integer;
+      insert into profile(account, beacon_all) values ('ada', 1), ('bob', 0);
+      insert into follow values ('ada', 'a', null), ('ada', 'b', 0), ('bob', 'a', null), ('bob', 'b', 1);
+      pragma user_version = ${version - 1};
+    `);
+    old.close();
+    const db = openDb(path);
+    try {
+      db.exec("insert into follow(account, followed) values ('bob', 'c')");
+      const bells = db.prepare('select bell from follow order by account, followed').all();
+      expect(bells.map((r) => r.bell)).toEqual([1, 0, 0, 1, 1]);
+      expect(() => db.exec('update follow set bell = null')).toThrow();
+    } finally {
+      db.close();
+    }
+  });
+
   it('can still migrate and clear the sign-ins of an account deleted by hand', async () => {
     await signedIn(ADA);
     await server.close();
@@ -429,7 +453,6 @@ describe('profile', () => {
       drop table real_game;
       drop table device;
       alter table follow drop column bell;
-      alter table profile drop column beacon_all;
       drop index follow_followed;
       alter table profile drop column beacon;
       alter table profile drop column deck_style;
@@ -1099,7 +1122,6 @@ describe('profile', () => {
     write("update \"user\" set createdAt = '2026-01-0' || (case email when 'ada@example.com' then 1 when 'bob@example.com' then 2 when 'ada2@example.com' then 3 else 4 end) || 'T00:00:00.000Z'");
     for (const real of ['view real_hand', 'table real_left', 'table real_gone', 'table real_score', 'table real_player', 'table real_game']) write(`drop ${real}`);
     write('drop table device');
-    write('alter table profile drop column beacon_all');
     write('alter table profile drop column beacon');
     write('alter table profile drop column deck_style');
     write('drop table offline_sitting');
@@ -1131,7 +1153,6 @@ describe('profile', () => {
     // (The database as it was before the migration that adds the switch.)
     for (const real of ['view real_hand', 'table real_left', 'table real_gone', 'table real_score', 'table real_player', 'table real_game']) write(`drop ${real}`);
     write('drop table device');
-    write('alter table profile drop column beacon_all');
     write('alter table profile drop column beacon');
     write('alter table profile drop column deck_style');
     write('drop table offline_sitting');

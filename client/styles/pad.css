@@ -270,7 +270,7 @@
   stroke-linejoin: round;
 }
 
-/* The same bell on paper and on felt. Inherited choices are quieter. */
+/* The same bell on paper and on felt. */
 button.bell {
   display: inline-grid;
   flex: none;
@@ -286,10 +286,6 @@ button.bell {
 button.bell svg {
   width: 21px;
   height: 21px;
-}
-
-button.bell[data-default]:not(:hover, :focus-visible) svg {
-  opacity: 0.72;
 }
 
 /* Keep the frame still. Draw the slash from the top left, or erase it as the spade and ringing marks come in. */

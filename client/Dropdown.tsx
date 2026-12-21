@@ -16,6 +16,7 @@ export function Dropdown<T extends string>({
   said = (v) => v,
   show = said,
   lead,
+  trigger,
   className,
 }: {
   value: T | null;
@@ -25,6 +26,7 @@ export function Dropdown<T extends string>({
   said?: (v: T) => string;
   show?: (v: T) => ReactNode;
   lead?: ReactNode;
+  trigger?: ReactNode;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -76,9 +78,9 @@ export function Dropdown<T extends string>({
   };
   return (
     <div ref={here} className={className ? `dropdown ${className}` : 'dropdown'} onKeyDown={onKey}>
-      <button ref={shown} type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={value === null ? undefined : `${label}: ${said(value)}`} onClick={() => setOpen(!open)}>
+      <button ref={shown} type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={value === null ? label : `${label}: ${said(value)}`} data-tip={trigger && !open ? label : undefined} onClick={() => setOpen(!open)}>
         {lead}
-        {value === null ? label : show(value)}
+        {trigger ?? (value === null ? label : show(value))}
         <svg className="caret" viewBox="0 0 10 6" aria-hidden="true">
           <path d="M1 1l4 4 4-4" />
         </svg>

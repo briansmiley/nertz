@@ -479,30 +479,6 @@ label.check {
   height: 1.5rem;
 }
 
-/* From is an account preference. It stays editable even when this device is quiet. */
-.beacon-from {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: subgrid;
-  align-items: baseline;
-}
-
-.beacon-from.muted,
-.beacon .beacon-from.muted button {
-  color: color-mix(in srgb, var(--ink-soft) 92%, var(--paper));
-}
-
-.beacon-from.muted button:is(:hover, :focus-visible) {
-  color: var(--ink);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .beacon-from,
-  .beacon-from button {
-    transition: color 160ms ease-out;
-  }
-}
-
 .beacon .faces [role='radiogroup'] {
   flex-wrap: wrap;
   row-gap: 0.35rem;

@@ -1197,7 +1197,7 @@ and both times answered 200. Played with nobody but bots, they count as such: in
 Humans and bots. Whatever sitting one names, it is kept as one of the account's own, so nobody's rounds go into someone else's.
 
 `/profile` is one's own profile, by one's cookie (`server/profile.ts`): `GET` it (or, for nobody signed in, just the ways
-in: a 200, so that a guest's page load logs no error); `PUT {name?, handle?, private?, beacon?, beaconAll?}` a new name to go by, a handle of their own (in any case: kept in
+in: a 200, so that a guest's page load logs no error); `PUT {name?, handle?, private?, beacon?}` a new name to go by, a handle of their own (in any case: kept in
 lower), whether their page is private, their Beacon (below), or any of them together (anything else, or none, is a 400; a handle someone else
 has, or one kept for the site, is a 409, and then nothing is changed); `DELETE` the account. Changes are taken only from `PUBLIC_URL`.
 Deleting takes the profile, the user, its sessions and its link to Google in one transaction, and leaves their hands and
@@ -1230,15 +1230,15 @@ When someone signed in sits down at a table, those who follow them can be pinged
   that stops once someone else is signed in there, or nobody, signed out in any window, offline too: `settlePush`. The server takes a browser as
   that of the signing in it was turned on in, asks again as each ping goes out, and forgets it once that is over; it is told again each time it is known who is signed in; at most `MAX_DEVICES` to an account). It is off once either end has let go, and until one has, says so and tries again. Turned on, it shows a notification at once ("Notifications are on"): a device that hides
   them says so nowhere else. On an iPhone the game has to be on the Home Screen first, and tapping the bell shows how.
-- **From** applies across devices. It stays editable in grey when the bell is off. **Following** is the default. With **Selected**,
-  only people whose bells you turn on can trigger a ping. Tap a bell in Following, on a profile or beside Follow
-  at the table to change it for one person. Tap an opponent’s name during a round to find both controls.
-  A bell saves your preference even if they never send. Their Send to choice stays private. Turning off the device bell silences every ping there and keeps your choices.
+- **Following** has a bell beside each name. New follows start with the bell on. Tap it to mute someone while keeping the follow.
+  The bell in the header lets you turn all current bells on or off. To hear only about Rosie, turn all bells off and then turn Rosie's back on.
+  You can also change a bell on a profile or beside Follow at the table. Tap an opponent’s name during a round to find both controls.
+  Bells apply across devices. They never enable notifications on a device or reveal who the other player has chosen to notify.
 
-The default is `beaconAll` on your profile. A follow inherits it unless you set a bell.
-`PUT /profile/people/<handle>/bell?list` takes `{bell: true | false | null}` and returns the updated list.
-For a private page use `private/<unfollow>` in place of the handle. Toggling back to the default sends null.
-Changing the default preserves exceptions. Unfollowing clears the choice.
+`GET /profile` includes `bells: true` where notifications are available. Each follow has its own boolean `bell`.
+`PUT /profile/people/<handle>/bell?list` takes `{bell: true | false}` and returns the updated list.
+For a private page use `private/<unfollow>` in place of the handle. `PUT /profile/people/all/bells?list` takes the same body
+and changes all existing follows for this account. Unfollowing clears the choice.
 
 A ping goes out when someone with their Beacon on comes to a **public** table with a seat free, by opening it or
 joining it: never for a private table (a new table's first eight seconds, its host's time to make it private, are

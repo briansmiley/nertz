@@ -83,10 +83,10 @@ export function read(status: number, body: unknown): Signed {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
     return ways.length ? { ways } : 'off';
   }
-  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown; beaconAll?: unknown; session?: unknown } | null;
+  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown; bells?: unknown; session?: unknown } | null;
   if (status !== 200 || !v || typeof v.id !== 'string' || typeof v.handle !== 'string') return 'off';
   const deckStyle = parseDeckStyle(v.deckStyle);
-  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', ...(typeof v.beaconAll === 'boolean' && { beaconAll: v.beaconAll }), ...(typeof v.session === 'string' && { session: v.session }) };
+  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', ...(v.bells === true && { bells: true as const }), ...(typeof v.session === 'string' && { session: v.session }) };
 }
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
@@ -254,7 +254,7 @@ export async function signOut(): Promise<void> {
 }
 
 /** What of your account can be changed, and shown as the server's answer says it now is. */
-type Part = 'name' | 'handle' | 'private' | 'beacon' | 'beaconAll' | 'picture';
+type Part = 'name' | 'handle' | 'private' | 'beacon' | 'picture';
 /** The last change begun of each part, while it is on its way. */
 const changing = new Map<Part, symbol>();
 
@@ -291,7 +291,7 @@ async function change(parts: Part[], path: string, asking: Asking): Promise<Acco
   return next;
 }
 /** Some of your profile changed: whether it was taken; else, the server's no. (Your page goes by your name, until you choose its handle.) */
-async function put(fields: { name?: string; handle?: string; private?: boolean; beacon?: Beacon; beaconAll?: boolean }): Promise<true | number> {
+async function put(fields: { name?: string; handle?: string; private?: boolean; beacon?: Beacon }): Promise<true | number> {
   const parts = Object.keys(fields) as Part[];
   const now = await change(fields.name === undefined ? parts : [...parts, 'handle'], PROFILE_PATH, { method: 'PUT', body: fields });
   return typeof now === 'number' ? now : true;
@@ -314,9 +314,6 @@ export const setPrivate = async (on: boolean): Promise<boolean> => (await put({ 
 
 /** Who your Beacon pings when you sit down at a public table: whether it was taken. */
 export const setBeacon = async (beacon: Beacon): Promise<boolean> => (await put({ beacon })) === true;
-
-/** The default for all your follows, on every device that takes pings. */
-export const setBeaconAll = async (beaconAll: boolean): Promise<boolean> => (await put({ beaconAll })) === true;
 
 /** The longest side of a picture as it is sent: the server draws it afresh (server/pictures.ts); this only keeps what is sent small, whatever a phone's camera made. */
 const SENT_SIDE = 1024;
@@ -679,7 +676,7 @@ const FOLLOW_MS = 15_000;
 // Everyone wanting the same list at once shares the last ask.
 let lastPeople: { reading: string | null; answer: Promise<boolean> } | null = null;
 
-function askPeople(who: string, change?: { handle: string; method: 'PUT' | 'DELETE'; body?: { bell: boolean | null } }): Promise<boolean> {
+function askPeople(who: string, change?: { handle: string; method: 'PUT' | 'DELETE'; body?: { bell: boolean } }): Promise<boolean> {
   if (!change && lastPeople?.reading === who) return lastPeople.answer;
   const before = lastPeople?.answer;
   const ask = async (): Promise<boolean> => {
@@ -708,10 +705,28 @@ export function follow(handle: string, on: boolean): Promise<boolean> {
   return who ? askPeople(who, { handle, method: on ? 'PUT' : 'DELETE' }) : Promise.resolve(false);
 }
 
-/** Queue the bell behind any follow just pressed. Null goes back to the account default. */
-export function setBell(handle: string, bell: boolean | null): Promise<boolean> {
+/** A bulk change and an individual tap share the follow queue. Show the last pending choice for each bell until
+ * the updated list arrives. A muted list followed by one tap can thus be set up without waiting between presses. */
+type BellChange = { who: string; handle: string | null; bell: boolean };
+const pendingBells = store<BellChange[]>([]);
+
+export function useBell(handle: string, saved = true): boolean | undefined {
+  const you = signedIn(useAccount());
+  const pending = pendingBells.use();
+  if (!you?.bells) return undefined;
+  return pending.findLast((p) => p.who === you.id && (p.handle === null || p.handle === handle))?.bell ?? saved;
+}
+
+/** A null handle addresses all current follows. The value itself is always on or off. */
+export function setBell(handle: string | null, bell: boolean): Promise<boolean> {
   const who = signedIn(signed.get())?.id;
-  return who ? askPeople(who, { handle: `${handle}/bell`, method: 'PUT', body: { bell } }) : Promise.resolve(false);
+  if (!who) return Promise.resolve(false);
+  const change = { who, handle, bell };
+  pendingBells.set([...pendingBells.get(), change]);
+  const target = handle === null ? 'all/bells' : `${handle}/bell`;
+  return askPeople(who, { handle: target, method: 'PUT', body: { bell } }).finally(() => {
+    pendingBells.set(pendingBells.get().filter((p) => p !== change));
+  });
 }
 
 /** Only the two lists themselves ask for your record against each person. Older servers send it with the list. */

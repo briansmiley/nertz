@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { lost, percent, written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
 import { RECORD_AMONG, type Account, type Person, type PlayerView, type RecordAmong, type Results, type Stats, type Versus, type Wins } from '../shared/types';
-import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setBell, setPrivate, signedIn, signOut, useAccount, useComparisons, usePage, usePeople, useReal, useStats, waysIn } from './account';
+import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setBell, setPrivate, signedIn, signOut, useAccount, useBell, useComparisons, usePage, usePeople, useReal, useStats, waysIn } from './account';
 import { showPage, switchList, type List } from './address';
 import { useSwitch } from './choice';
 import { Dropdown } from './Dropdown';
@@ -342,12 +342,11 @@ export function Follow({ handle, name, small }: { handle: string; name: string; 
 
 /** A request to hear about them if they send. Their own settings stay private. */
 function Bell({ handle, name, choice }: { handle: string; name: string; choice: boolean | undefined }) {
-  const all = signedIn(useAccount())?.beaconAll;
-  const [on, turn] = useSwitch(choice ?? all ?? false, (next) => setBell(handle, next === all ? null : next));
-  if (all === undefined) return null;
+  const on = useBell(handle, choice);
+  if (on === undefined) return null;
   const label = on ? `Mute pings about ${name}` : `Notify me about ${name}`;
   return (
-    <button type="button" className="bell" aria-label={`Notifications about ${name}`} aria-pressed={on} data-tip={label} data-default={choice === undefined || undefined} onClick={turn}>
+    <button type="button" className="bell" aria-label={`Notifications about ${name}`} aria-pressed={on} data-tip={label} onClick={() => void setBell(handle, !on)}>
       <BellIcon />
     </button>
   );
@@ -446,6 +445,7 @@ function ListCounts({ handle }: { handle: string }) {
  */
 export function PeopleList({ list, head, onTable }: { list: List; head?: React.ReactNode; onTable?: (code: string) => void }) {
   const people = usePeople()?.filter(inList(list));
+  const bells = signedIn(useAccount())?.bells;
   const comparisons = useComparisons();
   const ties = people?.some(({ handle }) => handle && comparisons?.get(handle)?.tied) ?? false;
   const rate = useRate();
@@ -453,6 +453,17 @@ export function PeopleList({ list, head, onTable }: { list: List; head?: React.R
     <div className={`profile peoplelist ${list}`}>
       <div className="you">
         {head}
+        {list === 'following' && bells && !!people?.length && (
+          <Dropdown
+            className="all-bells"
+            trigger={<BellIcon />}
+            label="Change all bells"
+            value={null}
+            options={['on', 'off'] as const}
+            said={(state) => `Turn all bells ${state}`}
+            choose={(state) => void setBell(null, state === 'on')}
+          />
+        )}
         <h2 className="lists">
           {LISTS.map((l) =>
             l === list ? (
