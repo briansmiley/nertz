@@ -125,15 +125,15 @@ self.addEventListener('fetch', (e) => {
 const ICON = ['nertz.binarysmile.com', 'nertz.fly.dev'].includes(self.location.hostname) ? '/icon-512.png' : '/icon-512-dev.png';
 
 // A ping: `{ title, body, url }` (server/beacon.ts `sent`), `url` a path of this site's: who of those this browser's
-// own follows is playing just now. There is the one notification of it, which each ping writes over, so none is left
-// of a table that is over. (And whatever else is showing goes: one shown before there was only the one.)
+// own follows is playing just now. There is the one notification of it: whatever is showing is closed first, and the
+// new one shown under the same tag. (Closed by hand because an iPhone shows a second of a tag beside the first.)
 const PING = 'playing';
 self.addEventListener('push', (e) => {
   const ping = e.data?.json();
   if (typeof ping?.title !== 'string') return;
   e.waitUntil(
     (async () => {
-      for (const was of await self.registration.getNotifications().catch(() => [])) if (was.tag !== PING) was.close();
+      for (const was of await self.registration.getNotifications().catch(() => [])) was.close();
       await self.registration.showNotification(ping.title, { body: ping.body, icon: ICON, tag: PING, data: ping.url });
     })(),
   );
