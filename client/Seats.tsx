@@ -1,6 +1,7 @@
 // What the lobby's sheet and the score sheet both offer of the table's places: names, bots, standing up, those
 // watching, and the foot's tools.
-import { useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { plays } from '../shared/engine';
 import { signedIn, useAccount } from './account';
 import { cleanName, freeSeats, hasSeat, levelsFor, MAX_NAME_LENGTH, MAX_MEMBERS, MIN_PLAYERS } from '../shared/protocol';
@@ -12,18 +13,59 @@ import { AskKick, AskStandUp, handsOn, NewHost } from './Host';
 import { Chair, Door, Eye, RobotPlus, Sit } from './icons';
 import { ICONS, useCovered } from './Menu';
 import { addBot, nameBot, removeBot, sit, useReach } from './net';
-import { FollowOrGuest } from './Profile';
+import { Follow, GuestMark } from './Profile';
 
 /**
- * A name at the table, as a link to their page where you are told it (someone else's, they and you signed in: `PlayerView.handle`).
- * It opens in a tab of its own, so this one stays at the table.
+ * A name at the table, where you are told their page (someone else's, they and you signed in: `PlayerView.handle`, or
+ * the line of someone who has left): pressed, a slip by it to follow them and open their page. The page opens in a tab
+ * of its own, since this window shows nothing but the table while it is at one (view.ts). The slip is put straight into
+ * the page, under the line where there is room and over it where not: a long name is cut short by its line, and would
+ * cut the slip short too.
  */
-export function Named({ who, children }: { who: PlayerView | undefined; children: ReactNode }) {
-  if (!who?.handle) return children;
+export function Named({ handle, name }: { handle: string | undefined; name: string }) {
+  const [open, setOpen] = useState(false);
+  const by = useRef<HTMLSpanElement>(null);
+  const slip = useRef<HTMLDivElement>(null);
+  useDismiss(slip, open, () => setOpen(false));
+  useLayoutEffect(() => {
+    const el = slip.current;
+    if (!el) return;
+    const r = by.current!.getBoundingClientRect();
+    const below = innerHeight - r.bottom;
+    const up = below < el.offsetHeight + 16 && r.top > below;
+    el.style.top = `${up ? r.top - 6 - el.offsetHeight : r.bottom + 6}px`;
+    el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 8 - el.offsetWidth))}px`;
+  }, [open]);
+  if (!handle) return name;
+  const turn = () => setOpen(!open);
   return (
-    <a className="page" href={`/u/${who.handle}`} target="_blank" rel="noopener">
-      {children}
-    </a>
+    <>
+      <span
+        ref={by}
+        className="page"
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={turn}
+        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), turn())}
+      >
+        {name}
+      </span>
+      {open &&
+        createPortal(
+          <div ref={slip} className="pop named" role="dialog" aria-label={name}>
+            <h3>{name}</h3>
+            <div>
+              <Follow handle={handle} name={name} />
+              <a href={`/u/${handle}`} target="_blank" rel="noopener" onClick={() => setOpen(false)}>
+                Their page
+              </a>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 
@@ -248,9 +290,9 @@ export function Watching({ room, butYou }: { room: RoomView; butYou?: boolean })
         {host && <SitControl watchers={group} me={room.me} />}
         {group.map(({ who, place }) => (
           <span key={who.id} className={who.id === room.me ? 'you' : ''}>
-            <Named who={who}>{who.name}</Named>
+            <Named handle={who.handle} name={who.name} />
             {!who.connected && <AwayMark />}
-            <FollowOrGuest who={who} you={who.id === room.me} />
+            <GuestMark who={who} you={who.id === room.me} />
             {(who.id === room.me || host) && <SitControl place={place} other={who.id === room.me ? undefined : who} />}
             {host && who.id !== room.me && <Unseat who={who} />}
           </span>

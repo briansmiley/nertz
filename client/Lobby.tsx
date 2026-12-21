@@ -8,7 +8,7 @@ import { backOf, Face } from './cards/Face';
 import { useBackColour, useYourColour } from './colours';
 import { BackPicker, OwnBacks } from './BackPicker';
 import { usePrefs } from './prefs';
-import { FollowOrGuest, YouGuest } from './Profile';
+import { GuestMark, YouGuest } from './Profile';
 import { useEscape } from './dismiss';
 import { hostNamed, Name } from './Host';
 import { botBack, start, useReach } from './net';
@@ -165,7 +165,7 @@ function Sitters({ room, rules = false }: { room: RoomView; rules?: boolean }) {
       <span className="person" data-tip={p.name}>
         {p.picture && <img className="face" src={p.picture} alt="" />}
         <Name host={p.isHost} className="name">
-          {me?.isHost && p.bot ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{p.name}</Named>}
+          {me?.isHost && p.bot ? <BotName name={p.name} seat={p.seat} /> : <Named handle={p.handle} name={p.name} />}
         </Name>
       </span>
       <span className="note">
@@ -179,7 +179,7 @@ function Sitters({ room, rules = false }: { room: RoomView; rules?: boolean }) {
         )}
       </span>
       <span className="deeds">
-        <FollowOrGuest who={p} you={p.id === room.me} />
+        <GuestMark who={p} you={p.id === room.me} />
         {!p.bot && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
         {me?.isHost && p.id !== room.me && <Unseat who={p} />}
       </span>

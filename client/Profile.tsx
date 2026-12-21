@@ -315,7 +315,7 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
 
 /**
  * Whoever's page `handle` is, followed or unfollowed: turned at once, and back if the server did not take it. Written
- * out on their page; at a table or in a list (`small`), a figure beside their name. Nothing until who you follow is known.
+ * out on their page and in a name's slip at a table; in a list or in play (`small`), a figure beside their name. Nothing until who you follow is known.
  */
 export function Follow({ handle, name, small }: { handle: string; name: string; small?: boolean }) {
   const people = usePeople();
@@ -392,14 +392,12 @@ export function YouGuest({ who }: { who: PlayerView | undefined }) {
 }
 
 /**
- * Beside someone's name at a table, for you signed in: follow them (`Follow`), if their page is anyone's; if they are not
- * signed in, a G for a guest in its place. Nothing for a bot, or for someone whose page is theirs alone. Beside your own
- * (`you`), whether you are one yourself.
+ * Beside someone's name at a table, for you signed in: a G, if they are not signed in (following anyone else is from their
+ * name: Seats.tsx `Named`). Beside your own (`you`), whether you are one yourself.
  */
-export function FollowOrGuest({ who, you }: { who: PlayerView; you: boolean }) {
+export function GuestMark({ who, you }: { who: PlayerView; you: boolean }) {
   const people = usePeople();
   if (you) return <YouGuest who={who} />;
-  if (who.handle) return <Follow handle={who.handle} name={who.name} small />;
   if (!people || !who.guest) return null;
   return (
     <span className="follow small guest" role="img" aria-label="Guest" data-tip="Guest">

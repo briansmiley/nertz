@@ -72,22 +72,64 @@ svg.host text {
   margin-left: -0.35rem;
 }
 
-/* A name that is someone's page (Seats.tsx, `Named`): written as any name is, underlined only under the pointer. */
-a.page {
-  color: inherit;
-  text-decoration: none;
+/* A name with a slip to follow them and open their page (Seats.tsx, `Named`): written as any name is, underlined only
+   under the pointer or while its slip is open. */
+.page {
+  cursor: pointer;
 }
 
-a.page:focus-visible {
+.page:focus-visible,
+.page[aria-expanded='true'] {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
   text-underline-offset: 0.2em;
 }
 
 @media (hover: hover) {
-  a.page:hover {
+  .page:hover {
     text-decoration: underline;
     text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
     text-underline-offset: 0.2em;
+  }
+}
+
+/* Its slip, put by it in the page (where, measured), over the sheets: Follow and the bell, and their page, in a line. */
+.pop.named {
+  position: fixed;
+  z-index: var(--z-slip);
+  right: auto;
+  bottom: auto;
+  font-weight: 400;
+}
+
+.pop.named > div {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.pop.named .follow-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.pop.named .follow,
+.pop.named a {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 0.9rem/2rem var(--ui);
+  color: var(--ink-soft);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .pop.named .follow:hover,
+  .pop.named a:hover {
+    color: var(--ink);
   }
 }
