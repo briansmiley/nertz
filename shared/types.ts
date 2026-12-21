@@ -376,8 +376,8 @@ export interface Account {
   session?: string;
 }
 
-/** Who someone's Beacon pings: nobody; those who follow them and whom they follow back; or everyone who follows them. */
-export const BEACONS = ['off', 'mutuals', 'followers'] as const;
+/** Who someone's Beacon pings, from all followers to those they follow back to nobody. */
+export const BEACONS = ['followers', 'mutuals', 'off'] as const;
 export type Beacon = (typeof BEACONS)[number];
 
 /** A browser that takes pings, as it gives itself to be reached (`PushSubscription.toJSON`), flat. */

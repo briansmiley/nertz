@@ -1225,16 +1225,15 @@ account when that is deleted.
 When someone signed in sits down at a table, those who follow them can be pinged, and the ping opens that table
 (`server/beacon.ts`). Both halves are off until turned on, in **Settings** in the menu, under **Beacon**:
 
-- **Send**, yours: **Off** (as it starts), **Mutuals** (only followers you follow back) or **Followers**. While it is on, a
-  lit point stands beside the heading.
-- **Receive**, the pings of those you follow, in this browser (web push: one browser is one account's at a time, and
+- **Send to** chooses who can hear when you sit down. **All followers**, **Mutuals** (only followers you follow back) or **Off** (the default).
+- **The bell beside Beacon** turns notifications on or off in this browser (web push: one browser is one account's at a time, and
   that stops once someone else is signed in there, or nobody, signed out in any window, offline too: `settlePush`. The server takes a browser as
   that of the signing in it was turned on in, asks again as each ping goes out, and forgets it once that is over; it is told again each time it is known who is signed in; at most `MAX_DEVICES` to an account). It is off once either end has let go, and until one has, says so and tries again. Turned on, it shows a notification at once ("Notifications are on"): a device that hides
-  them says so nowhere else. On an iPhone the game has to be on the Home Screen first, and the row says how.
-- **From** applies to your account on every device. **Everyone I follow** is the default. With **Selected only**,
+  them says so nowhere else. On an iPhone the game has to be on the Home Screen first, and tapping the bell shows how.
+- **From** appears when the bell is on and applies to your account on every device. **Following** is the default. With **Selected**,
   only people whose bells you turn on can trigger a ping. Tap a bell in Following, on a profile or beside Follow
   at the table to change it for one person. Tap an opponent’s name during a round to find both controls.
-  A bell saves your preference even if they never send. Their Send choice stays private. Receive off silences every bell on that device.
+  A bell saves your preference even if they never send. Their Send to choice stays private. Turning off the device bell silences every ping there and keeps your choices.
 
 The default is `beaconAll` on your profile. A follow inherits it unless you set a bell.
 `PUT /profile/people/<handle>/bell?list` takes `{bell: true | false | null}` and returns the updated list.
