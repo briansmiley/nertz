@@ -35,6 +35,15 @@ export function Named({ handle, name, hosts, children = name }: { handle: string
   const by = useRef<HTMLSpanElement>(null);
   const row = useRef<HTMLSpanElement>(null);
   const shut = () => (setOpen(false), setAsking(null));
+  // What there is to do about them changed (the deal passed on, their page gone): what was open goes for good, not to
+  // come back with it (their page public again).
+  const deeds = `${handle} ${!!hosts}`;
+  const [had, setHad] = useState(deeds);
+  if (had !== deeds) {
+    setHad(deeds);
+    shut();
+    setPage(false);
+  }
   useDismiss(row, on, shut);
   useLayoutEffect(() => {
     const el = row.current;
@@ -47,8 +56,11 @@ export function Named({ handle, name, hosts, children = name }: { handle: string
       el.style.left = `${Math.max(4, Math.min(r.left - 6, innerWidth - 4 - el.offsetWidth))}px`;
     };
     put();
+    // (and as it widens: the bell comes with following)
+    const grown = new ResizeObserver(put);
+    grown.observe(el);
     addEventListener('resize', put);
-    return () => removeEventListener('resize', put);
+    return () => (grown.disconnect(), removeEventListener('resize', put));
   }, [on]);
   if (!handle && !hosts) return children;
   const turn = () => (open ? shut() : setOpen(true));

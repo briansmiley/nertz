@@ -1,5 +1,5 @@
 // The table's sheet before the round: the lobby, and the same sheet over the felt between the deal and Start.
-import { useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { whereabouts } from '../shared/engine';
 import { hasSeat, MAX_PLAYERS, shownBack, type Look } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
@@ -9,7 +9,6 @@ import { useBackColour, useYourColour } from './colours';
 import { BackPicker, OwnBacks } from './BackPicker';
 import { usePrefs } from './prefs';
 import { GuestMark, YouGuest } from './Profile';
-import { useEscape } from './dismiss';
 import { hostNamed, Name } from './Host';
 import { botBack, start, useReach } from './net';
 import { TableRules } from './Settings';
@@ -67,7 +66,16 @@ export function Lobby({ room }: { room: RoomView }) {
  * change to them in a round). Done, a press beside the sheet, or Escape puts it away.
  */
 export function TableSheet({ room, onClose }: { room: RoomView; onClose: () => void }) {
-  useEscape(onClose);
+  // Escape that puts away a slip on it (a name's row, their page) is not for the sheet: whether one was open is noted
+  // as the key comes in, as it may have shut on it by the time it gets here.
+  useEffect(() => {
+    let slipped = false;
+    const note = () => (slipped = document.documentElement.hasAttribute('data-slipped'));
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !slipped && onClose();
+    window.addEventListener('keydown', note, true);
+    window.addEventListener('keydown', onKey);
+    return () => (window.removeEventListener('keydown', note, true), window.removeEventListener('keydown', onKey));
+  }, [onClose]);
   return (
     <main className="solo over lobby" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <Pad className="lobby">
