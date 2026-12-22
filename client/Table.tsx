@@ -964,9 +964,12 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const idle = useMemo(() => new Set(playedAWhile && stage === 'live' && !frozen ? room.players.flatMap((p) => (p.seat !== null && p.seat !== you && !p.acted ? [p.seat] : [])) : []), [playedAWhile, stage, frozen, room.players, you]);
   // The tray rustles as it slides out and back, whatever slid it; not at the end of the round.
   useTraySound(tray !== 'rest', stage === 'live' && !frozen);
-  // Nothing stays fanned out once the round stops being played, and no timer outlives the table.
+  // Nothing stays fanned out, or about to (a pile under the mouse), once the round stops being played, and no timer
+  // outlives the table.
   useEffect(() => {
     if (stage !== 'live' || frozen) {
+      if (peekWait.current) clearTimeout(peekWait.current.t);
+      peekWait.current = null;
       setPeek(null);
       setOpened((why) => (why === 'looking' ? null : why));
     }
