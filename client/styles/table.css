@@ -281,9 +281,16 @@
   font-weight: 600;
 }
 
-.tag .pts {
+/* The score beside a name, theirs and yours: a button, with more to press than its figures. */
+.pts {
+  flex: none;
+  margin: -6px;
+  padding: 6px;
+  border: 0;
   font: 700 17px/1 var(--num);
   color: var(--marigold);
+  background: none;
+  cursor: pointer;
 }
 
 /* At the far corner of the hand. (Down the side the line is no longer than what is on it: the flag follows the name.) */
@@ -463,11 +470,6 @@
   text-overflow: ellipsis;
 }
 
-.mine b {
-  font: 700 1.3em/1 var(--num);
-  color: var(--chalk);
-}
-
 .mine .who {
   display: flex;
   align-items: baseline;
@@ -515,10 +517,10 @@
   }
 }
 
-.mine .who b {
-  flex: none;
-  margin-left: 0.4em; /* (a space, and 4px) */
-  color: var(--marigold);
+.mine .pts {
+  margin: -6px -6px -6px calc(0.31em - 6px); /* (a space, and 4px) */
+  font-size: 1.3em;
+  pointer-events: auto;
 }
 
 /* "I'm stuck", and the vote to end the round beside it. `.by-stock` is the room they have (client/fittings.ts,
