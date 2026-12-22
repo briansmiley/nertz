@@ -1245,12 +1245,31 @@ A ping goes out when someone with their Beacon on comes to a **public** table wi
 joining it: never for a private table (a new table's first eight seconds, its host's time to make it private, are
 waited out first, as for the home page's list), never for a full one, never from or to a guest, never from someone whose page is private, and never to someone at that table already. Each follower is
 pinged of any one person at most once an hour, however often they leave and come back (`PING_EVERY_MS`; counted in
-memory). One none of whose browsers could be reached was not pinged, and is the next time. It says "Ada is at a table", by the name on their page, and leads to `/?room=<code>`: in the window already at that table, else a new one, so that no other game is left. A browser that cannot be reached just then gets it within ten minutes or not at all (`PING_KEPT_S`). Each one sent is a line in the server's log.
+memory). One none of whose browsers could be reached was not pinged, and is the next time. A browser that cannot be reached just then gets it within ten minutes or not at all (`PING_KEPT_S`). Each one sent is a line in the server's log.
+
+What goes out is not that one sitting down but how things stand twenty seconds after it (`PING_WAIT_MS`): everyone
+the follower follows who is at a table they may be called to by then, and whose Beacon reaches them (`{title, body,
+url}`). So four who sit down together are one ping, "Ada, Bob and 2 others are playing", by the names on their pages;
+and if whoever came has gone by then, there is none. It leads to the table if they are all at one (`/?room=<code>`: in
+the window already at that table, else a new one, so that no other game is left), and to the follower's own Following
+list, which says who is where, if they are at several. A browser shows the one notification, which each ping writes
+over (`public/sw.js`), so there is never a pile.
+
+What it says is kept true. While someone has been pinged, the server looks again every thirty seconds
+(`PING_CHECK_MS`) at how things stand for them, and once that has been otherwise than their notification says for two
+minutes (`PING_GONE_MS`: a window that dropped and came back is nothing to say) it is written over, with who is
+playing now, or "No one's at a table now", after which nothing more is sent until the next ping. These are `quiet`:
+they make no sound, count against nobody's hour, and where the notification is no longer showing (tapped, put away,
+or the game opened, which clears it: `client/push.ts` `seen`) none is left showing. A phone shows something for every
+push it is sent, so even then one is shown, and closed at once. None goes to an iPhone (a browser reached through
+Apple's push service), which makes a sound for every push whatever it is asked: there the notification says what it
+said until the next ping, or the game is opened. And the server sleeps with nobody connected at all, so the last to
+leave is often not told of; one it only finds out long after is not sent.
 
 Pings need a pair of VAPID keys (`npx web-push generate-vapid-keys`): set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`,
 and `VAPID_SUBJECT` if the push services should write to somewhere other than `PUBLIC_URL` (a `mailto:` or `https:`
 address). Without the keys, or with two that are not a pair (the server says so as it starts), there is no Beacon: nothing of it is shown, and nothing is sent (`GET /profile/push` is
-404). `PUT /profile/push` takes a browser's `PushSubscription`, signed in, at one of the push services it knows (`PUSH_HOSTS`);
+404). A PR's preview makes a pair of its own, once (`.github/workflows/preview.yml`), so pings can be tried there. `PUT /profile/push` takes a browser's `PushSubscription`, signed in, at one of the push services it knows (`PUSH_HOSTS`);
 `DELETE /profile/push {endpoint, of}` forgets one of the account `of`, as the server does itself when a push service says a browser is gone.
 `PUT /profile/push?moved`, with the address it had as `was`, is its service worker's (public/sw.js): the browser goes on taking the pings it took,
 of whoever it did, and one that took none is a 404.

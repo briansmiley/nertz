@@ -581,6 +581,15 @@ export class Room {
     return who && !who.account!.private && !this.unlisted && freeSeats(this.seats) > 0 ? who.name : null;
   }
 
+  /** Everyone here whose followers may be called to this table (`calls`), each once: by their account and the name they go by here. */
+  callers(): { account: string; name: string }[] {
+    const ids = new Set(this.players.flatMap((p) => (p.account ? [p.account.id] : [])));
+    return [...ids].flatMap((account) => {
+      const name = this.calls(account);
+      return name === null ? [] : [{ account, name }];
+    });
+  }
+
   /** Whoever is signed in as `account` here just now: seated or watching, with a window open. */
   present(account: string): Player | undefined {
     return this.players.find((p) => p.account?.id === account && p.conn && !gone(p));
