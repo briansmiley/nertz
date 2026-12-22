@@ -1092,7 +1092,7 @@ Someone who has just signed in with a code and has no password is offered one, i
 picture (or initial) and name take the Guest's place, and pressing them turns the pad over to their page: the name they go by and, under it, their page's address (`/u/<handle>`), their record over the rounds they played
 signed in, and signing out. The pencil in its corner puts what is theirs to change in the record's place, until Done: their
 picture, their name, their page's address (a new one is asked for with Set, Enter or Done, and says Taken, or Failed, when it is
-not had), their email (a code is sent to the new one, and typed back), their password (changing it signs them out
+not had), their email (a code is sent to the one it is, then one to the new one, and each typed back; the old one is told. Someone who can no longer reach theirs has to ask an admin), their password (changing it signs them out
 everywhere else), a **Private** switch, and deleting their account. A changed email stays changed when they next sign in with
 Google, which goes by the Google account and not its address. The pad turns over like a card,
 to their page or the way in and back again: going deeper (the way in, your page, a list or a real game on it, a player

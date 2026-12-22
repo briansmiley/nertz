@@ -2,8 +2,8 @@
 // Resend), or with a password; nobody has to. A password makes no account: it is one someone signed in already sets
 // for theirs (`setPassword`), as Google and a code prove the address and a password does not.
 //
-// Who signed in is Better Auth's `user`, as Google or their email says. Its address is theirs to change (`askEmail`,
-// `takeEmail`), by a code sent to the new one, and from then on is not Google's to say. One email is one
+// Who signed in is Better Auth's `user`, as Google or their email says. Its address is theirs to change
+// (`changeEmail`), by a code sent to the one it is and then one to the new one, and from then on is not Google's to say. One email is one
 // user, whichever way they come in by: Google's word for an address and a code sent to it are both proof of it. Who they are at the table is
 // their `profile` (server/db.ts), ours, theirs to change: made with the account, from Google's first name, and gone with it.
 // Where their page is, its `handle`, is made with it from the name they go by (drawn at random for none, and following
@@ -41,7 +41,7 @@ export interface SignIn {
 }
 
 /** What came of asking for a code to change one's email with, and of saying the code: null for done, else why not (as a code to sign in with is refused). */
-export type NotAsked = 'bad' | 'enough' | 'unsent';
+export type NotAsked = 'bad' | 'enough' | 'unsent' | 'lapsed';
 export type NotTaken = 'wrong' | 'spent';
 
 export interface Accounts {
@@ -88,12 +88,18 @@ export interface Accounts {
    */
   setPassword(account: string, password: string, session: string): Promise<boolean>;
   /**
-   * Sends `email` a code for `account` (whose `headers` these are) to change its address to it with. An address that has
-   * an account of its own is told so there instead, and the answer is the same: who has an account is nobody else's to learn.
+   * Changing the address someone signs in with, a step at a time. Being signed in is not enough for it: whoever has the
+   * address has the account, for good, and a phone left lying about is signed in. So a code is sent to the address it is
+   * (`vouch`) and said back (`vouched`), and for VOUCHED_MS, in that session alone, one can be sent to a new one (`ask`)
+   * and said back (`take`). The old one is told. One no longer reached cannot be changed here.
    */
-  askEmail(account: string, headers: IncomingHttpHeaders, email: string): Promise<NotAsked | null>;
-  /** Changes the address of whose `headers` these are to `email`, by the code sent to it. */
-  takeEmail(headers: IncomingHttpHeaders, email: string, code: string): Promise<NotTaken | null>;
+  changeEmail: {
+    vouch(as: Pick<SignIn, 'account'>): Promise<NotAsked | null>;
+    vouched(as: Pick<SignIn, 'account' | 'session'>, code: string): Promise<NotTaken | null>;
+    /** (An address that has an account of its own is told so there instead, and the answer is the same: who has an account is nobody else's to learn.) */
+    ask(as: Pick<SignIn, 'account' | 'session'>, headers: IncomingHttpHeaders, email: string): Promise<NotAsked | null>;
+    take(as: Pick<SignIn, 'account' | 'session'>, headers: IncomingHttpHeaders, email: string, code: string): Promise<NotTaken | null>;
+  };
   /** Makes `account`'s page its own alone, or anyone's signed in again. */
   setPrivate(account: string, on: boolean): void;
   /** Keeps the deck style `account` chose. */
@@ -180,7 +186,7 @@ export const PASSWORD_TRIES_A_DAY = 3 * CODES_A_DAY;
 export const codeAllowance = (limit = CODES_A_DAY, windowMs = DAY_MS, now: () => number = Date.now): Windowed<string> => windowed(limit, windowMs, now);
 
 /** Whether the code this request asked for went: Better Auth swallows a failed send and answers 200 regardless. */
-const sending = new AsyncLocalStorage<{ failed: boolean }>();
+const sending = new AsyncLocalStorage<{ failed: boolean; vouching?: true }>();
 
 /** Who the codes come from, unless EMAIL_FROM says: an address of a domain Resend has verified. */
 export const EMAIL_FROM = 'Nertz <nertz@mail.binarysmile.com>';
@@ -343,6 +349,8 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const tries = codeAllowance(PASSWORD_TRIES_A_DAY);
   /** Codes each account has asked for to change its address: as many a day, whatever the addresses, as one address is sent. */
   const changes = codeAllowance();
+  /** The sessions that have said the code sent to the address their account has, and until when it may be changed from there. (In memory: a restart, and it is asked for again.) */
+  const vouched = new Map<string, number>();
   const ended: (() => void)[] = [];
   /** A session has been ended: so has what it was told of. */
   const over = (): void => (tidy(), ended.forEach((l) => l()));
@@ -375,7 +383,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     // Name and picture are Google's, taken afresh at each signing in: nobody sets their own.
     socialProviders: options.google ? { google: { clientId: options.google.id, clientSecret: options.google.secret, overrideUserInfoOnSignIn: true } } : {},
     // By email, a code: asked for (three a minute from any one place, as Better Auth has it), sent, and typed back
-    // within ten minutes, three tries at most. Kept hashed. For signing in, or changing one's address (`askEmail`): a password forgotten is set afresh signed in by a code.
+    // within ten minutes, three tries at most. Kept hashed. For signing in, or changing one's address (`changeEmail`): a password forgotten is set afresh signed in by a code.
     plugins: options.email ? [emailOTP({ otpLength: 6, expiresIn: 10 * 60, allowedAttempts: 3, storeOTP: 'hashed', changeEmail: { enabled: true }, sendVerificationOTP: sendCode(options.email) })] : [],
     // By email and password: signing in only (its hash kept as Better Auth keeps it, in `account`), five tries a minute from any one place.
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: MIN_PASSWORD_LENGTH },
@@ -472,6 +480,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const rehandle = db.prepare('update profile set handle = ?, handle_chosen = 1 where account = ?');
   const hasPassword = db.prepare(`select 1 from account where userId = ? and providerId = 'credential' and password is not null`);
   const emailed = db.prepare('select 1 from "user" where email = ?');
+  const emailOf = db.prepare('select email from "user" where id = ?');
   const setPrivate = db.prepare('update profile set private = ? where account = ?');
   const setDeckStyle = db.prepare('update profile set deck_style = ? where account = ?');
   const setPicture = db.prepare('update profile set picture = ? where account = ?');
@@ -521,6 +530,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     return !!row && Date.parse(row.expiresAt) > Date.now();
   };
   const { sessionToken } = (await auth.$context).authCookies;
+  const changing = auth.api as unknown as ChangingEmail;
   const asked = async (headers: IncomingHttpHeaders, renew: boolean): Promise<{ as: SignIn | null; cookies: string[] }> => {
     // (Asking gone wrong is nobody signed in; said in the log, since a hand played meanwhile is then nobody's.)
     const answer = await auth.api.getSession({ headers: fromNodeHeaders(headers), query: { disableRefresh: !renew }, returnHeaders: true }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
@@ -577,34 +587,55 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       } else await ctx.internalAdapter.linkAccount({ userId: account, providerId: 'credential', accountId: account, password: hash });
       return true;
     },
-    askEmail: async (account, headers, said) => {
-      const email = said.trim().toLowerCase();
-      if (!options.email) return 'unsent';
-      if (!changes.take(account)) return 'enough';
-      if (!allowance.take(email)) return (changes.give(account), 'enough');
-      const sent = { failed: false };
-      try {
-        await sending.run(sent, () => (auth.api as unknown as ChangingEmail).requestEmailChangeEmailOTP({ body: { newEmail: email }, headers: fromNodeHeaders(headers) }));
-        if (emailed.get(email)) await mail(options.email, { to: email, subject: 'This email already has a Nertz account', text: 'Someone asked to use this address for another Nertz account, but it already has one of its own. To use that one, sign in with this address.\n\nIf it wasn’t you, it is safe to ignore.' });
-      } catch (err) {
-        if (err instanceof APIError && !sent.failed) return (changes.give(account), allowance.give(email), 'bad');
-        sent.failed = true;
-        console.error('accounts: a code to change an address could not be sent', err);
-      }
-      if (!sent.failed) return null;
-      changes.give(account);
-      allowance.give(email);
-      return 'unsent';
-    },
-    takeEmail: async (headers, email, code) => {
-      if (!options.email) return 'wrong';
-      try {
-        await (auth.api as unknown as ChangingEmail).changeEmailEmailOTP({ body: { newEmail: email.trim().toLowerCase(), otp: code }, headers: fromNodeHeaders(headers) });
+    changeEmail: {
+      vouch: async ({ account }) => {
+        if (!options.email) return 'unsent';
+        const { email } = emailOf.get(account.id) as { email: string };
+        try {
+          await sending.run({ failed: false, vouching: true }, () => changing.sendVerificationOTP({ body: { email, type: 'email-verification' } }));
+          return null;
+        } catch (err) {
+          if (!(err instanceof APIError)) throw err;
+          return err.statusCode === 429 ? 'enough' : 'unsent'; // (as the hooks above say of any code)
+        }
+      },
+      vouched: async ({ account, session }, code) => {
+        const { email } = emailOf.get(account.id) as { email: string };
+        const no = await said(() => changing.verifyEmailOTP({ body: { email, otp: code } }));
+        if (no) return no;
+        const now = Date.now();
+        for (const [id, until] of vouched) if (until <= now) vouched.delete(id);
+        vouched.set(session, now + VOUCHED_MS);
         return null;
-      } catch (err) {
-        if (!(err instanceof APIError)) throw err;
-        return err.statusCode === 403 || err.body?.code === 'OTP_EXPIRED' ? 'spent' : 'wrong';
-      }
+      },
+      ask: async ({ account, session }, headers, to) => {
+        const email = to.trim().toLowerCase();
+        if (!options.email) return 'unsent';
+        if ((vouched.get(session) ?? 0) <= Date.now()) return 'lapsed';
+        if (!changes.take(account.id)) return 'enough';
+        if (!allowance.take(email)) return (changes.give(account.id), 'enough');
+        const sent = { failed: false };
+        try {
+          await sending.run(sent, () => changing.requestEmailChangeEmailOTP({ body: { newEmail: email }, headers: fromNodeHeaders(headers) }));
+          if (emailed.get(email)) await mail(options.email, { to: email, subject: 'This email already has a Nertz account', text: 'Someone asked to use this address for another Nertz account, but it already has one of its own. To use that one, sign in with this address.\n\nIf it wasn’t you, it is safe to ignore.' });
+          if (!sent.failed) return null;
+        } catch (err) {
+          if (err instanceof APIError && !sent.failed) return (changes.give(account.id), allowance.give(email), 'bad');
+          console.error('accounts: a code to change an address could not be sent', err);
+        }
+        changes.give(account.id);
+        allowance.give(email);
+        return 'unsent';
+      },
+      take: async ({ account, session }, headers, to, code) => {
+        const { email: was } = emailOf.get(account.id) as { email: string };
+        const no = await said(() => changing.changeEmailEmailOTP({ body: { newEmail: to.trim().toLowerCase(), otp: code }, headers: fromNodeHeaders(headers) }));
+        if (no) return no;
+        vouched.delete(session);
+        // (Changed all the same if it cannot be told.)
+        if (options.email) await mail(options.email, { to: was, subject: 'Your Nertz email was changed', text: `Your Nertz account now signs in with a different email address, not this one.\n\nIf it wasn’t you, tell us with Feedback, in the menu at ${options.url}.` }).catch((err: unknown) => console.error('accounts: an old address could not be told it was changed', err));
+        return null;
+      },
     },
     setPrivate: (account, on) => void setPrivate.run(on ? 1 : 0, account),
     setDeckStyle: (account, style) => void setDeckStyle.run(JSON.stringify(style), account),
@@ -683,17 +714,36 @@ function styleIn(kept: string): DeckStyle | null {
 /** The address a request for a code names, as Better Auth keys it. */
 const addressOf = (body: unknown): string => String((body as { email?: unknown } | null)?.email ?? '').trim().toLowerCase();
 
-/** The two of Better Auth's calls that change an address, as they are used here (it types them only where codes are always on). */
+/** How long after its own address has vouched for it an account's can be changed. */
+const VOUCHED_MS = 10 * 60 * 1000;
+
+/** Better Auth's calls that change an address, as they are used here (it types them only where codes are always on). */
 interface ChangingEmail {
+  sendVerificationOTP(asked: { body: { email: string; type: 'email-verification' } }): Promise<unknown>;
+  verifyEmailOTP(asked: { body: { email: string; otp: string } }): Promise<unknown>;
   requestEmailChangeEmailOTP(asked: { body: { newEmail: string }; headers: Headers }): Promise<unknown>;
   changeEmailEmailOTP(asked: { body: { newEmail: string; otp: string }; headers: Headers }): Promise<unknown>;
 }
 
-/** Sends a code to sign in with, or to change one's address with, by Resend; throws if it is not taken to be sent. Any other code is not sent at all. */
+/** What Better Auth makes of a code said: null for the one, else why not. */
+async function said(saying: () => Promise<unknown>): Promise<NotTaken | null> {
+  try {
+    await saying();
+    return null;
+  } catch (err) {
+    if (!(err instanceof APIError)) throw err;
+    return err.statusCode === 403 || err.body?.code === 'OTP_EXPIRED' ? 'spent' : 'wrong';
+  }
+}
+
+/** Sends a code to sign in with, or for changing one's address, by Resend; throws if it is not taken to be sent. Any other code is not sent at all. */
 function sendCode(by: NonNullable<AccountsOptions['email']>) {
   return async ({ email, otp, type }: { email: string; otp: string; type: string }): Promise<void> => {
-    if (type !== 'sign-in' && type !== 'change-email') return;
-    const what = `Use it to ${type === 'sign-in' ? 'sign in' : 'change your email to this one'} within ten minutes. If you didn't request this code, it is safe to ignore.`;
+    // (One to vouch for a change is asked for here alone (`changeEmail`), never by a request to Better Auth.)
+    const use = type === 'sign-in' ? 'sign in' : type === 'change-email' ? 'change your email to this one' : type === 'email-verification' && sending.getStore()?.vouching ? 'change the email you sign in with' : null;
+    if (!use) return;
+    // (Unasked for, that one means someone is signed in as them.)
+    const what = `Use it to ${use} within ten minutes. If you didn't request this code, ${type === 'email-verification' ? 'someone else may be signed in to your account: do not share it, and change your password on your page to sign them out' : 'it is safe to ignore'}.`;
     try {
       await mail(by, {
         to: email,

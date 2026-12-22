@@ -3,10 +3,10 @@
 // password. Signed in, the pad is your page (client/Profile.tsx).
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type { Way } from '../shared/types';
-import { byPassword, enterCode, enterPassword, sendCode, signIn, type Asked, type Entered, type Opened } from './account';
+import { byPassword, enterCode, enterPassword, sendCode, signIn, type AskedEmail, type Entered, type Opened } from './account';
 
 /** What went wrong, said shortly. */
-export const SAID: Partial<Record<Asked | Entered, string>> = { bad: 'That isn’t an email address', busy: 'Too many tries: wait a minute', enough: 'Enough codes for this address today', unsent: 'Couldn’t send the code: try again', failed: 'Couldn’t reach the server', wrong: 'Not the code', spent: 'That code is used up: send another' };
+export const SAID: Partial<Record<AskedEmail | Entered, string>> = { bad: 'That isn’t an email address', busy: 'Too many tries: wait a minute', enough: 'Enough codes for this address today', unsent: 'Couldn’t send the code: try again', failed: 'Couldn’t reach the server', wrong: 'Not the code', spent: 'That code is used up: send another', lapsed: 'That took too long: start again' };
 /** The same for a password, where it differs. */
 const SAID_PASSWORD: Partial<Record<Opened, string>> = { ...SAID, wrong: 'Wrong email or password', enough: 'Too many tries for this address today' };
 

@@ -2,7 +2,7 @@
 // one's page is), whether one's page is private, who one's Beacon pings, or one's deck style (any of them, together or not), DELETE the account; and at
 // PICTURE_PATH, PUT a picture of oneself (the image itself, as the body), GET its original or DELETE it; and at PEOPLE_PATH, GET who
 // one follows and who follows one, or at PEOPLE_PATH/<handle> PUT to follow whoever's page that is or DELETE to unfollow them; and at
-// PUSH_PATH, GET the key a browser subscribes to pings with, PUT this browser to take one's pings, or DELETE it; and at PASSWORD_PATH, PUT one's password; and at EMAIL_PATH, PUT the address to change one's own to, then the code sent to it; and at SESSION_PATH, DELETE the signing in. With the
+// PUSH_PATH, GET the key a browser subscribes to pings with, PUT this browser to take one's pings, or DELETE it; and at PASSWORD_PATH, PUT one's password; and at EMAIL_PATH, PUT what changes one's address, a step at a time (`email`); and at SESSION_PATH, DELETE the signing in. With the
 // account goes everything kept as theirs, their picture and who they follow too (and who follows them); the rounds they played and the reports they sent stay, as nobody's.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { EMAIL_PATH, PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PUSH_PATH, SESSION_PATH } from '../shared/paths';
@@ -184,15 +184,21 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     json(res, 200, people);
   }
 
-  /** Another address to sign in with: `{ email }` has a code sent to it, and `{ email, code }` changes it. Done, 204; else why not, as `said`. */
+  /**
+   * Another address to sign in with, a step at a time (server/accounts.ts `changeEmail`): `{}` has a code sent to the one
+   * it is, `{ code }` says it, `{ email }` has one sent to the new one, and `{ email, code }` changes it. Done, 204; else why not, as `said`.
+   */
   async function email(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const asker = await who(req, res, ['PUT']);
     const sent = asker && (await body(req, res, asker, MAX_BODY_BYTES));
     if (!sent) return;
     const { email, code } = (sent.said ?? {}) as { email?: unknown; code?: unknown };
-    if (typeof email !== 'string' || (code !== undefined && typeof code !== 'string')) return json(res, 400, { said: 'bad' });
-    const said = code === undefined ? await accounts.askEmail(sent.me.id, req.headers, email) : await accounts.takeEmail(req.headers, email, code);
-    if (said) return json(res, { bad: 400, wrong: 400, spent: 403, enough: 429, unsent: 502 }[said], { said });
+    const text = (v: unknown): v is string | undefined => v === undefined || typeof v === 'string';
+    if (!text(email) || !text(code)) return json(res, 400, { said: 'bad' });
+    const as = { account: sent.me, session: session(req) };
+    const { vouch, vouched, ask, take } = accounts.changeEmail;
+    const said = await (email === undefined ? (code === undefined ? vouch(as) : vouched(as, code)) : code === undefined ? ask(as, req.headers, email) : take(as, req.headers, email, code));
+    if (said) return json(res, { bad: 400, wrong: 400, spent: 403, lapsed: 403, enough: 429, unsent: 502 }[said], { said });
     res.writeHead(204, { 'cache-control': 'no-store' }).end();
   }
 

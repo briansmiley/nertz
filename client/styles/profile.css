@@ -394,14 +394,9 @@ input.choosepicture {
 }
 
 /* (Opened to be changed, a line is all its field's.) */
-.profile .edits > :is(.newpassword, .mail) {
+.profile .edits > :is(.newpassword, .mail, .error) {
   grid-column: 1 / -1;
   margin: 0.2rem 0;
-}
-
-/* The error under a code, clear of what is over it. */
-.profile .edits .error {
-  margin-top: 0.6rem;
 }
 
 /* The page's address, on one line of ink with the `/u/` before it. (Over the pad's own rules for its labels and fields.) */

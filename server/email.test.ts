@@ -130,9 +130,36 @@ describe('signing in by email', () => {
       return browser;
     };
 
+    /** The address they have vouching for them, in this browser. */
+    const vouch = async (browser: Browser): Promise<void> => {
+      const { email } = (await profile(browser)) as { email: string };
+      expect(await said(await put(browser, {}))).toEqual([204, null]);
+      expect(await said(await put(browser, { code: codeIn(sent, email) }))).toEqual([204, null]);
+    };
+
+    it('waits for the code sent to the one they have, in the browser it is said in alone; signed in is not enough', async () => {
+      const grace = await signUp('grace@example.com');
+      const phone = await signUp('grace@example.com');
+      expect(await said(await put(phone, { email: 'new@example.com' }))).toEqual([403, 'lapsed']);
+      await put(phone, {});
+      const code = codeIn(sent, 'grace@example.com');
+      expect(sent.at(-1)!.text).toContain('someone else may be signed in');
+      expect(await said(await put(phone, { code: code === '000000' ? '111111' : '000000' }))).toEqual([400, 'wrong']);
+      expect(await said(await put(phone, { email: 'new@example.com' }))).toEqual([403, 'lapsed']);
+      expect(await said(await put(grace, { code }))).toEqual([204, null]);
+      expect(await said(await put(phone, { code }))).toEqual([400, 'wrong']); // (good once)
+      expect(await said(await put(phone, { email: 'new@example.com' }))).toEqual([403, 'lapsed']);
+      expect(await said(await put(grace, { email: 'new@example.com' }))).toEqual([204, null]);
+      // Such a code is sent for nothing else, and by no request straight to Better Auth.
+      const before = sent.length;
+      await grace.ask(`${AUTH_PATH}/email-otp/send-verification-otp`, { email: 'grace@example.com', type: 'email-verification' });
+      expect(sent).toHaveLength(before);
+    });
+
     it('takes the code sent to the new one, and from then on that is the way in', async () => {
       const grace = await signUp('grace@example.com');
       const { id } = (await profile(grace)) as { id: string };
+      await vouch(grace);
       expect(await said(await put(grace, { email: ' New@Example.com ' }))).toEqual([204, null]);
       expect(await profile(grace)).toMatchObject({ email: 'grace@example.com' }); // (not until the code is said)
       const code = codeIn(sent, 'new@example.com');
@@ -140,6 +167,8 @@ describe('signing in by email', () => {
       expect(await said(await put(grace, { email: 'other@example.com', code }))).toEqual([400, 'wrong']); // (good for the address it was sent to alone)
       expect(await said(await put(grace, { email: 'new@example.com', code }))).toEqual([204, null]);
       expect(await profile(grace)).toMatchObject({ id, email: 'new@example.com' });
+      expect(sent.at(-1)).toMatchObject({ to: ['grace@example.com'], subject: 'Your Nertz email was changed' });
+      expect(await said(await put(grace, { email: 'newer@example.com' }))).toEqual([403, 'lapsed']); // (vouched for once, for one change)
       expect(await profile(await signUp('new@example.com'))).toMatchObject({ id });
       expect(((await profile(await signUp('grace@example.com'))) as { id: string }).id).not.toBe(id); // (the old one is nobody's)
     });
@@ -148,14 +177,17 @@ describe('signing in by email', () => {
       const grace = await signUp('grace@example.com');
       expect((await put(grace, { email: 'new@example.com' }, null)).status).toBe(401);
       expect((await put(new Browser(server.port), { email: 'new@example.com' })).status).toBe(401);
+      await vouch(grace);
+      const before = sent.length;
       expect(await said(await put(grace, { email: 'not an address' }))).toEqual([400, 'bad']);
       expect(await said(await put(grace, { email: 'grace@example.com' }))).toEqual([400, 'bad']);
       for (const path of ['/email-otp/request-email-change', '/email-otp/change-email', '/change-email']) expect((await grace.ask(`${AUTH_PATH}${path}`, { newEmail: 'new@example.com', otp: '123456' })).status).toBe(404);
-      expect(sent).toHaveLength(1);
+      expect(sent).toHaveLength(before);
     });
 
     it('to one with an account of its own is answered alike, tells that address alone, and changes nothing', async () => {
       const [grace] = [await signUp('grace@example.com'), await signUp('bob@example.com')];
+      await vouch(grace);
       expect(await said(await put(grace, { email: 'bob@example.com' }))).toEqual([204, null]);
       expect(sent.at(-1)).toMatchObject({ to: ['bob@example.com'], subject: 'This email already has a Nertz account' });
       expect(await said(await put(grace, { email: 'bob@example.com', code: '123456' }))).toEqual([400, 'wrong']);
@@ -164,6 +196,7 @@ describe('signing in by email', () => {
 
     it(`sends ${CODES_A_DAY} codes a day at most for one account, whatever the addresses, and three tries each`, async () => {
       const grace = await signUp('grace@example.com');
+      await vouch(grace);
       for (let i = 0; i < CODES_A_DAY; i++) expect((await put(grace, { email: `new${i}@example.com` })).status).toBe(204);
       expect(await said(await put(grace, { email: 'one-more@example.com' }))).toEqual([429, 'enough']);
       const code = codeIn(sent, 'new0@example.com');
@@ -175,6 +208,7 @@ describe('signing in by email', () => {
       const ada = new Browser(server.port);
       await ada.signIn(ADA);
       const { id } = (await profile(ada)) as { id: string };
+      await vouch(ada);
       await put(ada, { email: 'new@example.com' });
       await put(ada, { email: 'new@example.com', code: codeIn(sent, 'new@example.com') });
       // (Even with the address Google has for them somebody else's by now.)
@@ -187,10 +221,12 @@ describe('signing in by email', () => {
 
     it('that could not be sent says so, and is not counted', async () => {
       const grace = await signUp('grace@example.com');
+      await vouch(grace);
       vi.unstubAllGlobals();
       fakeResend({ refuse: true });
       const log = vi.spyOn(console, 'error').mockImplementation(() => {});
       for (let i = 0; i <= CODES_A_DAY; i++) expect(await said(await put(grace, { email: 'new@example.com' }))).toEqual([502, 'unsent']);
+      expect(await said(await put(grace, {}))).toEqual([502, 'unsent']);
       log.mockRestore();
     });
   });

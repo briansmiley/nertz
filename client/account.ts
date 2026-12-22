@@ -284,10 +284,19 @@ export async function setPassword(password: string): Promise<boolean> {
 /** What the server says of a change of address not made (server/profile.ts); too many asks from here, or no word of why. */
 const saidOf = <T extends string>({ status, body }: Answer, known: readonly T[]): T | 'busy' | 'failed' => known.find((k) => k === (body as { said?: unknown } | null)?.said) ?? (status === 429 ? 'busy' : 'failed');
 
-/** A code sent to `email`, to change your address to it with. */
-export async function askEmail(email: string): Promise<Asked> {
+/** What came of asking for a code to change your address with: as for one to sign in with; or too long since the one you have vouched for you. */
+export type AskedEmail = Asked | 'lapsed';
+
+/** A code sent to `email`, to change your address to it with; or with none said, to the one it is, which has to vouch for you first (`vouch`). */
+export async function askEmail(email?: string): Promise<AskedEmail> {
   const answer = await askJson(EMAIL_PATH, { method: 'PUT', body: { email } });
-  return answer.status === 204 ? 'sent' : saidOf(answer, ['bad', 'enough', 'unsent'] as const);
+  return answer.status === 204 ? 'sent' : saidOf(answer, ['bad', 'enough', 'unsent', 'lapsed'] as const);
+}
+
+/** The code sent to the address you have. */
+export async function vouch(code: string): Promise<Entered> {
+  const answer = await askJson(EMAIL_PATH, { method: 'PUT', body: { code } });
+  return answer.status === 204 ? 'in' : saidOf(answer, ['wrong', 'spent'] as const);
 }
 
 /** Your address changed to `email`, by the code sent to it. */

@@ -29,7 +29,7 @@ export const PEOPLE_PATH = `${PROFILE_PATH}/people`;
 export const PUSH_PATH = `${PROFILE_PATH}/push`;
 /** Your password to sign in with (server/profile.ts): `PUT` `{ password }`, in place of any you had. */
 export const PASSWORD_PATH = `${PROFILE_PATH}/password`;
-/** The address you sign in with (server/profile.ts): `PUT` `{ email }` to have a code sent to a new one, then `{ email, code }` to change to it. */
+/** The address you sign in with (server/profile.ts): `PUT` `{}` to have a code sent to it and `{ code }` to say it, then `{ email }` to have one sent to a new one and `{ email, code }` to change to it. */
 export const EMAIL_PATH = `${PROFILE_PATH}/email`;
 /** Where a picture is served from: `${PICTURES_PATH}/<id>.webp` (server/pictures.ts). */
 export const PICTURES_PATH = '/pictures';
