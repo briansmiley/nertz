@@ -1586,7 +1586,8 @@ describe('Room', () => {
     vi.advanceTimersByTime(START_MS - 1);
     sendIntent(room, b, 0, { k: 'draw' }); // nobody moves as it counts, and no bot plays
     expect(JSON.stringify(room.game)).toBe(lying);
-    expect(view()).toMatchObject({ paused: { resuming: true }, timerMs: 1, clock: { running: false } });
+    room.flush();
+    expect(b.last.room).toMatchObject({ paused: { resuming: true }, timerMs: 1, clock: { running: false } }); // (as told B, whose draw was refused: nothing changed for W)
     vi.advanceTimersByTime(1);
     expect(view()).toMatchObject({ paused: null, timerMs: null, clock: { running: true } });
     sendIntent(room, b, 1, { k: 'draw' });
