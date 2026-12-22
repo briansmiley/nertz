@@ -118,7 +118,7 @@
 /* The count (Opening.tsx, `Pile`): a 3 on a 2 on an Ace, about as tall as the number it stands for would be, squared a
    little untidily, as a pile is. It lands; each beat the top card lifts and is tossed away, and the Ace goes up under the word. */
 .opening .pile {
-  --h: clamp(96px, min(24vh, 42vw), 220px);
+  --h: clamp(96px, min(24vh, 36vw), 220px);
   grid-area: 1 / 1;
   position: relative;
   width: calc(var(--h) * 90 / 126);
@@ -176,6 +176,8 @@
   25% {
     translate: 0 -10%;
     scale: 1.07;
+  }
+  60% {
     opacity: 1;
   }
   100% {
