@@ -561,9 +561,9 @@
   }
 }
 
-/* A phone's width: the round and Next round fill the band, and the tools go to the foot of the sheet, at the right, as
-   on a wide screen. */
-@media (orientation: portrait) and (max-width: 440px) {
+/* A phone's width, or little more: the round and Next round fill the band, and the tools go to the foot of
+   the sheet, at the right, as on a wide screen. */
+@media (orientation: portrait) and (max-width: 540px) {
   .pad.results > .tools {
     grid-area: auto / 1 / auto / -1;
   }
