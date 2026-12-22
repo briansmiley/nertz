@@ -5,7 +5,7 @@ import { inPlay, lcg, seats } from '../shared/testkit';
 import type { Card, GameState } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
 import { computeLayout, countBox, NO_FITTINGS, shapeOf, TAG_H, tagged, tagOf, type Fittings, type Insets, type Layout, type Rect, type Seat } from './layout';
-import { pillsAt } from './fittings';
+import { clockAt, nameAt, pillsAt } from './fittings';
 
 /** Phones upright and on their sides, small and low desktop windows, and the usual ones. */
 const WINDOWS: [number, number][] = [
@@ -61,6 +61,38 @@ describe('your cards and what stands round them', () => {
     expect(foot(bare, 1)).toBeGreaterThan(thing.y);
     // (The piles with nothing under them fan as far as they did.)
     for (const at of [0, 2, 3]) expect(foot(L, at)).toBeCloseTo(foot(bare, at), 6);
+  });
+
+  it('fan to the foot of the window on a phone on its side, with a notch at either side or none: your own line and the clock keep off your work piles, and off each other (SMI-740)', () => {
+    const size = { w: 42, h: 22 }; // the clock, "0:10"
+    for (const [W, H] of [[844, 390], [852, 393], [874, 402], [932, 430], [844, 340]] as const) {
+      for (const [l, r] of [[0, 0], [59, 0], [0, 59], [47, 47]] as const) {
+        for (const n of [2, 5, 6, 10]) {
+          for (const onLeft of [[], [0]]) {
+            for (const written of [70, 170]) {
+              const where = `${W}x${H}, ${l} and ${r} kept, ${n} players, ${onLeft.length ? 'left' : 'right'}, a name ${written} wide`;
+              const buttons: Fittings = { ...NO_FITTINGS, chat: { x: Math.max(10, l), y: 10, w: 78, h: 32 }, knobs: { x: Math.max(12, l), y: H - 46, w: 36, h: 36 } };
+              const laid = (fit: Fittings) => computeLayout(W, H, longPiles(n, 8), 0, { keep: { t: 0, l, r, b: 0 }, fit, onLeft });
+              // As on the page: each is measured where it was put, and what follows from that put again.
+              let fit: Fittings = { ...buttons, clock: { x: -999, y: 0, ...size } };
+              for (let turn = 0; turn < 3; turn++) {
+                const L = laid(fit);
+                const [clock, name] = [clockAt(L)!, nameAt(L)!];
+                expect(clock && name, where).toBeTruthy();
+                expect(name.w, where).toBeGreaterThanOrEqual(110);
+                const w = Math.min(written, name.w);
+                fit = { ...buttons, clock: { x: clock.x, y: clock.y, ...size }, name: { x: name.x + name.w - w, y: name.y, w, h: 20 } };
+              }
+              const L = laid(fit);
+              expect([clockAt(L), nameAt(L)], `${where}: settled`).toMatchObject([{ x: fit.clock!.x, y: fit.clock!.y }, { y: fit.name!.y }]);
+              expect(L.cards, where).toEqual(laid(buttons).cards);
+              expect(meets(fit.name!, fit.clock!), where).toBe(false);
+              for (const o of L.opponents.map(tagged)) expect(meets(o, fit.clock!) || meets(o, fit.name!), where).toBe(false);
+            }
+          }
+        }
+      }
+    }
   });
 
   it('take no notice of what stands above the row, or beside the piles', () => {
