@@ -200,6 +200,9 @@
   cursor: pointer;
 }
 
+/* (The table too: it has the pointer from the press on, client/Table.tsx, and the cursor shown is then the table's.) */
+.table:has(.card.grab:active),
+.table.dragging,
 .dragging .card {
   cursor: grabbing;
 }
