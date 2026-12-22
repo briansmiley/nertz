@@ -456,11 +456,15 @@ export function nertz(): void {
   [523.25, 659.25, 783.99, 1046.5].forEach((hz, i) => tone(hz, { gain: 0.2, dur: 1.2, delay: at + i * 0.012, partials: CHIME }));
 }
 
-/** The count's ticks, so a count called off can keep the ones still to come from being heard (`uncount`). */
+/** The ticks of a count (the opening's, or the count back in from a pause), so one called off can keep those still to come from being heard (`uncount`). */
 const counting: Stop[] = [];
 /** One number of the dealer's "1, 2, 3": a knock and a short low note, the same for everyone. */
 function countBeat(delay = 0): void {
   counting.push(hit('tap-1', { gain: 0.55, rate: 1.2, delay }), tone(587.33, { gain: 0.15, dur: 0.14, delay, partials: TICK }));
+}
+/** One number of the count back in from a pause: a light card set down, softer than a card played (as `layOut`'s). */
+function resumeBeat(delay = 0): void {
+  counting.push(hit(pick(PLACES), { gain: rand(0.2, 0.26), rate: rand(1.3, 1.45), thin: 600, delay }));
 }
 /** The count was called off: whatever of its ticks is still to come is not heard. */
 function uncount(): void {
@@ -525,6 +529,7 @@ export function stage(from: Stage, to: Stage, sorts: readonly Sorting[]): void {
 function play(cue: Cue): void {
   switch (cue.k) {
     case 'deal':
+      uncount(); // (Restart round: whatever count it cut short)
       return dealBurst(cue.work, cue.late);
     case 'pickup':
       return pickup(cue.who);
@@ -556,6 +561,9 @@ function play(cue: Cue): void {
     case 'count':
       uncount(); // (a count before it is done with)
       return cue.at.forEach(countBeat);
+    case 'resume':
+      uncount();
+      return cue.at.forEach(resumeBeat);
     case 'uncount':
       return uncount();
     case 'open':

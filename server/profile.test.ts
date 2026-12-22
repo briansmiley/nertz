@@ -56,7 +56,7 @@ describe('profile', () => {
     const ada = await signedIn(ADA);
     const id = (rows('user')[0] as { id: string }).id;
     const { handle } = (await profile(ada)) as { handle: string };
-    expect(await profile(ada)).toEqual({ id, session: expect.any(String), name: 'Ada', picture: null, handle: 'ada', private: false, beacon: 'off', gap: 0 });
+    expect(await profile(ada)).toEqual({ id, session: expect.any(String), email: ADA.email, name: 'Ada', picture: null, handle: 'ada', private: false, beacon: 'off', gap: 0 });
     expect(handle).not.toBe(id); // (where their page is: their name's, never who they are signed in as)
     expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0, google_picture: 1, deck_style: null, beacon: 'off', ping_gap: 0 }]);
     expect(firstName('  Grace  Brewster Hopper')).toBe('Grace');
@@ -342,7 +342,7 @@ describe('profile', () => {
 
     const gone = await ada.ask('/profile', undefined, { method: 'DELETE' });
     expect(gone.status).toBe(204);
-    expect(await (await ada.ask('/profile')).json()).toEqual({ ways: ['google', 'email'] }); // (the cookie is nobody's)
+    expect(await (await ada.ask('/profile')).json()).toEqual({ ways: ['google', 'email', 'password'] }); // (the cookie is nobody's)
     expect(await (await ada.ask('/profile')).json()).not.toHaveProperty('id');
     expect(rows('user').map((u) => u.id)).toEqual([b]);
     expect(rows('profile').map((p) => p.account)).toEqual([b]);
@@ -1105,7 +1105,7 @@ describe('profile', () => {
     expect([not.status, not.headers.get('allow'), await not.text()]).toEqual([405, 'GET, PUT, DELETE', '']);
     expect((await guest.ask('/profile', big, { method: 'PUT', origin: 'https://evil.example' })).status).toBe(403);
     const nobody = await guest.ask('/profile', big, { method: 'PUT' });
-    expect([nobody.status, await nobody.json()]).toEqual([401, { ways: ['google', 'email'] }]);
+    expect([nobody.status, await nobody.json()]).toEqual([401, { ways: ['google', 'email', 'password'] }]);
     const much = await ada.ask('/profile', big, { method: 'PUT' });
     expect([much.status, await much.json()]).toEqual([413, null]);
     expect((await guest.ask('/stats?among=robots')).status).toBe(401);

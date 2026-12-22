@@ -510,6 +510,14 @@
   }
 }
 
+/* On its side, the top is the one that centres a sheet of four with its snipes (about 18rem): never higher than clear of
+   the chat's buttons in the corner, and a taller sheet scrolls on from there. */
+@media (orientation: landscape) and (max-height: 499px) {
+  .solo.over:has(> .pad.results) {
+    padding-top: max(3rem, (100dvh - 18rem) / 2);
+  }
+}
+
 /* Upright, the band is narrower: Next round is short, and who deals it is a line of its own under the round. */
 .pad.results .brief {
   display: none;

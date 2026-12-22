@@ -459,6 +459,19 @@ describe('sound cues from rendered state', () => {
     expect(soundCues({ room: roomOf(stages.countdown, 5), online: true }, { room: roomOf(stages.play, 5), online: true })).toEqual([{ k: 'open' }]);
   });
 
+  it('unpaused: a light card set down per number of the count back in, taken back if it is paused again, and nothing as play goes on', () => {
+    const play = toPlay(dealRound([0, 1], lcg(7)));
+    const frame = (extra: Partial<RoomView> = {}): Frame => ({ room: roomOf(play, 0, extra), online: true });
+    const beat = START_BEAT_MS / 1000;
+    const paused = { by: 'player', id: 1 } as const;
+    const resuming = { ...paused, resuming: true } as const;
+    expect(soundCues(frame({ paused }), frame({ paused: resuming, timerMs: START_MS }))).toEqual([{ k: 'resume', at: [0, beat, 2 * beat] }]);
+    expect(soundCues(frame({ paused: resuming, timerMs: START_MS }), frame({ paused: resuming, timerMs: 1000 }))).toEqual([]);
+    expect(soundCues(frame({ paused: resuming, timerMs: 300 }), frame())).toEqual([]);
+    expect(soundCues(frame({ paused: resuming, timerMs: 1000 }), frame({ paused }))).toEqual([{ k: 'uncount' }]);
+    expect(soundCues(frame({ paused: resuming, timerMs: 1000 }), frame({ paused: { by: 'update', done: false } }))).toEqual([{ k: 'uncount' }]);
+  });
+
   it('the ticks are scheduled from the duration the snapshot carried: late by a little still ticks, a number already said does not', () => {
     const beat = START_BEAT_MS / 1000;
     expect(startBeats(START_MS)).toEqual([0, beat, 2 * beat]);

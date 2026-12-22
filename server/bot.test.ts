@@ -7,7 +7,7 @@ import type { BotLevel, GameState, Sent, Suit } from '../shared/types';
 import { blindCard, BOTS, BUSY_FULL, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { startServer, type NertzServer } from './index';
 import { BOT_NAMES, type Room } from './room';
-import { Client, FakeConn, opening, roomWith, signedAs } from './testkit';
+import { Client, FakeConn, opening, roomWith, signedAs, unpause } from './testkit';
 
 // ---------------------------------------------------------------- helpers
 
@@ -560,13 +560,13 @@ describe('Room with bots', () => {
     room.handle(host, { t: 'intent', seq: 1, intent: { k: 'draw' } });
     expect(JSON.stringify(room.game)).toBe(frozen); // no bot moved, and nobody can
     room.handle(host, { t: 'pause', on: true }); // already paused: nothing changes
-    room.handle(host, { t: 'pause', on: false }); // anyone in the round may unpause it
+    unpause(room, host); // anyone in the round may unpause it
     room.flush();
     expect(guest.last.room.paused).toBeNull();
     vi.advanceTimersByTime(10_000);
     expect(JSON.stringify(room.game)).not.toBe(frozen); // the bot is playing again
     room.handle(guest, { t: 'pause', on: true });
-    room.handle(guest, { t: 'pause', on: false });
+    unpause(room, guest);
     room.flush();
     expect(host.last.room.paused).toBeNull();
     room.close();

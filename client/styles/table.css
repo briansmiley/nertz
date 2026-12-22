@@ -787,7 +787,7 @@
   text-shadow:
     0 0.05em 0 var(--ink),
     0 0.12em 0.25em rgba(0, 0, 0, 0.55);
-  animation: got 2.8s ease-out both;
+  animation: got calc(2.8s * var(--finale-time, 1)) ease-out both; /* (as the end of the round plays: finale.css) */
 }
 
 @keyframes got {
@@ -949,6 +949,18 @@
   filter: blur(22px) saturate(0.6);
   pointer-events: none;
   user-select: none;
+}
+
+/* Counting back in from a pause (Opening.tsx `Resuming`): the opening's count, smaller, where the card was. */
+.opening.resuming {
+  position: fixed;
+  z-index: var(--z-sheet);
+  left: 50%;
+  top: 50%;
+}
+
+.opening.resuming .beat {
+  font-size: clamp(56px, min(14vh, 30vw), 128px);
 }
 
 .paper-card {
