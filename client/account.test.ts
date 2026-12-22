@@ -47,6 +47,8 @@ describe('who the server says is signed in', () => {
     expect(read(200, { id: 'u1', name: 'Ada', picture: '/pictures/0123456789abcdef.webp', handle })).toMatchObject({ picture: '/pictures/0123456789abcdef.webp' });
     expect(read(200, { id: 'u1', name: 'Ada', picture: 'https://evil.example/me.webp', handle })).toMatchObject({ picture: null }); // (only ever one of ours)
     expect(read(200, { id: 'u1', name: 'Ada', handle })).toEqual({ id: 'u1', name: 'Ada', picture: null, handle, private: false, beacon: 'off' });
+    expect(read(200, { id: 'u1', name: 'Ada', handle, password: true })).toMatchObject({ password: true });
+    expect(read(200, { id: 'u1', name: 'Ada', handle, password: 'hunter2' })).not.toHaveProperty('password');
     expect(read(200, { id: 'u1', name: null, handle })).toEqual({ id: 'u1', name: null, picture: null, handle, private: false, beacon: 'off' });
     expect(read(200, { id: 'u1', name: 'Ada', image: null })).toBe('off'); // (no page: not a profile)
     expect(read(200, { id: 'u1', name: 'Ada', handle, admin: true })).toMatchObject({ admin: true });

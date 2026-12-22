@@ -3,7 +3,7 @@
 // database and pictures (.github/workflows/preview.yml): Main, and others around them,
 // each with a picture or not, a page anyone's or theirs alone, a name short or as long as a name can be, or none, and
 // who follows whom: Main follows most of them, and many follow Main, not all of them followed back. Signed in as any of
-// them at `/dev/as/<handle>` (server/index.ts), or on the sign-in screen with `<handle>@seed.test` and SEED_PASSWORD: it is
+// them at `/dev/as/<handle>` (server/index.ts), or on the sign-in screen with `<handle>@seed.test` and SEED_PASSWORD (Use a password): it is
 // no secret, and is only ever these accounts' (shorter than anyone may set, so no real account can have it), given only
 // where `/dev/as/` signs in as them. Made again from nothing each time: every account here, and only these,
 // is `seed-<handle>`, and nothing else in the database is touched. A handle someone real has already is left theirs: the one made here is then `seed-<handle>`.

@@ -372,6 +372,8 @@ export interface Account {
   beacon: Beacon;
   /** This server supports per-person notification bells. */
   bells?: true;
+  /** They have a password to sign in with. Said to them alone. */
+  password?: true;
   /** Which signing in of theirs it is (its id, good for nothing by itself), said to the window that asks who is signed in: the one it signs out. */
   session?: string;
 }

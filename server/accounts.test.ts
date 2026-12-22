@@ -106,6 +106,16 @@ describe('accounts', () => {
     for (const path of ['/change-password', '/set-password', '/request-password-reset', '/reset-password', '/verify-password']) expect((await browser.ask(`${AUTH_PATH}${path}`, { newPassword: 'x'.repeat(10), email: 'ada@example.com' })).status).toBe(404);
   });
 
+  it('says whether someone has a password, to them alone', async () => {
+    const ada = new Browser(server.port);
+    await ada.signIn(ADA);
+    expect(await (await ada.ask('/profile')).json()).not.toHaveProperty('password');
+    expect((await ada.ask(PASSWORD_PATH, { password: 'the right one' }, { method: 'PUT' })).status).toBe(204);
+    expect(await (await ada.ask('/profile')).json()).toMatchObject({ password: true });
+    // (A change to the profile is answered with it too.)
+    expect(await (await ada.ask('/profile', { name: 'Ada' }, { method: 'PUT' })).json()).toMatchObject({ password: true });
+  });
+
   it('takes only so many tries of a password at one address in a day, wherever they come from', async () => {
     const ada = new Browser(server.port);
     await ada.signIn(ADA);

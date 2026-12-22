@@ -17,7 +17,7 @@ import './push'; // (pings to this browser go by who is signed in: client/who.ts
 import { forgetStyle } from './style'; // (and so does how the cards are dressed)
 import { store } from './store';
 import { alone } from './queue';
-import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, remembered, revised, shown } from './who';
+import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, readKey, remembered, revised, shown, writeKey } from './who';
 import { AUTH_PATH, PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle } from '../shared/protocol';
 import { BEACONS, REAL_LISTED, type Account, type Among, type Beacon, type Crop, type Page, type Person, type Played, type RealGame, type RealGameSent, type RealPerson, type RealLine, type RealPlayer, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
@@ -84,10 +84,10 @@ export function read(status: number, body: unknown): Signed {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email' || w === 'password');
     return ways.length ? { ways } : 'off';
   }
-  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown; bells?: unknown; session?: unknown } | null;
+  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown; bells?: unknown; password?: unknown; session?: unknown } | null;
   if (status !== 200 || !v || typeof v.id !== 'string' || typeof v.handle !== 'string') return 'off';
   const deckStyle = parseDeckStyle(v.deckStyle);
-  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', ...(v.bells === true && { bells: true as const }), ...(typeof v.session === 'string' && { session: v.session }) };
+  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', ...(v.bells === true && { bells: true as const }), ...(v.password === true && { password: true as const }), ...(typeof v.session === 'string' && { session: v.session }) };
 }
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
@@ -227,10 +227,25 @@ export async function sendCode(email: string): Promise<Asked> {
 /** What came of typing a code in: signed in; the wrong code (or one too old); one tried too often, so a new one is wanted; not yet, for trying too often; or no answer. */
 export type Entered = 'in' | 'wrong' | 'spent' | 'busy' | 'failed';
 
+/** Whether a password is what was last used, or set, to sign in with in this browser: the way in then opens at it. */
+const BY_PASSWORD_KEY = 'nertz.byPassword';
+export const byPassword = (): boolean => readKey(BY_PASSWORD_KEY) === '1';
+
+/** Who last signed in here with a code since the page was opened, and by which address. */
+const coded = store<{ id: string; email: string } | null>(null);
+/** The address `account` has just signed in by with a code; null if it was not by one. */
+export function useCodedBy(account: Account): string | null {
+  const last = useSyncExternalStore(coded.subscribe, coded.get);
+  return last?.id === account.id ? last.email : null;
+}
+
 /** Signs in with the code sent to `email`. */
 export async function enterCode(email: string, otp: string): Promise<Entered> {
   const res = await post('/sign-in/email-otp', { email, otp }).catch(() => null);
   if (res?.ok) {
+    const id = ((await res.json().catch(() => null)) as { user?: { id?: unknown } } | null)?.user?.id;
+    coded.set(typeof id === 'string' ? { id, email } : null);
+    writeKey(BY_PASSWORD_KEY, null);
     paid(); // (whoever was signed in before is no more: there is no one left to sign out)
     await ask();
     return 'in';
@@ -247,6 +262,7 @@ export type Opened = 'in' | 'wrong' | 'busy' | 'enough' | 'failed';
 export async function enterPassword(email: string, password: string): Promise<Opened> {
   const res = await post('/sign-in/email', { email, password }).catch(() => null);
   if (res?.ok) {
+    writeKey(BY_PASSWORD_KEY, '1');
     paid(); // (as with a code)
     await ask();
     return 'in';
@@ -257,7 +273,13 @@ export async function enterPassword(email: string, password: string): Promise<Op
 }
 
 /** A password to sign in with from now on, in place of any you had: whether it was taken (not, for one too short). */
-export const setPassword = async (password: string): Promise<boolean> => (await askJson(PASSWORD_PATH, { method: 'PUT', body: { password } })).status === 204;
+export async function setPassword(password: string): Promise<boolean> {
+  if ((await askJson(PASSWORD_PATH, { method: 'PUT', body: { password } })).status !== 204) return false;
+  writeKey(BY_PASSWORD_KEY, '1');
+  changedHere();
+  await ask();
+  return true;
+}
 
 /** Off your own page, if it is up: signed out, it is nobody's you can see. */
 function leaveYourPage(): void {

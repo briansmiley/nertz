@@ -62,7 +62,7 @@ export interface Accounts {
   /** Calls `l` each time a session has been ended, by whatever way. (One that runs out does so by itself: `stands`.) */
   onEnded(l: () => void): void;
   /** What `account`'s profile says now: null for an account gone. */
-  current(account: string): Omit<Account, 'id' | 'admin'> | null;
+  current(account: string): Omit<Account, 'id' | 'admin' | 'password'> | null;
   /** Whose page `handle` is, the name they go by, the picture they put up, and whether it is theirs alone: null for nobody's. */
   whose(handle: string): { id: string; name: string | null; picture: string | null; private: boolean } | null;
   /**
@@ -449,6 +449,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const whose = db.prepare('select account as id, name, picture, private from profile where handle = ?');
   const rename = db.prepare('update profile set name = ? where account = ?');
   const rehandle = db.prepare('update profile set handle = ?, handle_chosen = 1 where account = ?');
+  const hasPassword = db.prepare(`select 1 from account where userId = ? and providerId = 'credential' and password is not null`);
   const setPrivate = db.prepare('update profile set private = ? where account = ?');
   const setDeckStyle = db.prepare('update profile set deck_style = ? where account = ?');
   const setPicture = db.prepare('update profile set picture = ? where account = ?');
@@ -504,7 +505,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     const profile = signed && stands(signed.session.id) ? current(signed.user.id) : null;
     if (!signed || !profile) return { as: null, cookies: [] }; // (no cookie is taken back either: by the time that was heard it could be someone else's)
     const admin = !!options.admins?.includes(signed.user.email.toLowerCase());
-    return { as: { account: { id: signed.user.id, ...profile, ...(admin && { admin: true as const }) }, session: signed.session.id }, cookies: answer.headers.getSetCookie().filter((line) => line.startsWith(`${sessionToken.name}=`)) };
+    return { as: { account: { id: signed.user.id, ...profile, ...(admin && { admin: true as const }), ...(hasPassword.get(signed.user.id) && { password: true as const }) }, session: signed.session.id }, cookies: answer.headers.getSetCookie().filter((line) => line.startsWith(`${sessionToken.name}=`)) };
   };
   const session = async (headers: IncomingHttpHeaders): Promise<SignIn | null> => (await asked(headers, false)).as;
   return {

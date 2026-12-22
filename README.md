@@ -70,7 +70,7 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   pictures, names at a table), sign in as one. On staging and previews they are there already (staging makes them at
   each boot, and a preview copies staging), and only they can be signed in as; locally, `npm run seed` makes them in
   `data/` (again, afresh, any time), and anyone there can be. Never on production. Each also signs in on the ordinary
-  sign-in screen (the key) as `<handle>@seed.test` with the password `seed` (shorter than anyone may set, so no real
+  sign-in screen (email, then Use a password) as `<handle>@seed.test` with the password `seed` (shorter than anyone may set, so no real
   account has it): `main@seed.test` is Main, as in the Home Screen app, which has no address bar to type `/dev/as/` in.
 - `?setup=<code>` in the address: like `?screen=`, the page opens a new table, with bots seated, and the round in play
   at once, laid out as the code says, so a table can be shared as a link. `?setup=10_nA`: ten at the table, every
@@ -996,7 +996,7 @@ Deploy in Actions on the latest commit of the branch.
   `main`; before then, run it by hand from the Actions tab.)
 - Staging has made-up accounts to try things out with (server/seed.ts), made afresh at each of its boots (`SEED=1`,
   `deploy.yml`), so every preview has them too: **https://nertz-pr-&lt;number&gt;.fly.dev/dev/as/main** (or staging's)
-  signs you in as Main, with a picture and people followed and following (or, on the sign-in screen, the key, then
+  signs you in as Main, with a picture and people followed and following (or, on the sign-in screen, email, Use a password, then
   `main@seed.test` and `seed`; a preview gives them it back at boot, its copy having had every password taken out). There, `/dev/as/` signs in only as one of
   these, never as anyone real, and a handle someone real has stays theirs (the made-up one is `seed-<handle>`).
 - What does not work there: **Google sign-in** (Google only sends people back to redirect addresses registered in advance,
@@ -1086,8 +1086,10 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
 Nobody has to sign in. At the top of the first page's pad, someone signed out is a **Guest** (a grey figure, and the
 word), with a **Sign in** button beside it, and writes the name they play under on the line below (one the browser
 remembers goes straight to it). Signing in
-is with Google, with a code sent to their email, or with a password (equal buttons; the email one opens in its place into the address
-and Send code, the password one into the address and the password), and they are then known across tables and visits. Signed in, their
+is with Google or with their email (two equal buttons; the email one opens in its place into the address and Send code,
+or, by Use a password under it, the address and the password: the way last used in that browser is the one it opens at).
+Someone who signs in with a code and has no password is offered one, once (Set, or Not now: `profile.password_declined`), and
+can set or change one on their page at any time. They are then known across tables and visits. Signed in, their
 picture (or initial) and name take the Guest's place, and pressing them turns the pad over to their page: the name they go by and, under it, their page's address (`/u/<handle>`; both theirs to change, where they are written: a
 new handle is asked for with Set or Enter, which says Taken, or Failed, when it is not had), a **Private** switch at the end of the name's line,
 their record over the rounds they played
