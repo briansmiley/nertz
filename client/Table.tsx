@@ -12,7 +12,7 @@ import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMem
 import { beforeStart, calledBy, completedBy, DEAL, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
 import { offFelt, TABLE, type Pt } from '../shared/table';
-import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
+import type { GameState, RoomView, Suit } from '../shared/types';
 import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { useBackColour } from './colours';
 import { clearedAt, FAST, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
