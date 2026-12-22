@@ -782,6 +782,24 @@ describe('a line that dies without a word', () => {
     expect(rtt()).toBeNull();
   });
 
+  it('the time shown counts up while a ping is out longer than the last reading, and is the real time again once it is answered', async () => {
+    vi.useFakeTimers();
+    const net = await seated();
+    expect(net.rttShown(null, 100, 500)).toBeNull();
+    expect(net.rttShown(80, null, 500)).toEqual({ ms: 80, late: false });
+    expect(net.rttShown(80, 450, 500)).toEqual({ ms: 80, late: false }); // (out 50: not yet longer than the last)
+    expect(net.rttShown(80, 100, 500)).toEqual({ ms: 400, late: true });
+    net.pingNow();
+    expect(net.unansweredNow()).not.toBeNull();
+    const ping = last().sent.filter((m) => m.t === 'ping').at(-1)!;
+    last().deliver({ t: 'pong', at: ping.at as number });
+    expect(net.unansweredNow()).toBeNull();
+    net.pingNow();
+    expect(net.unansweredNow()).not.toBeNull();
+    last().closed();
+    expect(net.unansweredNow()).toBeNull();
+  });
+
   it('for a report: one ping when asked, the pings of the last minute, and each time the line went down, however many tries it took to get back', async () => {
     vi.useFakeTimers();
     const net = await seated();

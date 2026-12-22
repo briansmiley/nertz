@@ -98,6 +98,12 @@
   pointer-events: none;
 }
 
+/* A ping out longer than the last reading: the time counts up, "at least this long". */
+.ping.late {
+  color: var(--red);
+  opacity: 0.9;
+}
+
 .clock.stopped {
   opacity: 0.45;
 }
