@@ -68,7 +68,8 @@ npx tsx lab/drops/show.ts 3C                  # the 3 of clubs; `back`: those pu
 a mouse. The game's own `dropTarget` decides. How the card is held and how far off it may be can be changed there. It
 leaves out the pile the card came from, which wins if it is nearer.
 
-Status: temporary, until the cause is found.
+Status: kept, for the next time a drop feels wrong. It wraps `decide` and reads `Hand` and `Scene`: a change to those may
+need one here.
 
 ## Language-model benchmark
 

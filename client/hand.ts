@@ -26,6 +26,8 @@ const TOUCH_CLEAR_PX = 10;
 const TOUCH_CARD_PX = 48;
 /** A card carried out of your hand comes to its size over the felt (`feltScale`) over the last few px before it. */
 const SHRINK_PX = 14;
+/** How far off a pile's drop area the middle of a card under a mouse may be let go and still go there, in widths of a card of the middle. */
+export const MOUSE_REACH = 0.3;
 /**
  * A mouse takes a card up as it is pressed, and has it by the middle of its width this far down it (0 its upper edge,
  * 1 its lower), wherever it was grabbed: low, as it is mostly carried up the table. Null: by where it was grabbed, and
@@ -34,8 +36,6 @@ const SHRINK_PX = 14;
 const HELD_AT: number | null = 0.75;
 /** How long the card is seen coming to where the mouse has it, ms (0: it is there at once). Only seen: it is aimed from there from the start. */
 export const TAKE_MS = 120;
-/** How far off a pile's drop area the middle of a card under a mouse may be let go and still go there, in widths of a card of the middle. */
-export const MOUSE_REACH = 0.3;
 /** A card taken up by a tap stands this much of its height above where it lay. */
 const STAND = 0.16;
 
