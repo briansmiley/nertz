@@ -550,7 +550,7 @@ input.choosepicture {
   }
 }
 
-/* A new password (client/Password.tsx): the field, and Set at its end. */
+/* A new password (client/Password.tsx), once vouched for (client/Vouch.tsx, a `.mail`): the field, and Set at its end. */
 .profile .newpassword {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

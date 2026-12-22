@@ -18,9 +18,9 @@ import { forgetStyle } from './style'; // (and so does how the cards are dressed
 import { store } from './store';
 import { alone } from './queue';
 import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, readKey, remembered, revised, shown, writeKey } from './who';
-import { AUTH_PATH, EMAIL_PATH, PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
+import { AUTH_PATH, EMAIL_PATH, PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH, VOUCH_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle } from '../shared/protocol';
-import { BEACONS, PING_GAPS, REAL_LISTED, type Account, type Among, type Beacon, type Crop, type Page, type Person, type PingGap, type Played, type RealGame, type RealGameSent, type RealPerson, type RealLine, type RealPlayer, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
+import { type Change, BEACONS, PING_GAPS, REAL_LISTED, type Account, type Among, type Beacon, type Crop, type Page, type Person, type PingGap, type Played, type RealGame, type RealGameSent, type RealPerson, type RealLine, type RealPlayer, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts), and nothing about
@@ -272,31 +272,40 @@ export async function enterPassword(email: string, password: string): Promise<Op
   return res.status === 401 || res.status === 400 ? 'wrong' : 'failed';
 }
 
-/** A password to sign in with from now on, in place of any you had: whether it was taken (not, for one too short). */
-export async function setPassword(password: string): Promise<boolean> {
-  if ((await askJson(PASSWORD_PATH, { method: 'PUT', body: { password } })).status !== 204) return false;
+/** What the server says of a change to how you sign in not made (server/profile.ts); too many asks from here, or no word of why. */
+const saidOf = <T extends string>({ status, body }: Answer, known: readonly T[]): T | 'busy' | 'failed' => known.find((k) => k === (body as { said?: unknown } | null)?.said) ?? (status === 429 ? 'busy' : 'failed');
+
+/** What came of asking for a code to change how you sign in with: as for one to sign in with; or too long since you were vouched for. */
+export type AskedEmail = Asked | 'lapsed';
+
+/** That it is you, before how you sign in is changed: by the password you have, or by a code sent to your address (`sendVouch`) and said back. Good for one change, the one said, soon. */
+export async function vouchByPassword(change: Change, password: string): Promise<Opened> {
+  const answer = await askJson(VOUCH_PATH, { method: 'PUT', body: { change, password } });
+  return answer.status === 204 ? 'in' : saidOf(answer, ['wrong', 'enough'] as const);
+}
+export async function sendVouch(change: Change): Promise<AskedEmail> {
+  const answer = await askJson(VOUCH_PATH, { method: 'PUT', body: { change } });
+  return answer.status === 204 ? 'sent' : saidOf(answer, ['enough', 'unsent'] as const);
+}
+export async function vouchByCode(code: string): Promise<Entered> {
+  const answer = await askJson(VOUCH_PATH, { method: 'PUT', body: { code } });
+  return answer.status === 204 ? 'in' : saidOf(answer, ['wrong', 'spent'] as const);
+}
+
+/** A password to sign in with from now on, in place of any you had: set; not, for you have to be vouched for first (`lapsed`); or not, for anything else. */
+export async function setPassword(password: string): Promise<'set' | 'lapsed' | 'failed'> {
+  const answer = await askJson(PASSWORD_PATH, { method: 'PUT', body: { password } });
+  if (answer.status !== 204) return saidOf(answer, ['lapsed'] as const) === 'lapsed' ? 'lapsed' : 'failed';
   writeKey(BY_PASSWORD_KEY, '1');
   changedHere();
   await ask();
-  return true;
+  return 'set';
 }
 
-/** What the server says of a change of address not made (server/profile.ts); too many asks from here, or no word of why. */
-const saidOf = <T extends string>({ status, body }: Answer, known: readonly T[]): T | 'busy' | 'failed' => known.find((k) => k === (body as { said?: unknown } | null)?.said) ?? (status === 429 ? 'busy' : 'failed');
-
-/** What came of asking for a code to change your address with: as for one to sign in with; or too long since the one you have vouched for you. */
-export type AskedEmail = Asked | 'lapsed';
-
-/** A code sent to `email`, to change your address to it with; or with none said, to the one it is, which has to vouch for you first (`vouch`). */
-export async function askEmail(email?: string): Promise<AskedEmail> {
+/** A code sent to `email`, to change your address to it with, once vouched for. */
+export async function askEmail(email: string): Promise<AskedEmail> {
   const answer = await askJson(EMAIL_PATH, { method: 'PUT', body: { email } });
   return answer.status === 204 ? 'sent' : saidOf(answer, ['bad', 'enough', 'unsent', 'lapsed'] as const);
-}
-
-/** The code sent to the address you have. */
-export async function vouch(code: string): Promise<Entered> {
-  const answer = await askJson(EMAIL_PATH, { method: 'PUT', body: { code } });
-  return answer.status === 204 ? 'in' : saidOf(answer, ['wrong', 'spent'] as const);
 }
 
 /** Your address changed to `email`, by the code sent to it. */

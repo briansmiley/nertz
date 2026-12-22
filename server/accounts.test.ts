@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AUTH_PATH, PASSWORD_PATH } from '../shared/paths';
+import { AUTH_PATH, PASSWORD_PATH, VOUCH_PATH } from '../shared/paths';
 import sharp from 'sharp';
 import { accountsFromEnv, EMAIL_FROM, fetchPicture, googlePictureUrl, openAccounts, PASSWORD_TRIES_A_DAY } from './accounts';
 import { dataFromEnv, openDb, type Db } from './db';
@@ -84,7 +84,8 @@ describe('accounts', () => {
     expect((await ada.ask(PASSWORD_PATH, { password: 'short' }, { method: 'PUT' })).status).toBe(400);
     expect((await ada.ask(PASSWORD_PATH, { password: 'first one here' }, { method: 'PUT' })).status).toBe(204);
     expect(rows('account')).toMatchObject([{ providerId: 'google' }, { providerId: 'credential', password: expect.not.stringContaining('first one here') }]);
-    // Set again, it takes the place of the one before: signed in is proof enough.
+    // Set again, with the one before, it takes its place.
+    expect((await ada.ask(VOUCH_PATH, { change: 'password', password: 'first one here' }, { method: 'PUT' })).status).toBe(204);
     expect((await ada.ask(PASSWORD_PATH, { password: 'second one here' }, { method: 'PUT' })).status).toBe(204);
     expect(rows('account')).toHaveLength(2);
 
@@ -116,15 +117,17 @@ describe('accounts', () => {
     expect(await (await ada.ask('/profile', { name: 'Ada' }, { method: 'PUT' })).json()).toMatchObject({ password: true });
   });
 
-  it('signs an account out everywhere else when its password is changed, not when its first is set, and nobody else', async () => {
+  it('signs an account out everywhere else when its password is set or changed, and nobody else', async () => {
     const [here, phone, bob] = [new Browser(server.port), new Browser(server.port), new Browser(server.port)];
     await here.signIn(ADA);
     await phone.signIn(ADA);
     await bob.signIn(BOB);
     const names = async () => Promise.all([here, phone, bob].map(async (b) => ((await (await b.ask('/profile')).json()) as { name?: string }).name ?? null));
     const set = async (password: string) => (await here.ask(PASSWORD_PATH, { password }, { method: 'PUT' })).status;
-    expect([await set('first one here'), await names()]).toEqual([204, ['Ada', 'Ada', 'Bob']]);
+    expect([await set('first one here'), await names()]).toEqual([204, ['Ada', null, 'Bob']]);
+    await phone.signIn(ADA);
     expect([await set('short'), await names()]).toEqual([400, ['Ada', 'Ada', 'Bob']]);
+    await here.ask(VOUCH_PATH, { change: 'password', password: 'first one here' }, { method: 'PUT' });
     expect([await set('second one here'), await names()]).toEqual([204, ['Ada', null, 'Bob']]);
   });
 

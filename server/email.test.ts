@@ -3,9 +3,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AUTH_PATH, EMAIL_PATH } from '../shared/paths';
-import { codeAllowance, CODES_A_DAY, DRAWN_HANDLE_LENGTH, HANDLE_ALPHABET } from './accounts';
+import { AUTH_PATH, EMAIL_PATH, PASSWORD_PATH, VOUCH_PATH } from '../shared/paths';
+import { codeAllowance, CODES_A_DAY, DRAWN_HANDLE_LENGTH, HANDLE_ALPHABET, PASSWORD_TRIES_A_DAY } from './accounts';
 import { startServer, type NertzServer } from './index';
 import { ACCOUNTS, ADA, Browser, codeIn, fakeGoogle, fakeResend, rows as allRows, type Sent } from './testkit';
 
@@ -37,7 +38,7 @@ describe('signing in by email', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ from: ACCOUNTS.email!.from, to: ['grace@example.com'] });
     const code = codeIn(sent, 'grace@example.com');
-    expect(sent[0]!.text).toContain(code);
+    expect(sent[0]).toMatchObject({ subject: `${code} is your Nertz code`, text: `${code}\n\nUse this code to sign in within ten minutes. If you didn't request this code, it is safe to ignore.` });
 
     expect((await enter(browser, 'grace@example.com', code)).status).toBe(200);
     expect(await profile(browser)).toEqual({ id: expect.any(String), name: null, session: expect.any(String), email: 'grace@example.com', picture: null, handle: expect.stringMatching(new RegExp(`^[${HANDLE_ALPHABET}]{${DRAWN_HANDLE_LENGTH}}$`)), private: false, beacon: 'off', gap: 0 });
@@ -120,7 +121,15 @@ describe('signing in by email', () => {
     expect((await send(new Browser(server.port), 'bob@example.com')).status).toBe(200);
   });
 
-  describe('changing the address', () => {
+  describe('changing how they sign in', () => {
+    const prove = (browser: Browser, body: object): Promise<Response> => browser.ask(VOUCH_PATH, body, { method: 'PUT' });
+    const setPassword = async (browser: Browser, password: string): Promise<unknown[]> => said(await browser.ask(PASSWORD_PATH, { password }, { method: 'PUT' }));
+    /** Every signing in so far was a while ago. */
+    const later = (): void => {
+      const db = new DatabaseSync(join(dir, 'nertz.db'));
+      db.prepare('update session set createdAt = ?').run(new Date(Date.now() - 11 * 60_000).toISOString());
+      db.close();
+    };
     const put = (browser: Browser, body: object, as?: null): Promise<Response> => browser.ask(EMAIL_PATH, body, { method: 'PUT', as });
     const said = async (res: Response): Promise<unknown[]> => [res.status, res.status === 204 ? null : ((await res.json()) as { said?: string }).said];
     const signUp = async (email: string): Promise<Browser> => {
@@ -131,34 +140,34 @@ describe('signing in by email', () => {
     };
 
     /** The address they have vouching for them, in this browser. */
-    const vouch = async (browser: Browser): Promise<void> => {
+    const vouch = async (browser: Browser, change = 'email'): Promise<void> => {
       const { email } = (await profile(browser)) as { email: string };
-      expect(await said(await put(browser, {}))).toEqual([204, null]);
-      expect(await said(await put(browser, { code: codeIn(sent, email) }))).toEqual([204, null]);
+      expect(await said(await prove(browser, { change }))).toEqual([204, null]);
+      expect(await said(await prove(browser, { code: codeIn(sent, email) }))).toEqual([204, null]);
     };
 
-    it('waits for the code sent to the one they have, in the browser it is said in alone; signed in is not enough', async () => {
+    it('an address waits for the code sent to the one they have, in the browser it is said in alone; signed in is not enough', async () => {
       const grace = await signUp('grace@example.com');
       const phone = await signUp('grace@example.com');
       expect(await said(await put(phone, { email: 'new@example.com' }))).toEqual([403, 'lapsed']);
-      await put(phone, {});
+      await prove(phone, { change: 'email' });
       const code = codeIn(sent, 'grace@example.com');
       expect(sent.at(-1)!.text).toContain('someone else may be signed in');
-      expect(await said(await put(phone, { code: code === '000000' ? '111111' : '000000' }))).toEqual([400, 'wrong']);
+      expect(await said(await prove(phone, { code: code === '000000' ? '111111' : '000000' }))).toEqual([400, 'wrong']);
       expect(await said(await put(phone, { email: 'new@example.com' }))).toEqual([403, 'lapsed']);
-      expect(await said(await put(grace, { code }))).toEqual([204, null]);
-      expect(await said(await put(phone, { code }))).toEqual([400, 'wrong']); // (good once)
+      expect(await said(await prove(grace, { code }))).toEqual([204, null]);
+      expect(await said(await prove(phone, { code }))).toEqual([403, 'spent']); // (good once)
       expect(await said(await put(phone, { email: 'new@example.com' }))).toEqual([403, 'lapsed']);
       expect(await said(await put(grace, { email: 'new@example.com' }))).toEqual([204, null]);
       // Such a code is sent for nothing else, and by no request straight to Better Auth.
-      await put(phone, {});
+      await prove(phone, { change: 'email' });
       const before = sent.length;
       expect((await grace.ask(`${AUTH_PATH}/email-otp/send-verification-otp`, { email: 'grace@example.com', type: 'email-verification' })).status).toBe(400);
       expect(sent).toHaveLength(before);
-      expect(await said(await put(phone, { code: codeIn(sent, 'grace@example.com') }))).toEqual([204, null]); // (nor does one take its place)
+      expect(await said(await prove(phone, { code: codeIn(sent, 'grace@example.com') }))).toEqual([204, null]); // (nor does one take its place)
     });
 
-    it('is one change for one code, wherever else the old address has vouched', async () => {
+    it('an address is one change for one code, wherever else the old address has vouched', async () => {
       const [here, there] = [await signUp('grace@example.com'), await signUp('grace@example.com')];
       await vouch(here);
       await vouch(there);
@@ -184,11 +193,13 @@ describe('signing in by email', () => {
       expect(await said(await put(grace, { email: ' New@Example.com ' }))).toEqual([204, null]);
       expect(await profile(grace)).toMatchObject({ email: 'grace@example.com' }); // (not until the code is said)
       const code = codeIn(sent, 'new@example.com');
+      const asks = "We received a request to change the email on your account from grace@example.com to new@example.com. Use this code within ten minutes to authorize the change. If you didn't request this code, ignore it.";
+      expect(sent.at(-1)).toMatchObject({ to: ['new@example.com'], subject: `${code} is your Nertz code`, text: `${code}\n\n${asks}`, html: expect.stringContaining(asks) });
       expect(await said(await put(grace, { email: 'new@example.com', code: code === '000000' ? '111111' : '000000' }))).toEqual([400, 'wrong']);
       expect(await said(await put(grace, { email: 'other@example.com', code }))).toEqual([400, 'wrong']); // (good for the address it was sent to alone)
       expect(await said(await put(grace, { email: 'new@example.com', code }))).toEqual([204, null]);
       expect(await profile(grace)).toMatchObject({ id, email: 'new@example.com' });
-      expect(sent.at(-1)).toMatchObject({ to: ['grace@example.com'], subject: 'Your Nertz email was changed' });
+      expect(sent.at(-1)).toMatchObject({ to: ['grace@example.com'], subject: 'Your Nertz email was changed', text: 'Your Nertz account now signs in with new@example.com.\n\nIf you did not request this change, reach out through the feedback form.' });
       expect(await said(await put(grace, { email: 'newer@example.com' }))).toEqual([403, 'lapsed']); // (vouched for once, for one change)
       expect(await profile(await signUp('new@example.com'))).toMatchObject({ id });
       expect(((await profile(await signUp('grace@example.com'))) as { id: string }).id).not.toBe(id); // (the old one is nobody's)
@@ -210,7 +221,7 @@ describe('signing in by email', () => {
       const [grace] = [await signUp('grace@example.com'), await signUp('bob@example.com')];
       await vouch(grace);
       expect(await said(await put(grace, { email: 'bob@example.com' }))).toEqual([204, null]);
-      expect(sent.at(-1)).toMatchObject({ to: ['bob@example.com'], subject: 'This email already has a Nertz account' });
+      expect(sent.at(-1)).toMatchObject({ to: ['bob@example.com'], subject: 'This email already has a Nertz account', text: 'Someone asked to use this address for a Nertz account, but there is already an account associated with this email. If this wasn’t you, it’s safe to ignore.' });
       // (As many tries as at a code that was sent, and then the same answer.)
       for (let i = 0; i < 3; i++) expect(await said(await put(grace, { email: 'bob@example.com', code: '123456' }))).toEqual([400, 'wrong']);
       expect(await said(await put(grace, { email: 'bob@example.com', code: '123456' }))).toEqual([403, 'spent']);
@@ -243,6 +254,77 @@ describe('signing in by email', () => {
       expect(other.id).not.toBe(id);
     });
 
+    it('takes the password they have in place of a code to the old address, for one change', async () => {
+      const here = await signUp('grace@example.com');
+      expect(await said(await prove(here, { change: 'email', password: 'anything' }))).toEqual([400, 'wrong']); // (they have none)
+      expect(await setPassword(here, 'the first one')).toEqual([204, null]);
+      const there = await signUp('grace@example.com');
+      const before = sent.length;
+      expect(await said(await prove(here, { change: 'email', password: 'not that one' }))).toEqual([400, 'wrong']);
+      expect(await said(await put(here, { email: 'new@example.com' }))).toEqual([403, 'lapsed']);
+      expect(await said(await prove(here, { change: 'email', password: 'the first one' }))).toEqual([204, null]);
+      expect(sent).toHaveLength(before);
+      expect(await said(await put(there, { email: 'new@example.com' }))).toEqual([403, 'lapsed']); // (that session alone)
+      await put(here, { email: 'new@example.com' });
+      expect(await said(await put(here, { email: 'new@example.com', code: codeIn(sent, 'new@example.com') }))).toEqual([204, null]);
+      expect(await setPassword(here, 'another one')).toEqual([403, 'lapsed']);
+    });
+
+    it('a password is changed with the one they have or a code, never by being signed in alone', async () => {
+      const grace = await signUp('grace@example.com');
+      expect(await setPassword(grace, 'the first one')).toEqual([204, null]);
+      expect(await setPassword(grace, 'the second one')).toEqual([403, 'lapsed']); // (just signed in, too)
+      await prove(grace, { change: 'password', password: 'the first one' });
+      expect(await setPassword(grace, 'short')).toEqual([400, 'bad']); // (and still vouched for)
+      expect(await setPassword(grace, 'the second one')).toEqual([204, null]);
+      expect(await setPassword(grace, 'the third one')).toEqual([403, 'lapsed']); // (one change)
+      await vouch(grace, 'password');
+      expect(await setPassword(grace, 'the third one')).toEqual([204, null]);
+      expect(await said(await prove(grace, { change: 'password', password: 'the second one' }))).toEqual([400, 'wrong']);
+    });
+
+    it('a first password, a while after signing in, waits for a code: it could be used to change the address', async () => {
+      const grace = await signUp('grace@example.com');
+      later();
+      expect(await setPassword(grace, 'the first one')).toEqual([403, 'lapsed']);
+      expect(await profile(grace)).not.toHaveProperty('password');
+      await vouch(grace, 'password');
+      expect(await setPassword(grace, 'the first one')).toEqual([204, null]);
+    });
+
+    it('wrong passwords count with those tried at signing in; a code still does', async () => {
+      const grace = await signUp('grace@example.com');
+      await setPassword(grace, 'the first one');
+      for (let i = 0; i < PASSWORD_TRIES_A_DAY; i++) await prove(grace, { change: 'password', password: `guess ${i}` });
+      expect(await said(await prove(grace, { change: 'password', password: 'the first one' }))).toEqual([429, 'enough']);
+      expect((await new Browser(server.port).ask(`${AUTH_PATH}/sign-in/email`, { email: 'grace@example.com', password: 'the first one' })).status).toBe(429);
+      await vouch(grace, 'password');
+      expect(await setPassword(grace, 'the second one')).toEqual([204, null]);
+    });
+
+    it('says in the code what it was asked for, and is good for that alone', async () => {
+      const grace = await signUp('grace@example.com');
+      const says = (asked: string): object => {
+        const code = codeIn(sent, 'grace@example.com');
+        const text = `We received a request to ${asked}. Use this code to authorize the change. It expires in ten minutes. If you didn't request this code, someone else may be signed in to your account: do not share it, and change your password on your page to sign them out.`;
+        return { to: ['grace@example.com'], subject: `${code} is your Nertz code`, text: `${code}\n\n${text}`, html: expect.stringContaining(text) };
+      };
+      later();
+      await vouch(grace, 'email');
+      expect(sent.at(-1)).toMatchObject(says('change your email'));
+      expect(await setPassword(grace, 'the first one')).toEqual([403, 'lapsed']);
+      await vouch(grace, 'password');
+      expect(sent.at(-1)).toMatchObject(says('set your password'));
+      expect(await said(await put(grace, { email: 'new@example.com' }))).toEqual([403, 'lapsed']);
+      expect(await setPassword(grace, 'the first one')).toEqual([204, null]);
+      await vouch(grace, 'password');
+      expect(sent.at(-1)).toMatchObject(says('change your password'));
+      // By password too; and nothing is vouched for that is not said.
+      await prove(grace, { change: 'password', password: 'the first one' });
+      expect(await said(await put(grace, { email: 'new@example.com' }))).toEqual([403, 'lapsed']);
+      for (const body of [{}, { password: 'the first one' }, { change: 'name' }]) expect(await said(await prove(grace, body))).toEqual([400, 'bad']);
+    });
+
     it('that could not be sent says so, and is not counted', async () => {
       const grace = await signUp('grace@example.com');
       await vouch(grace);
@@ -250,7 +332,7 @@ describe('signing in by email', () => {
       fakeResend({ refuse: true });
       const log = vi.spyOn(console, 'error').mockImplementation(() => {});
       for (let i = 0; i <= CODES_A_DAY; i++) expect(await said(await put(grace, { email: 'new@example.com' }))).toEqual([502, 'unsent']);
-      expect(await said(await put(grace, {}))).toEqual([502, 'unsent']);
+      expect(await said(await prove(grace, { change: 'email' }))).toEqual([502, 'unsent']);
       log.mockRestore();
     });
   });

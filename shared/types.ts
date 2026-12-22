@@ -347,6 +347,8 @@ export interface RoomView {
   testing: boolean;
 }
 
+/** What of how someone signs in is being changed: they are vouched for (`VOUCH_PATH`) for that alone. */
+export type Change = 'email' | 'password';
 /** A way to sign in: with Google, with a code sent to one's email, or with a password one has set signed in. */
 export type Way = 'google' | 'email' | 'password';
 

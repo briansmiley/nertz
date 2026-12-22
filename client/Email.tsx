@@ -1,74 +1,62 @@
-// The address you sign in with, where you edit your page. Changed by a code sent to the one it is, since whoever has the
-// address has the account, and then one sent to the new one, as signing in with one is.
-import { useRef, useState, type FormEvent } from 'react';
+// The address you sign in with, where you edit your page. Changed once you are vouched for (Vouch.tsx), since whoever has
+// the address has the account, by a code sent to the new one, as signing in with one is.
+import { useState, type FormEvent } from 'react';
 import type { Account } from '../shared/types';
-import { askEmail, takeEmail, vouch, type Entered } from './account';
+import { askEmail, sendVouch, takeEmail } from './account';
 import { Code, SAID } from './SignIn';
+import { Trouble, useAsking, Vouch } from './Vouch';
 
-/** Your address, and Change: in their place the code sent to it is asked for, then the new one, then the code sent to that; put away by Cancel, or Escape. */
+/** Your address, and Change: in their place you are vouched for, then the new one is asked for, then the code sent to that; put away by Cancel, or Escape. */
 export function YourEmail({ account }: { account: Account }) {
   const [at, setAt] = useState<'closed' | 'vouching' | 'typing' | 'sent'>('closed');
   const [typed, setTyped] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [trouble, setTrouble] = useState<string | null>(null);
   const email = typed.trim();
-  /** Which step this is, of all there have been: an answer to one since left is not heard. */
-  const step = useRef(0);
+  const { busy, trouble, setTrouble, ask, leave } = useAsking();
+  /** Steps there have been: a code sent again starts empty. */
   const [steps, setSteps] = useState(0);
-  const go = (to: typeof at): void => (setSteps(++step.current), setAt(to), setBusy(false), setTrouble(null));
+  const go = (to: typeof at): void => (leave(), setSteps((n) => n + 1), setAt(to));
   const close = (): void => (go('closed'), setTyped(''));
-  /** A code sent to the address you have, or to the new one (`to`). */
-  const send = async (to?: string): Promise<void> => {
+  /** With no password to say, the code that vouches for you is sent at once. */
+  const open = async (): Promise<void> => {
     if (busy) return;
-    const mine = step.current;
-    setBusy(true);
-    const got = await askEmail(to);
-    if (step.current !== mine) return;
-    if (got === 'sent') return go(to === undefined ? 'vouching' : 'sent');
-    if (got === 'lapsed') close();
-    setBusy(false);
-    setTrouble(SAID[got] ?? null);
+    if (account.password) return go('vouching');
+    const got = await ask(() => sendVouch('email'));
+    if (got === 'sent') go('vouching');
+    else if (got) setTrouble(SAID[got] ?? null);
   };
-  /** A code said, and what is next if it was the one: whether it was. */
-  const say = async (saying: Promise<Entered>, next: () => void): Promise<boolean> => {
-    const mine = step.current;
-    setBusy(true);
-    const got = await saying;
-    if (step.current !== mine) return false;
-    setBusy(false);
-    if (got !== 'in') return (setTrouble(SAID[got] ?? null), false);
-    next();
-    return true;
+  const send = async (): Promise<void> => {
+    if (busy) return;
+    const got = await ask(() => askEmail(email));
+    if (got === 'sent') return go('sent');
+    if (got === 'lapsed') close();
+    if (got) setTrouble(SAID[got] ?? null);
+  };
+  const take = async (code: string): Promise<boolean> => {
+    const got = await ask(() => takeEmail(email, code));
+    if (got === 'in') close();
+    else if (got) setTrouble(SAID[got] ?? null);
+    return got === 'in';
   };
   const cancel = (
     <button type="button" onClick={close}>
       Cancel
     </button>
   );
-  const again = (to?: string): React.JSX.Element => (
-    <button type="button" disabled={busy} onClick={() => void send(to)}>
-      Send again
-    </button>
-  );
+  if (at === 'vouching') return <Vouch account={account} change="email" vouched={() => go('typing')} cancel={close} />;
   return (
     <>
       {at === 'closed' ? (
         <>
           <span>Email</span>
           <span className="value">{account.email}</span>
-          <button type="button" className="set" autoFocus={steps > 0} /* (back from changing it) */ aria-label="Change email" disabled={busy} onClick={() => void send()}>
+          <button type="button" className="set" autoFocus={steps > 0} /* (back from changing it) */ aria-label="Change email" disabled={busy} onClick={() => void open()}>
             {busy ? '…' : 'Change'}
           </button>
         </>
       ) : (
         <div className="mail" onKeyDown={(e) => e.key === 'Escape' && (close(), e.stopPropagation())}>
-          {at === 'vouching' ? (
-            <Code key={steps} to={account.email ?? ''} busy={busy} word="Next" enter={(code) => say(vouch(code), () => go('typing'))} typing={() => setTrouble(null)}>
-              {again()}
-              {cancel}
-            </Code>
-          ) : at === 'typing' ? (
-            <form onSubmit={(e: FormEvent) => (e.preventDefault(), email && void send(email))}>
+          {at === 'typing' ? (
+            <form onSubmit={(e: FormEvent) => (e.preventDefault(), email && void send())}>
               <input type="email" aria-label="New email" placeholder="New email" value={typed} readOnly={busy} onChange={(e) => (setTyped(e.target.value), setTrouble(null))} autoComplete="email" autoCapitalize="off" spellCheck={false} autoFocus required />
               <button type="submit" className="go" disabled={busy || !email || email.toLowerCase() === account.email}>
                 {busy ? '…' : 'Send code'}
@@ -76,8 +64,10 @@ export function YourEmail({ account }: { account: Account }) {
               <p className="sent">{cancel}</p>
             </form>
           ) : (
-            <Code key={steps} to={email} busy={busy} word="Save" enter={(code) => say(takeEmail(email, code), close)} typing={() => setTrouble(null)}>
-              {again(email)}
+            <Code key={steps} to={email} busy={busy} word="Save" enter={take} typing={() => setTrouble(null)}>
+              <button type="button" disabled={busy} onClick={() => void send()}>
+                Send again
+              </button>
               <button type="button" onClick={() => go('typing')}>
                 Change
               </button>
@@ -86,11 +76,7 @@ export function YourEmail({ account }: { account: Account }) {
           )}
         </div>
       )}
-      {trouble && (
-        <p className="error" role="alert">
-          {trouble}
-        </p>
-      )}
+      <Trouble said={trouble} />
     </>
   );
 }
