@@ -60,7 +60,7 @@ describe('the sorting schedule', () => {
     expect(phone!.lands[0]! - a!.lands[0]!).toBe(sortAt(1, true) - from);
   });
 
-  it('comes twice as soon when the end of the round plays fast, every landing', () => {
+  it('comes sooner when the end of the round plays fast, every landing', () => {
     const slow = sortings(game, scores, true);
     const fast = sortings(game, scores, true, FAST);
     expect(fast.map((s) => s.lands)).toEqual(slow.map((s) => s.lands.map((at) => at / FAST)));

@@ -22,7 +22,7 @@ export const TIMING = { ruffle: 1400, flip: 1000, spread: 1100, open: 400, out: 
  * time in this file is at the one pace: a window plays them all `pace` times as fast (the stages, the canvas's clock,
  * the sound, and the table's own motions and stylesheet with them: Table.tsx `--finale-time`).
  */
-export const FAST = 2;
+export const FAST = 1.5;
 /**
  * A table that is cleared (`Plan.clears`) is cleared between the wash and the sorting: the hands and the felt fade out,
  * then the places the piles will be gathered at fade in, each with its name, and only then are the cards sorted. This

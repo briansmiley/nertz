@@ -50,7 +50,7 @@ export interface Prefs {
   botVoice: boolean;
   /** What is said in the chat is shown over the table as it comes, while the chat is closed. */
   chatOver: boolean;
-  /** The end of a round plays here at twice its pace (Finale.tsx `FAST`), the wash and the sorting and all that goes with them. Nobody else is told. */
+  /** The end of a round plays here at one and a half times its pace (Finale.tsx `FAST`), the wash and the sorting and all that goes with them. Nobody else is told. */
   fastFinale: boolean;
   /**
    * Tap to play: a tap or a click takes a card up, and the next one says where it goes (client/hand.ts). Off, a card
