@@ -28,6 +28,14 @@ const TOUCH_CARD_PX = 48;
 const SHRINK_PX = 14;
 /** How far off a pile's drop area the middle of a card under a mouse may be let go and still go there, in widths of a card of the middle. */
 export const MOUSE_REACH = 0.3;
+/**
+ * A mouse takes a card up as it is pressed, and has it by the middle of its width this far down it (0 its upper edge,
+ * 1 its lower), wherever it was grabbed: low, as it is mostly carried up the table. Null: by where it was grabbed, and
+ * not until it is dragged.
+ */
+const HELD_AT: number | null = 0.75;
+/** How long the card is seen coming to where the mouse has it, ms (0: it is there at once). Only seen: it is aimed from there from the start. */
+export const TAKE_MS = 120;
 /** A card taken up by a tap stands this much of its height above where it lay. */
 const STAND = 0.16;
 
@@ -49,6 +57,10 @@ interface Grip {
   sx: number;
   sy: number;
   base: Pt[];
+  /** Where on the grabbed card the pointer has it, from its corner, at the scale it lay at. */
+  grip: Pt;
+  /** It is a card under a mouse, held where the mouse holds every card (`HELD_AT`), not where it was grabbed. */
+  low: boolean;
   /** The scale the grabbed card lay at: what is in hand is drawn about it at `s / home` of how it lay. */
   home: number;
   /** A finger, not a mouse: the card is carried above it, where it can be seen, and is aimed by its own middle. */
@@ -64,12 +76,14 @@ interface Drawn {
 
 /**
  * The hand, from the press to the putting down. `pressed`: the pointer is down on it and has not moved; it still lies
- * in its pile. `carried`: it goes where the pointer goes. `tapped`: it was tapped (or clicked) and stands lifted where
+ * in its pile. `carried`: it goes where the pointer goes (`moved`: and has gone somewhere; let go before that, it was
+ * only clicked, and is put back). A mouse carries a card from the press on, unless a click has a meaning of its own
+ * (`Scene.tapToMove`). `tapped`: it was tapped (or clicked) and stands lifted where
  * it was, in your hand all the same, until the next tap says where it goes; no pointer has it.
  */
 export type Hand =
   | (Grip & { phase: 'pressed'; pointer: number })
-  | (Grip & Drawn & { phase: 'carried'; pointer: number; px: number; py: number })
+  | (Grip & Drawn & { phase: 'carried'; pointer: number; px: number; py: number; moved: boolean })
   | (Grip & Drawn & { phase: 'tapped' });
 type Pressed = Extract<Hand, { phase: 'pressed' }>;
 type Carried = Extract<Hand, { phase: 'carried' }>;
@@ -143,7 +157,9 @@ export interface Step extends Grasp {
 
 // ---------------------------------------------------------------- where it is, and what it is over
 
-const gripOf = ({ held, ids, lead, sx, sy, base, home, touch, tops }: Grip): Grip => ({ held, ids, lead, sx, sy, base, home, touch, tops });
+const gripOf = ({ held, ids, lead, sx, sy, base, grip, low, home, touch, tops }: Grip): Grip => ({ held, ids, lead, sx, sy, base, grip, low, home, touch, tops });
+/** Has the pointer, now at `p`, gone far enough from where it went down to be carrying something off? */
+const strayed = (d: Grip, p: Pt): boolean => Math.hypot(p.x - d.sx, p.y - d.sy) >= (d.touch ? TAP_SLOP : DRAG_SLOP);
 const leadBase = (d: Grip): Pt => d.base[d.ids.indexOf(d.lead)]!;
 /** The grabbed card, where it is drawn. */
 const cardOf = (d: InHand): Rect => ({ x: d.at.x, y: d.at.y, w: d.s * CARD_W, h: d.s * CARD_H });
@@ -165,19 +181,17 @@ const feltScale = (held: Held, home: number, L: Layout): number =>
 
 /** The hand with the pointer at `p`: the card goes with it. */
 function carry(d: Pressed | Carried, p: Pt, { L, game }: Scene): Carried {
-  const { home } = d;
-  const b = leadBase(d);
+  const { home, grip } = d;
   // Under a finger the card comes up as it is carried off, until its lower edge is just above the fingertip: you
   // see the whole of it and what it is over. (Not a pile on its way to the tray: that is not a precision job.)
-  const grip = d.sy - d.base[0]!.y; // how far down the grabbed card it was taken
   const up = d.touch && d.held.k === 'card' ? clamp(Math.hypot(p.x - d.sx, p.y - d.sy) / TOUCH_RISE_PX, 0, 1) : 0;
-  const at = { x: p.x - (d.sx - b.x), y: p.y - up * Math.max(0, home * CARD_H + TOUCH_CLEAR_PX - grip) - (d.sy - b.y) };
+  const at = { x: p.x - grip.x, y: p.y - up * Math.max(0, home * CARD_H + TOUCH_CLEAR_PX - grip.y) - grip.y };
   // It is drawn as it lay while it is over your hand, and comes to its size over the felt as it reaches it. It changes
   // size about the point it is aimed by (the pointer, or under a finger its own middle), which stays where it is.
   const aim = d.touch ? { x: at.x + (home * CARD_W) / 2, y: at.y + (home * CARD_H) / 2 } : p;
   const near = clamp(1 - (offFelt(toTable(L.felt, aim.x, aim.y), game.players.length) * L.felt.u) / SHRINK_PX, 0, 1);
   const k = 1 + (feltScale(d.held, home, L) / home - 1) * near;
-  return { ...gripOf(d), phase: 'carried', pointer: d.pointer, px: p.x, py: p.y, at: { x: aim.x + (at.x - aim.x) * k, y: aim.y + (at.y - aim.y) * k }, s: home * k };
+  return { ...gripOf(d), phase: 'carried', pointer: d.pointer, px: p.x, py: p.y, moved: (d.phase === 'carried' && d.moved) || strayed(d, p), at: { x: aim.x + (at.x - aim.x) * k, y: aim.y + (at.y - aim.y) * k }, s: home * k };
 }
 
 /** Somewhere the card in hand may be put down. `hit` is where it has to be let go. */
@@ -232,8 +246,8 @@ const reachOf = (d: Grip, L: Layout): number => (d.touch ? Math.max(26, L.fs * C
 /**
  * The one pile the hand is over: the drop area under the pointer; only if the pointer is over none, the one under the
  * centre of the grabbed card; failing both, the one that lies mostly under the card; and last, the nearest within
- * `reach` (none for an Ace over the felt: that is where it is let go). (A card held by its corner is aimed
- * with the pointer, not with a centre that is half a card away.) Drop areas never overlap, and a card that only touches one is not over it.
+ * `reach` (none for an Ace over the felt: that is where it is let go). (A card is aimed
+ * with the pointer first, not with a centre that is well above it.) Drop areas never overlap, and a card that only touches one is not over it.
  *
  * `home`, where it was taken from, comes last, with one more say: a pile picked only for the room around its top card
  * (its drop area's margin, the room below it to fan into, its reach), with what it points with not over that top card,
@@ -327,7 +341,7 @@ export interface Sight {
 export function sight(d: InHand, scene: Scene): Sight {
   const centre = centreOf(d);
   const over = offFelt(toTable(scene.L.felt, centre.x, centre.y), scene.game.players.length) < 0;
-  const at: Aim | null = d.phase === 'carried' ? { pointer: { x: d.px, y: d.py }, card: cardOf(d) } : null;
+  const at: Aim | null = d.phase === 'carried' && d.moved ? { pointer: { x: d.px, y: d.py }, card: cardOf(d) } : null;
   if (d.held.k === 'pile') return { over, tray: !!at && !!pileUnder(d, at, [{ hit: scene.L.trayHit }], 0), felt: undefined, pile: undefined, report: null };
   const piles = pilesFor(d.held.id, scene);
   const room = at ? feltUnder(d, centre, scene) : undefined;
@@ -366,6 +380,7 @@ function take(d: Pressed, phase: 'carried' | 'tapped', p: Pt, scene: Scene): { h
  * later (someone got there first) the card goes home just the same, and the server takes it out of the hand by itself.
  */
 function put(d: InHand, at: Aim | null, scene: Scene): Effect[] {
+  if (d.phase === 'carried' && !d.moved) return [send({ k: 'release' })]; // only clicked: it was not tried anywhere
   const { L } = scene;
   if (d.held.k === 'pile') {
     const ace = scene.game.slots[d.held.slot]?.cards[0].id;
@@ -392,7 +407,11 @@ function gripAt(g: Extract<Gesture, { k: 'down' }>, id: string, { game, now, you
     const got = grab(game, you, id, now);
     if (got) pick = { held: { k: 'card', id, ace: got.cards.length === 1 && got.cards[0]!.rank === 1 }, ids: got.cards.map((c) => c.id), lead: id };
   }
-  return pick && { ...pick, sx: g.x, sy: g.y, base: pick.ids.map((i) => ({ x: byId.get(i)!.x, y: byId.get(i)!.y })), home: byId.get(pick.lead)!.s, touch: g.touch, tops: topsThen().map((top, i) => (game.slots[i]?.cards.some((c) => c.id === top) ? top : undefined)) };
+  if (!pick) return null;
+  const { x, y, s } = byId.get(pick.lead)!;
+  const low = HELD_AT !== null && pick.held.k === 'card' && !g.touch;
+  const grip = low ? { x: (s * CARD_W) / 2, y: s * CARD_H * HELD_AT } : { x: g.x - x, y: g.y - y };
+  return { ...pick, sx: g.x, sy: g.y, grip, low, base: pick.ids.map((i) => ({ x: byId.get(i)!.x, y: byId.get(i)!.y })), home: s, touch: g.touch, tops: topsThen().map((top, i) => (game.slots[i]?.cards.some((c) => c.id === top) ? top : undefined)) };
 }
 
 // ---------------------------------------------------------------- the decisions
@@ -425,12 +444,15 @@ export function decide(was: Grasp, g: Gesture, scene: Scene): Step {
       const gliding = placed?.mine && placed.pile === 'waste' && !!scene.L.me && inside(scene.L.me.stock, g.x, g.y);
       if (g.on === 'stock' || (placed?.mine && placed.pile === 'stock') || gliding) return late ? stay : { ...was, effects: [{ k: 'deal' }] };
       const grip = gripAt(g, g.on.card, scene);
-      return grip ? { ...was, hand: { ...grip, phase: 'pressed', pointer: g.pointer }, effects: [] } : stay;
+      if (!grip) return stay;
+      const pressed: Pressed = { ...grip, phase: 'pressed', pointer: g.pointer };
+      const taken = grip.low && !scene.tapToMove ? take(pressed, 'carried', g, scene) : null;
+      return { ...was, ...(taken ?? { hand: pressed, effects: [] }) };
     }
     case 'move': {
       if (!d || d.phase === 'tapped' || g.pointer !== d.pointer) return stay;
       if (d.phase === 'carried') return { ...was, hand: carry(d, g, scene), effects: [] };
-      if (Math.hypot(g.x - d.sx, g.y - d.sy) < (d.touch ? TAP_SLOP : DRAG_SLOP)) return stay;
+      if (!strayed(d, g)) return stay;
       return { spent: was.spent, ...(take(d, 'carried', g, scene) ?? { hand: null, effects: [] }) };
     }
     case 'up': {
