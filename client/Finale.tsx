@@ -256,13 +256,14 @@ export interface Plan {
   /**
    * Whether the table is cleared (`clearedAt`) for the piles to be gathered round the window (`aroundEdges`), and if so
    * where the wash is drawn in to as it is: the middle of the ring of places, and how far from it the cards' centres
-   * then go, from `at` ms on the finale's clock ('sort'). Only once every card lies in the wash on the felt, among
-   * the hands: a table is never cleared before. (null: the piles are gathered on the felt.)
+   * then go, from `at` ms on the finale's clock ('sort'). Its cards grow to the size of the piles as they go. Only
+   * once every card lies in the wash on the felt, among the hands: a table is never cleared before. (null: the piles
+   * are gathered on the felt.)
    */
   clears: { at: number; cx: number; cy: number; rx: number; ry: number } | null;
   /**
    * A card in a sorted pile, as a share of that (smaller where the felt is low for its cards: a table for two). A card
-   * in the wash is this size too: it takes it as it spreads out, and keeps it until it lies on its pile.
+   * of the wash is this size too from where the piles are gathered (`frameAt`) until it lies on its pile.
    */
   scale: number;
   /** The label of a pile as it is laid out (LABEL, or LABEL_SHORT in fewer words), and how much smaller than that it is shown: `SortedPile.label` is the box it then fills. */
@@ -574,7 +575,8 @@ function aroundEdges(L: Layout, game: GameState): Ground {
 
   const lay = (k: number, power: number) => {
     const label = upright ? { w: LABEL_TILE.w * k, h: LABEL_TILE.h * k } : { w: LABEL_SHORT.w * k, h: LABEL_SHORT.h * k };
-    // A pile is as high as there is room for beside (or over) its label once it leans (and the wash's cards are that size: `Plan.scale`).
+    // A pile is as high as there is room for beside (or over) its label once it leans. The cards of the drawn-in wash
+    // are that size too: there is room for it now, whatever size the felt had them at.
     const h = (upright ? TILE_PILE * k : label.h) / 1.24;
     const w = (h * CARD_W) / CARD_H;
     const reach = pileReach({ x: 0, y: 0, w, h });
@@ -783,16 +785,20 @@ export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, o
     let x = lerp(mv.x + w / 2, plan.cx + Math.cos(a) * r * rx, spread);
     let y = lerp(mv.y + h / 2, plan.cy + Math.sin(a) * r * ry, spread);
     let rot = lerp(mv.rot0, mv.spin * 0.5, spread);
-    const size = lerp(1, plan.scale, Math.max(spread, q));
+    // It takes its pile's size where the piles are gathered: spreading out on the felt, or drawn in to a cleared table
+    // (among the hands, a pile's card can be larger than the felt's, which the wash has no room for).
+    let size = plan.clears ? 1 : lerp(1, plan.scale, spread);
     if (plan.clears) {
       const g = glideEase(clamp((t - plan.clears.at - mv.delay * (GATHER_MS * 0.3)) / (GATHER_MS * 0.7), 0, 1));
       x = lerp(x, plan.clears.cx + Math.cos(a) * r * plan.clears.rx, g);
       y = lerp(y, plan.clears.cy + Math.sin(a) * r * plan.clears.ry, g);
+      size = lerp(1, plan.scale, g);
     }
     if (q > 0) {
       x = lerp(x, px, q);
       y = lerp(y, py, q);
       rot = lerp(rot, mv.tilt, q);
+      size = lerp(size, plan.scale, q);
     }
     wash.push([mv, x, y, rot, size]);
   }
