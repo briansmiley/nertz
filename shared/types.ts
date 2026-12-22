@@ -296,8 +296,9 @@ export interface Seats {
  * Who paused a round in play: a player (`id`); or the server, stopped for an update. While the server that stopped is
  * going down the update is under way; `done` once a server is back with the table (server/room.ts `restored`), and
  * only then: the stopping server's last word is not yet done, whatever the line is doing when it is heard.
+ * `resuming`: unpaused, it is counting back in (`RoomView.timerMs`), and still paused until the count is done.
  */
-export type Pause = { by: 'player'; id: number } | { by: 'update'; done: boolean };
+export type Pause = ({ by: 'player'; id: number } | { by: 'update'; done: boolean }) & { resuming?: true };
 /** Everything one client needs to render, personalised for the player `me`. */
 export interface RoomView {
   code: string;
@@ -322,7 +323,8 @@ export interface RoomView {
   /**
    * Milliseconds left of the round's timed status when this snapshot was sent, which `game.status` names: the deal
    * (`dealing`), the "1, 2, 3" (`countdown`: play opens, on the word NERTZ!, when it reaches 0) or the held-card
-   * window (`grace`). Null in any other status. A duration, not a timestamp: count it down locally from when the
+   * window (`grace`); or, while the round counts back in from a pause, what is left of that count (`Pause.resuming`:
+   * play goes on when it reaches 0). Null otherwise. A duration, not a timestamp: count it down locally from when the
    * snapshot arrives.
    */
   timerMs: number | null;

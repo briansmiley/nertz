@@ -22,7 +22,7 @@ import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
 import { decide, drawnAt, EMPTY, reporter, sight, type Gesture, type Grasp, type Hand, type Held, type InHand, type Scene } from './hand';
 import { inHand, levelOf, mover, moving, whoseOf, IN_PILE, type Doing, type Whose } from './level';
-import { Opening } from './Opening';
+import { Opening, Resuming } from './Opening';
 import { dealt, onItsWay } from './glide';
 import { ending, handsAt, leftAt, type Onward, seatedAt, stageOf, stepAtMount, unrevealed } from './stage';
 import { setSpace, setUnrevealed } from './social';
@@ -1505,7 +1505,8 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
         </button>
       )}
     </div>
-    {paused && pausedBy && (
+    {paused && pausedBy?.resuming && <Resuming ms={room.timerMs} />}
+    {paused && pausedBy && !pausedBy.resuming && (
       <div className="paper-card" role="dialog" aria-label="Paused">
         <h2>Paused</h2>
         {pausedBy.by === 'update' ? (

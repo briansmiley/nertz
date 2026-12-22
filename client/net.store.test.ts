@@ -2,7 +2,7 @@
 // a reload makes of it afterwards, and the page put up anew.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyIntent, isHidden } from '../shared/engine';
-import { CLOSE_OVER, CLOSE_UPDATE, GRAB_MS, STOCK_CARD_MS } from '../shared/protocol';
+import { CLOSE_OVER, CLOSE_UPDATE, GRAB_MS, START_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { hold, inPlay, lcg, move, roomOf, table, work } from '../shared/testkit';
 import type { Health, Intent, RoomView } from '../shared/types';
 import { MOTION } from './layout';
@@ -1185,7 +1185,7 @@ describe('a window that plays offline', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(JSON.stringify(net.current().room!.game)).toBe(stood); // (no bot played a card meanwhile)
     net.pause(false);
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(START_MS); // (the count back in)
     expect(net.current().room!.paused).toBeNull();
     net.leave();
 
