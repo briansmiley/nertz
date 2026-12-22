@@ -25,6 +25,24 @@ by handle or account id).
 
 Status: live
 
+## roomsim
+
+Rounds played at the real table (`server/room.ts`) rather than at server/simulate.ts's copy of its bot loop: headless,
+on a fake clock, seeded (the same seed, the same round). Per seat it prints the mean score ± its standard error, the
+mean less the table's that round, the share of wins (ties split), and how the rounds ended, timeouts included. For a
+seat edge, and for checking that server/simulate.ts still plays as the table does (`--sim`, side by side).
+
+```sh
+npx tsx lab/roomsim.ts --rounds 4000 --host fast faster faster faster faster
+```
+
+The bots' levels in seat order. `--host`: nobody in the host's seat (`out`, the default: an all-bot table), a hand
+nobody plays (`idle`: such a round can wait for ever on that hand, and is called off at 20 minutes), or a player of a
+level's speed and eye who plays through a window's messages. `--seconds` instead of `--rounds`; `--seed` the first.
+About 3 to 5 rounds a second on one core.
+
+Status: live
+
 ## sizes
 
 How big cards come out in various windows, for the table in the README's "The table".
