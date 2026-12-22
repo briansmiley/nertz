@@ -5,8 +5,8 @@ import { MIN_PASSWORD_LENGTH } from '../shared/protocol';
 import type { Account } from '../shared/types';
 import { setPassword, useCodedBy } from './account';
 
-/** A new password, in place of any you had: Set once it is long enough; taken, `done`; not, Failed on the button. `email`, where it is known, is for the browser to keep the password by. */
-function NewPassword({ email, done, away }: { email?: string; done?: () => void; away?: () => void }) {
+/** A new password, in place of any you had: Set once it is long enough; taken, `done`; not, Failed on the button. `email`, where it is known, is for the browser to keep the password by. `changing` one signs you out everywhere else, and says so. */
+function NewPassword({ email, changing, done, away }: { email?: string; changing: boolean; done?: () => void; away?: () => void }) {
   const [password, setTyped] = useState('');
   const [went, setWent] = useState<'typing' | 'asking' | 'failed'>('typing');
   const short = password.length < MIN_PASSWORD_LENGTH;
@@ -24,6 +24,7 @@ function NewPassword({ email, done, away }: { email?: string; done?: () => void;
       <button type="submit" className="go" disabled={went === 'asking' || short}>
         {went === 'asking' ? '…' : went === 'failed' ? 'Failed' : 'Set'}
       </button>
+      {changing && <small>Signs out your other devices</small>}
     </form>
   );
 }
@@ -42,9 +43,9 @@ export function YourPassword({ account }: { account: Account }) {
     return () => clearTimeout(t);
   }, [at]);
   return (
-    <div className={`yourpassword${marked ? ' marked' : ''}`}>
+    <div className={`yourpassword${marked ? ' marked' : at === 'open' ? ' open' : ''}`}>
       {at === 'open' ? (
-        <NewPassword email={email ?? undefined} done={() => setAt('set')} away={() => setAt('closed')} />
+        <NewPassword email={email ?? undefined} changing={!!account.password} done={() => setAt('set')} away={() => setAt('closed')} />
       ) : (
         <button type="button" aria-live="polite" onClick={() => setAt('open')}>
           {marked && 'Skip the code next time? '}

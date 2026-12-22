@@ -75,8 +75,11 @@ export interface Accounts {
    * nothing changed, for one that is someone else's or kept for the site's own.
    */
   rehandle(account: string, handle: string): boolean;
-  /** Gives `account` `password` to sign in with from now on, in place of any it had: false, and nothing changed, for one too short or too long. */
-  setPassword(account: string, password: string): Promise<boolean>;
+  /**
+   * Gives `account` `password` to sign in with from now on: false, and nothing changed, for one too short or too long. In
+   * place of one it had, every session of it but `session` is ended: whoever knew the old one is signed out.
+   */
+  setPassword(account: string, password: string, session: string): Promise<boolean>;
   /** Makes `account`'s page its own alone, or anyone's signed in again. */
   setPrivate(account: string, on: boolean): void;
   /** Keeps the deck style `account` chose. */
@@ -493,6 +496,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const handler = toNodeHandler(auth);
   const until = db.prepare('select expiresAt from session where id = ?');
   const ending = db.prepare('delete from session where userId = ? and id = ?');
+  const endingOthers = db.prepare('delete from session where userId = ? and id <> ?');
   const stands = (id: string | undefined): boolean => {
     const row = id === undefined ? undefined : (until.get(id) as { expiresAt: string } | undefined);
     return !!row && Date.parse(row.expiresAt) > Date.now();
@@ -542,13 +546,16 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       }
     },
     // (As Better Auth's own set-password does, but for one who has a password already too: they are signed in, which is proof enough.)
-    setPassword: async (account, password) => {
+    setPassword: async (account, password, session) => {
       const ctx = await auth.$context;
       const { minPasswordLength, maxPasswordLength } = ctx.password.config;
       if (password.length < minPasswordLength || password.length > maxPasswordLength) return false;
       const hash = await ctx.password.hash(password);
-      if (await ctx.internalAdapter.findCredentialAccount(account)) await ctx.internalAdapter.updatePassword(account, hash);
-      else await ctx.internalAdapter.linkAccount({ userId: account, providerId: 'credential', accountId: account, password: hash });
+      if (await ctx.internalAdapter.findCredentialAccount(account)) {
+        await ctx.internalAdapter.updatePassword(account, hash);
+        endingOthers.run(account, session);
+        over();
+      } else await ctx.internalAdapter.linkAccount({ userId: account, providerId: 'credential', accountId: account, password: hash });
       return true;
     },
     setPrivate: (account, on) => void setPrivate.run(on ? 1 : 0, account),

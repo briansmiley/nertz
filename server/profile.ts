@@ -183,13 +183,13 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     json(res, 200, people);
   }
 
-  /** A password set, by whoever is signed in (and so needs none to change it): 400 for one too short or too long. */
+  /** A password set, by whoever is signed in (and so needs none to change it), who is signed out everywhere else if it is in place of another: 400 for one too short or too long. */
   async function password(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const asker = await who(req, res, ['PUT']);
     const sent = asker && (await body(req, res, asker, MAX_BODY_BYTES));
     if (!sent) return;
     const { password } = (sent.said ?? {}) as { password?: unknown };
-    if (typeof password !== 'string' || !(await accounts.setPassword(sent.me.id, password))) return json(res, 400, null);
+    if (typeof password !== 'string' || !(await accounts.setPassword(sent.me.id, password, session(req)))) return json(res, 400, null);
     res.writeHead(204, { 'cache-control': 'no-store' }).end();
   }
 
