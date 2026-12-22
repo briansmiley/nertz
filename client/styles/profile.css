@@ -430,8 +430,14 @@ input.choosepicture {
   border-bottom-color: var(--red);
 }
 
-.pad .profile .yourhandle.taken input {
+.pad .profile .yourhandle.taken input,
+.pad .profile .edits > input[aria-invalid='true'] {
   color: var(--red);
+}
+
+/* (A name that could not be kept.) */
+.pad .profile .edits > input[aria-invalid='true'] {
+  border-bottom-color: var(--red);
 }
 
 /* Set, Change, Done: a small word of ink at the end of its line. Set is faint while what is typed cannot be one; Taken, or Failed, the same word

@@ -176,11 +176,13 @@ export interface AccountsOptions {
  * there is one machine (fly.toml), and a restart forgiving a day's count costs little.
  */
 export const CODES_A_DAY = 8;
+/** Tries at any one code. */
+const CODE_TRIES = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SEND_PATH = '/email-otp/send-verification-otp';
 const SIGN_IN_PATH = '/sign-in/email';
 /** Wrong passwords tried at any one address in a day, from anywhere: as many as the guesses at its codes. Whoever has had them signs in another way. */
-export const PASSWORD_TRIES_A_DAY = 3 * CODES_A_DAY;
+export const PASSWORD_TRIES_A_DAY = CODE_TRIES * CODES_A_DAY;
 
 /** How many codes each address has been sent over the last day: `take` one if it may have another, `give` back one that never went. */
 export const codeAllowance = (limit = CODES_A_DAY, windowMs = DAY_MS, now: () => number = Date.now): Windowed<string> => windowed(limit, windowMs, now);
@@ -349,8 +351,8 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const tries = codeAllowance(PASSWORD_TRIES_A_DAY);
   /** Codes each account has asked for to change its address: as many a day, whatever the addresses, as one address is sent. */
   const changes = codeAllowance();
-  /** The sessions that have said the code sent to the address their account has, and until when it may be changed from there. (In memory: a restart, and it is asked for again.) */
-  const vouched = new Map<string, number>();
+  /** The sessions that have said the code sent to the address (`by`) their account has, until when it may be changed from there, and the tries left at the code sent to a new one. (In memory: a restart, and it is asked for again.) */
+  const vouches = new Map<string, { by: string; until: number; tries: number }>();
   const ended: (() => void)[] = [];
   /** A session has been ended: so has what it was told of. */
   const over = (): void => (tidy(), ended.forEach((l) => l()));
@@ -370,6 +372,8 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     // there is an account at the address.
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // (Asked for by a request, a code is only ever to sign in with: any other would take the place of one `changeEmail` has sent.)
+        if (ctx.path === SEND_PATH && !sending.getStore()?.vouching && (ctx.body as { type?: unknown } | null)?.type !== 'sign-in') throw new APIError('BAD_REQUEST', { message: 'Only a code to sign in with' });
         if (ctx.path === SEND_PATH && !allowance.take(addressOf(ctx.body))) throw new APIError('TOO_MANY_REQUESTS', { message: 'Enough codes for this address today', code: 'ADDRESS_LIMIT' });
         if (ctx.path === SIGN_IN_PATH && !tries.take(addressOf(ctx.body))) throw new APIError('TOO_MANY_REQUESTS', { message: 'Enough tries for this address today', code: 'ADDRESS_LIMIT' });
       }),
@@ -384,7 +388,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     socialProviders: options.google ? { google: { clientId: options.google.id, clientSecret: options.google.secret, overrideUserInfoOnSignIn: true } } : {},
     // By email, a code: asked for (three a minute from any one place, as Better Auth has it), sent, and typed back
     // within ten minutes, three tries at most. Kept hashed. For signing in, or changing one's address (`changeEmail`): a password forgotten is set afresh signed in by a code.
-    plugins: options.email ? [emailOTP({ otpLength: 6, expiresIn: 10 * 60, allowedAttempts: 3, storeOTP: 'hashed', changeEmail: { enabled: true }, sendVerificationOTP: sendCode(options.email) })] : [],
+    plugins: options.email ? [emailOTP({ otpLength: 6, expiresIn: 10 * 60, allowedAttempts: CODE_TRIES, storeOTP: 'hashed', changeEmail: { enabled: true }, sendVerificationOTP: sendCode(options.email) })] : [],
     // By email and password: signing in only (its hash kept as Better Auth keeps it, in `account`), five tries a minute from any one place.
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: MIN_PASSWORD_LENGTH },
     rateLimit: { customRules: { [SIGN_IN_PATH]: { window: 60, max: 5 } } },
@@ -531,6 +535,11 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   };
   const { sessionToken } = (await auth.$context).authCookies;
   const changing = auth.api as unknown as ChangingEmail;
+  /** What lets `session` change `account`'s address: the one it has, having vouched for it not long ago. */
+  const vouchFor = (account: string, session: string) => {
+    const vouch = vouches.get(session);
+    return vouch && vouch.until > Date.now() && vouch.by === (emailOf.get(account) as { email: string }).email ? vouch : null;
+  };
   const asked = async (headers: IncomingHttpHeaders, renew: boolean): Promise<{ as: SignIn | null; cookies: string[] }> => {
     // (Asking gone wrong is nobody signed in; said in the log, since a hand played meanwhile is then nobody's.)
     const answer = await auth.api.getSession({ headers: fromNodeHeaders(headers), query: { disableRefresh: !renew }, returnHeaders: true }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
@@ -604,21 +613,24 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
         const no = await said(() => changing.verifyEmailOTP({ body: { email, otp: code } }));
         if (no) return no;
         const now = Date.now();
-        for (const [id, until] of vouched) if (until <= now) vouched.delete(id);
-        vouched.set(session, now + VOUCHED_MS);
+        for (const [id, { until }] of vouches) if (until <= now) vouches.delete(id);
+        vouches.set(session, { by: email, until: now + VOUCHED_MS, tries: 0 });
         return null;
       },
       ask: async ({ account, session }, headers, to) => {
         const email = to.trim().toLowerCase();
         if (!options.email) return 'unsent';
-        if ((vouched.get(session) ?? 0) <= Date.now()) return 'lapsed';
+        const vouch = vouchFor(account.id, session);
+        if (!vouch) return 'lapsed';
+        const until = Date.now() + VOUCHED_MS;
         if (!changes.take(account.id)) return 'enough';
         if (!allowance.take(email)) return (changes.give(account.id), 'enough');
         const sent = { failed: false };
         try {
           await sending.run(sent, () => changing.requestEmailChangeEmailOTP({ body: { newEmail: email }, headers: fromNodeHeaders(headers) }));
           if (emailed.get(email)) await mail(options.email, { to: email, subject: 'This email already has a Nertz account', text: 'Someone asked to use this address for another Nertz account, but it already has one of its own. To use that one, sign in with this address.\n\nIf it wasn’t you, it is safe to ignore.' });
-          if (!sent.failed) return null;
+          // (As long to say the code as it is good for, and as many tries, whether or not there is one to say: that would tell whose the address is.)
+          if (!sent.failed) return (Object.assign(vouch, { until, tries: CODE_TRIES }), null);
         } catch (err) {
           if (err instanceof APIError && !sent.failed) return (changes.give(account.id), allowance.give(email), 'bad');
           console.error('accounts: a code to change an address could not be sent', err);
@@ -628,12 +640,14 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
         return 'unsent';
       },
       take: async ({ account, session }, headers, to, code) => {
-        const { email: was } = emailOf.get(account.id) as { email: string };
+        const vouch = vouchFor(account.id, session);
+        if (!vouch?.tries) return 'spent';
+        vouch.tries--;
         const no = await said(() => changing.changeEmailEmailOTP({ body: { newEmail: to.trim().toLowerCase(), otp: code }, headers: fromNodeHeaders(headers) }));
         if (no) return no;
-        vouched.delete(session);
+        vouches.delete(session); // (any other session's was by the old address, and good for nothing now)
         // (Changed all the same if it cannot be told.)
-        if (options.email) await mail(options.email, { to: was, subject: 'Your Nertz email was changed', text: `Your Nertz account now signs in with a different email address, not this one.\n\nIf it wasn’t you, tell us with Feedback, in the menu at ${options.url}.` }).catch((err: unknown) => console.error('accounts: an old address could not be told it was changed', err));
+        if (options.email) await mail(options.email, { to: vouch.by, subject: 'Your Nertz email was changed', text: `Your Nertz account now signs in with a different email address, not this one.\n\nIf it wasn’t you, tell us with Feedback, in the menu at ${options.url}.` }).catch((err: unknown) => console.error('accounts: an old address could not be told it was changed', err));
         return null;
       },
     },
@@ -739,8 +753,7 @@ async function said(saying: () => Promise<unknown>): Promise<NotTaken | null> {
 /** Sends a code to sign in with, or for changing one's address, by Resend; throws if it is not taken to be sent. Any other code is not sent at all. */
 function sendCode(by: NonNullable<AccountsOptions['email']>) {
   return async ({ email, otp, type }: { email: string; otp: string; type: string }): Promise<void> => {
-    // (One to vouch for a change is asked for here alone (`changeEmail`), never by a request to Better Auth.)
-    const use = type === 'sign-in' ? 'sign in' : type === 'change-email' ? 'change your email to this one' : type === 'email-verification' && sending.getStore()?.vouching ? 'change the email you sign in with' : null;
+    const use = type === 'sign-in' ? 'sign in' : type === 'change-email' ? 'change your email to this one' : type === 'email-verification' ? 'change the email you sign in with' : null;
     if (!use) return;
     // (Unasked for, that one means someone is signed in as them.)
     const what = `Use it to ${use} within ten minutes. If you didn't request this code, ${type === 'email-verification' ? 'someone else may be signed in to your account: do not share it, and change your password on your page to sign them out' : 'it is safe to ignore'}.`;

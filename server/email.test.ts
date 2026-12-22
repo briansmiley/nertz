@@ -151,9 +151,30 @@ describe('signing in by email', () => {
       expect(await said(await put(phone, { email: 'new@example.com' }))).toEqual([403, 'lapsed']);
       expect(await said(await put(grace, { email: 'new@example.com' }))).toEqual([204, null]);
       // Such a code is sent for nothing else, and by no request straight to Better Auth.
+      await put(phone, {});
       const before = sent.length;
-      await grace.ask(`${AUTH_PATH}/email-otp/send-verification-otp`, { email: 'grace@example.com', type: 'email-verification' });
+      expect((await grace.ask(`${AUTH_PATH}/email-otp/send-verification-otp`, { email: 'grace@example.com', type: 'email-verification' })).status).toBe(400);
       expect(sent).toHaveLength(before);
+      expect(await said(await put(phone, { code: codeIn(sent, 'grace@example.com') }))).toEqual([204, null]); // (nor does one take its place)
+    });
+
+    it('is one change for one code, wherever else the old address has vouched', async () => {
+      const [here, there] = [await signUp('grace@example.com'), await signUp('grace@example.com')];
+      await vouch(here);
+      await vouch(there);
+      for (const email of ['new@example.com', 'other@example.com']) await put(here, { email });
+      expect(await said(await put(new Browser(server.port), { email: 'new@example.com', code: codeIn(sent, 'new@example.com') }))).toEqual([401, undefined]);
+      expect(await said(await put(here, { email: 'new@example.com', code: codeIn(sent, 'new@example.com') }))).toEqual([204, null]);
+      expect(await said(await put(here, { email: 'other@example.com', code: codeIn(sent, 'other@example.com') }))).toEqual([403, 'spent']);
+      expect(await said(await put(there, { email: 'other@example.com' }))).toEqual([403, 'lapsed']);
+      expect(await profile(there)).toMatchObject({ email: 'new@example.com' });
+    });
+
+    it('is finished only in the browser it was begun in', async () => {
+      const [here, there] = [await signUp('grace@example.com'), await signUp('grace@example.com')];
+      await vouch(here);
+      await put(here, { email: 'new@example.com' });
+      expect(await said(await put(there, { email: 'new@example.com', code: codeIn(sent, 'new@example.com') }))).toEqual([403, 'spent']);
     });
 
     it('takes the code sent to the new one, and from then on that is the way in', async () => {
@@ -190,7 +211,9 @@ describe('signing in by email', () => {
       await vouch(grace);
       expect(await said(await put(grace, { email: 'bob@example.com' }))).toEqual([204, null]);
       expect(sent.at(-1)).toMatchObject({ to: ['bob@example.com'], subject: 'This email already has a Nertz account' });
-      expect(await said(await put(grace, { email: 'bob@example.com', code: '123456' }))).toEqual([400, 'wrong']);
+      // (As many tries as at a code that was sent, and then the same answer.)
+      for (let i = 0; i < 3; i++) expect(await said(await put(grace, { email: 'bob@example.com', code: '123456' }))).toEqual([400, 'wrong']);
+      expect(await said(await put(grace, { email: 'bob@example.com', code: '123456' }))).toEqual([403, 'spent']);
       expect(await profile(grace)).toMatchObject({ email: 'grace@example.com' });
     });
 
@@ -199,9 +222,10 @@ describe('signing in by email', () => {
       await vouch(grace);
       for (let i = 0; i < CODES_A_DAY; i++) expect((await put(grace, { email: `new${i}@example.com` })).status).toBe(204);
       expect(await said(await put(grace, { email: 'one-more@example.com' }))).toEqual([429, 'enough']);
-      const code = codeIn(sent, 'new0@example.com');
-      for (let i = 0; i < 3; i++) await put(grace, { email: 'new0@example.com', code: code === '000000' ? '111111' : '000000' });
-      expect(await said(await put(grace, { email: 'new0@example.com', code }))).toEqual([403, 'spent']);
+      const last = `new${CODES_A_DAY - 1}@example.com`;
+      const code = codeIn(sent, last);
+      for (let i = 0; i < 3; i++) await put(grace, { email: last, code: code === '000000' ? '111111' : '000000' });
+      expect(await said(await put(grace, { email: last, code }))).toEqual([403, 'spent']);
     });
 
     it('stays changed when they next sign in with Google, which is still a way in', async () => {

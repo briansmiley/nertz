@@ -10,6 +10,7 @@ import { showPage, switchList, type List } from './address';
 import { useSwitch } from './choice';
 import { YourEmail } from './Email';
 import { Offer, YourPassword } from './Password';
+import { settled, useSettle, type Settles } from './settle';
 import { Dropdown } from './Dropdown';
 import { BellIcon, Pencil } from './icons';
 import { Asked } from './Menu';
@@ -531,29 +532,51 @@ function TheirPicture({ picture, name }: { picture: string | null; name: string 
   );
 }
 
-/** The name you go by, changed in its field: kept on Enter or on leaving it, put back if left empty. */
-function YourName({ account }: { account: Account }) {
-  const [name, setName] = useState(account.name ?? '');
-  useEffect(() => setName(account.name ?? ''), [account.name]);
-  const keep = async (): Promise<void> => {
+/** `value` as it is being typed over: it follows the one kept, but for what has been typed since. */
+function useTyped(value: string): [string, (typed: string) => void] {
+  const [typed, setTyped] = useState(value);
+  const was = useRef(value);
+  useLayoutEffect(() => {
+    const before = was.current;
+    was.current = value;
+    setTyped((now) => (now === before ? value : now));
+  }, [value]);
+  return [typed, setTyped];
+}
+
+/** The name you go by, changed in its field: kept on Enter or on leaving it, put back if left empty. One that could not be kept is marked, and still there to try again. */
+function YourName({ account, settles }: { account: Account; settles: Settles }) {
+  const [name, setName] = useTyped(account.name ?? '');
+  const [failed, setFailed] = useState(false);
+  /** The one on its way to be kept: leaving the field for Done asks twice. */
+  const going = useRef<{ name: string; kept: Promise<boolean> } | null>(null);
+  const keep = async (): Promise<boolean> => {
     const clean = cleanName(name);
-    if (!clean || clean === account.name) return setName(account.name ?? '');
-    if (!(await rename(clean))) setName(account.name ?? '');
+    if (!clean || clean === account.name) return (setName(account.name ?? ''), true);
+    if (going.current?.name === clean) return going.current.kept;
+    setName(clean);
+    const mine = { name: clean, kept: rename(clean) };
+    going.current = mine;
+    const kept = await mine.kept;
+    if (going.current === mine) (going.current = null, setFailed(!kept));
+    return kept;
   };
+  useSettle(settles, 'name', keep);
   return (
     <input
       autoFocus={!account.name} /* (new, and no name yet: the first thing to do) */
       aria-label="Your name"
+      aria-invalid={failed || undefined}
       placeholder="Name"
       value={name}
       maxLength={MAX_NAME_LENGTH}
       autoComplete="nickname"
       spellCheck={false}
-      onChange={(e) => setName(e.target.value)}
+      onChange={(e) => (setName(e.target.value), setFailed(false))}
       onBlur={() => void keep()}
       onKeyDown={(e) => {
         if (e.key === 'Enter') e.currentTarget.blur();
-        if (e.key === 'Escape') (setName(account.name ?? ''), e.stopPropagation());
+        if (e.key === 'Escape') (setName(account.name ?? ''), setFailed(false), e.stopPropagation());
       }}
     />
   );
@@ -575,13 +598,13 @@ const FAILED_MS = 2500;
  * Where your page is, `/u/<handle>`, changed in its field. Typing a different one brings up Set (or Enter), which
  * asks for it (faint while what is typed cannot be one): had, the button goes; someone else's, or the site's, it says
  * Taken until the handle is changed; no answer, or any other no, it says Failed for a moment, and is Set again. Escape
- * puts yours back. Done with the edits, it is set too (`settle`): false for one not had, which is then still there to change.
+ * puts yours back. Done with the edits, it is set too (`useSettle`).
  */
-function YourHandle({ account, settle }: { account: Account; settle: React.RefObject<(() => Promise<boolean>) | null> }) {
-  const [handle, setHandle] = useState(account.handle);
+function YourHandle({ account, settles }: { account: Account; settles: Settles }) {
+  const [handle, setHandle] = useTyped(account.handle);
   const [claim, setClaim] = useState<Claim>('idle');
   const field = useRef<HTMLInputElement>(null);
-  useEffect(() => (setHandle(account.handle), setClaim('idle')), [account.handle]);
+  useEffect(() => setClaim('idle'), [account.handle]);
   useEffect(() => {
     if (claim !== 'failed') return;
     const t = setTimeout(() => setClaim((c) => (c === 'failed' ? 'idle' : c)), FAILED_MS);
@@ -589,6 +612,7 @@ function YourHandle({ account, settle }: { account: Account; settle: React.RefOb
   }, [claim]);
   const asked = handleOf(handle.replace(/-+/g, '-').replace(/^-|-$/g, ''));
   const set = async (): Promise<boolean> => {
+    if (handle === account.handle) return true;
     if (asked === account.handle) return (setHandle(asked), true);
     if (asked === null || claim === 'taken' || claim === 'asking') return (field.current?.focus(), false);
     setHandle(asked);
@@ -597,10 +621,7 @@ function YourHandle({ account, settle }: { account: Account; settle: React.RefOb
     setClaim(claimed === 'yours' ? 'idle' : claimed);
     return claimed === 'yours';
   };
-  useEffect(() => {
-    settle.current = set;
-    return () => void (settle.current = null);
-  });
+  useSettle(settles, 'page', set);
   return (
     <>
       <span>Page</span>
@@ -715,14 +736,14 @@ function Private({ account }: { account: Account }) {
 }
 
 /** What is yours to change, a line each: a name at the head of it, what it is, and at the end the way to change it, where typing over it is not. Each is kept as it is changed. */
-function Edits({ account, password, settle }: { account: Account; password: boolean; settle: React.RefObject<(() => Promise<boolean>) | null> }) {
+function Edits({ account, password, settles }: { account: Account; password: boolean; settles: Settles }) {
   return (
     <div className="edits">
       <span>Name</span>
-      <YourName account={account} />
-      <YourHandle account={account} settle={settle} />
+      <YourName account={account} settles={settles} />
+      <YourHandle account={account} settles={settles} />
       <YourEmail account={account} />
-      <YourPassword account={account} asked={password} />
+      <YourPassword account={account} asked={password} settles={settles} />
       <Private account={account} />
     </div>
   );
@@ -734,13 +755,15 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
   const [deleting, setDeleting] = useState<'asked' | 'going' | null>(null);
   /** Your record turned over to what is yours to change, or come to for a password. (New, and no name yet: at once, it is the first thing to do.) */
   const [editing, setEditing] = useState<'all' | 'password' | null>(account.name ? null : 'all');
-  const settle = useRef<(() => Promise<boolean>) | null>(null);
+  const settles: Settles = useRef({});
+  /** Done, and waiting on what was still to be kept. */
+  const [settling, setSettling] = useState(false);
   const [among, choose] = useAmong();
   const real = useReal();
-  /** Done: what is still being typed is kept (a name, as its field is left), and a page's address that cannot be had is left there to change. */
   const done = async (): Promise<void> => {
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    if (await (settle.current?.() ?? true)) setEditing(null);
+    setSettling(true);
+    if (await settled(settles)) setEditing(null);
+    setSettling(false);
   };
   return (
     <div className="profile">
@@ -752,8 +775,8 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
           <span className="yourpage">/u/{account.handle}</span>
         </div>
         {editing ? (
-          <button type="button" className="set edit-done" onClick={() => void done()}>
-            Done
+          <button type="button" className="set edit-done" disabled={settling} onClick={() => void done()}>
+            {settling ? '…' : 'Done'}
           </button>
         ) : (
           <button type="button" className="edit-page" aria-label="Edit your page" data-tip="Edit" onClick={() => setEditing('all')}>
@@ -763,7 +786,7 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
         <ListCounts handle={account.handle} />
       </div>
       {editing ? (
-        <Edits account={account} password={editing === 'password'} settle={settle} />
+        <Edits account={account} password={editing === 'password'} settles={settles} />
       ) : (
         <>
           <Offer account={account} take={() => setEditing('password')} />

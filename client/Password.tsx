@@ -1,26 +1,31 @@
 // Your password, where you edit your page: set or changed there at any time. Never needed: a code always does. Whoever has
 // just signed in with a code and has none is offered one on the page itself (`Offer`), every time they do.
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { MIN_PASSWORD_LENGTH } from '../shared/protocol';
 import type { Account } from '../shared/types';
 import { setPassword, useCodedBy } from './account';
+import { useSettle, type Settles } from './settle';
 
-/** A new password, in place of any you had: Set once it is long enough; taken, `done`; not, Failed on the button. `email`, where it is known, is for the browser to keep the password by. `changing` one signs you out everywhere else, and says so. */
-function NewPassword({ email, changing, done, away }: { email?: string; changing: boolean; done?: () => void; away?: () => void }) {
+/** A new password, in place of any you had: Set once it is long enough; taken, `done`; not, Failed on the button. `email`, where it is known, is for the browser to keep the password by. `changing` one signs you out everywhere else, and says so. Done with the edits, it is set too, and one too short is left there. */
+function NewPassword({ email, changing, done, away, settles }: { email?: string; changing: boolean; done: () => void; away: () => void; settles: Settles }) {
+  const field = useRef<HTMLInputElement>(null);
   const [password, setTyped] = useState('');
   const [went, setWent] = useState<'typing' | 'asking' | 'failed'>('typing');
   const short = password.length < MIN_PASSWORD_LENGTH;
-  const set = async (e: FormEvent): Promise<void> => {
-    e.preventDefault();
-    if (went === 'asking' || short) return;
+  const set = async (): Promise<boolean> => {
+    if (!password) return true;
+    if (went === 'asking' || short) return (field.current?.focus(), false);
     setWent('asking');
-    if (await setPassword(password)) done?.();
+    const kept = await setPassword(password);
+    if (kept) done();
     else setWent('failed');
+    return kept;
   };
+  useSettle(settles, 'password', set);
   return (
-    <form className="newpassword" onSubmit={(e) => void set(e)} onKeyDown={(e) => away && e.key === 'Escape' && (away(), e.stopPropagation())} onBlur={(e) => !password && !e.currentTarget.contains(e.relatedTarget) && away?.()}>
+    <form className="newpassword" onSubmit={(e: FormEvent) => (e.preventDefault(), void set())} onKeyDown={(e) => e.key === 'Escape' && (away(), e.stopPropagation())} onBlur={(e) => !password && !e.currentTarget.contains(e.relatedTarget) && away()}>
       {email && <input type="email" value={email} autoComplete="username" readOnly hidden />}
-      <input type="password" aria-label={`New password, ${MIN_PASSWORD_LENGTH} characters or more`} placeholder={`New password (${MIN_PASSWORD_LENGTH}+)`} value={password} autoComplete="new-password" autoFocus onChange={(e) => (setTyped(e.target.value), setWent('typing'))} />
+      <input ref={field} type="password" readOnly={went === 'asking'} aria-label={`New password, ${MIN_PASSWORD_LENGTH} characters or more`} placeholder={`New password (${MIN_PASSWORD_LENGTH}+)`} value={password} autoComplete="new-password" autoFocus onChange={(e) => (setTyped(e.target.value), setWent('typing'))} />
       <button type="submit" className="go" disabled={went === 'asking' || short}>
         {went === 'asking' ? '…' : went === 'failed' ? 'Failed' : 'Set'}
       </button>
@@ -44,15 +49,14 @@ export function Offer({ account, take }: { account: Account; take: () => void })
 }
 
 /** Your password, and Set or Change: in their place the field for a new one, there at once if `asked`. */
-export function YourPassword({ account, asked }: { account: Account; asked: boolean }) {
+export function YourPassword({ account, asked, settles }: { account: Account; asked: boolean; settles: Settles }) {
   const [at, setAt] = useState<'closed' | 'open' | 'set'>(asked ? 'open' : 'closed');
-  const email = useCodedBy(account) ?? account.email;
   useEffect(() => {
     if (at !== 'set') return;
     const t = setTimeout(() => setAt('closed'), SET_MS);
     return () => clearTimeout(t);
   }, [at]);
-  if (at === 'open') return <NewPassword email={email} changing={!!account.password} done={() => setAt('set')} away={() => setAt('closed')} />;
+  if (at === 'open') return <NewPassword email={account.email} settles={settles} changing={!!account.password} done={() => setAt('set')} away={() => setAt('closed')} />;
   return (
     <>
       <span>Password</span>
