@@ -81,7 +81,7 @@ export function rowEnd(fit: Fittings, skip = true): number {
 }
 
 /** Your own line is left this much room by the clock, wherever that has another place; and less than `least` of it is not worth writing. */
-const NAME = { room: 120, least: 48 } as const;
+const NAME = { room: 120, least: 54 } as const;
 
 /** Your line ends at `nameEnd` if that leaves it this much room; with less it runs on under your cards. A phone on its side has no height under them to give: any room worth writing in will do. */
 const leastUnder = (L: Layout): number => (L.shape === 'low' ? NAME.least : NAME.room);
