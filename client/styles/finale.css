@@ -1,5 +1,6 @@
 /* The end of a round: the wash, the sorted piles and their labels,
-   the table cleared for it on a phone, and the button to skip it. */
+   the table cleared for it on a phone, and the button to skip it.
+   Every duration here goes by --finale-time: the table's, below 1 when the end of a round plays fast (Finale.tsx `FAST`). */
 
 .wash {
   position: absolute;
@@ -15,7 +16,7 @@
   z-index: var(--z-heap-block);
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.3s;
+  transition: opacity calc(0.3s * var(--finale-time, 1));
   filter: drop-shadow(0 0 1px rgba(241, 234, 216, 0.35)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.4));
 }
 
@@ -46,7 +47,7 @@
   white-space: nowrap;
   line-height: 1;
   opacity: 0;
-  transition: opacity 0.3s;
+  transition: opacity calc(0.3s * var(--finale-time, 1));
   pointer-events: none;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
   transform-origin: 0 0;
@@ -93,8 +94,8 @@
   opacity: 0;
   translate: 0 -5px;
   transition:
-    opacity 0.25s,
-    translate 0.25s;
+    opacity calc(0.25s * var(--finale-time, 1)),
+    translate calc(0.25s * var(--finale-time, 1));
 }
 
 .heap .fine:not(.none) b {
@@ -118,10 +119,10 @@
   color: var(--chalk);
   opacity: 0;
   transition:
-    opacity 0.35s,
-    scale 0.35s,
-    color 0.35s,
-    text-shadow 0.35s;
+    opacity calc(0.35s * var(--finale-time, 1)),
+    scale calc(0.35s * var(--finale-time, 1)),
+    color calc(0.35s * var(--finale-time, 1)),
+    text-shadow calc(0.35s * var(--finale-time, 1));
 }
 
 .heap.sorted .net {
@@ -175,7 +176,7 @@
   height: 12px;
   translate: -50% 0;
   rotate: -8deg;
-  animation: crown-on 0.35s both;
+  animation: crown-on calc(0.35s * var(--finale-time, 1)) both;
 }
 
 /* The crown, here and on the score sheet: drawn like the icons, a marigold shape, points and all, in a slate outline. */
@@ -229,7 +230,7 @@
 .heap.set,
 .heap-block.set {
   opacity: 1;
-  animation: heap-set 0.5s 0.5s both; /* once the hands have gone */
+  animation: heap-set calc(0.5s * var(--finale-time, 1)) calc(0.5s * var(--finale-time, 1)) both; /* once the hands have gone */
 }
 
 @keyframes heap-set {
@@ -239,7 +240,7 @@
 }
 
 .heap.set .got {
-  transition: opacity 0.25s;
+  transition: opacity calc(0.25s * var(--finale-time, 1));
 }
 
 .heap.set:not(.on) .got {
@@ -284,7 +285,8 @@
 .restamp span {
   -webkit-text-stroke-width: 0.08em;
   rotate: -8deg;
-  animation-delay: 0.9s;
+  animation-duration: calc(0.34s * var(--finale-time, 1));
+  animation-delay: calc(0.9s * var(--finale-time, 1));
 }
 
 /* The end of a round on a phone: the table is cleared for it. Hands, names and felt go; the cards of the middle and
@@ -296,7 +298,7 @@
 .table .count,
 .table > .mine,
 .table > .shout {
-  transition: opacity 0.45s;
+  transition: opacity calc(0.45s * var(--finale-time, 1));
 }
 
 .table.cleared > .felt,
@@ -312,7 +314,7 @@
 
 .table.cleared > .card.hand {
   opacity: 0;
-  transition: opacity 0.45s;
+  transition: opacity calc(0.45s * var(--finale-time, 1));
 }
 
 /* Skipping to the scores: fast-forward, play's drawn triangle twice (icons.tsx), bare on the cloth like the corner's

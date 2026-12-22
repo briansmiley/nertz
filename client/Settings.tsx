@@ -509,6 +509,10 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
           </label>
         )}
         <label className="check">
+          <input type="checkbox" checked={prefs.fastFinale} onChange={(e) => setPrefs({ fastFinale: e.target.checked })} />
+          <span>Fast end of round</span>
+        </label>
+        <label className="check">
           <input type="checkbox" checked={prefs.fps} onChange={(e) => setPrefs({ fps: e.target.checked })} />
           <span>Show FPS</span>
         </label>

@@ -787,7 +787,7 @@
   text-shadow:
     0 0.05em 0 var(--ink),
     0 0.12em 0.25em rgba(0, 0, 0, 0.55);
-  animation: got 2.8s ease-out both;
+  animation: got calc(2.8s * var(--finale-time, 1)) ease-out both; /* (as the end of the round plays: finale.css) */
 }
 
 @keyframes got {
