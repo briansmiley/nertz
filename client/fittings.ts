@@ -131,9 +131,9 @@ export function nameAt(L: Layout): NameAt | null {
   const { name, clock } = fit;
   const foot = L.window.h - 4 - h;
   const end = rowEnd(fit, L.shape !== 'wide');
-  // (A clock level with the button's top, `clockAt`'s last place, has the line under it, not after it.)
-  const over = !!clock && !!fit.knobs && level(clock, fit.knobs) && clock.y <= fit.knobs.y;
-  const wall = (over ? rowEnd({ ...fit, clock: null }, L.shape !== 'wide') : end) + 4;
+  // (A clock at the button's top, `clockAt`'s last place, has the line under it, from the same left edge, not after it.)
+  const over = clock && fit.knobs && level(clock, fit.knobs) && clock.y < fit.knobs.y ? clock : null;
+  const wall = over ? Math.max(over.x, rowEnd({ ...fit, clock: null }) + 4) : end + 4;
   const stopAt = nameEnd(me);
   const below = Math.max(badge.y > me.nertz.y ? badge.y + badge.h + 2 : 0, base + Math.max(4, Math.min(14, foot - base)));
   // The clock where it stands above the menu's button (in line after it, `wall` is past it): if the line as it is
@@ -178,9 +178,9 @@ export interface ClockAt {
  * Where the round's clock stands, once it has been measured (till then it is drawn out of sight): the first of its
  * places with nothing of the table there (the felt, someone's hand and name, your own cards). Upright, in the bar just
  * left of the menu's button, where that is clear of the chat's buttons. Otherwise in line after the menu's button, or
- * else above it, or else after the chat's buttons, in small figures, or else after the menu's button but level with its
- * top, over your own line. In line after the button it must leave your own line its room (`nameEnd`): the clock gives
- * way, not your name. Null: nowhere.
+ * else above it, or else, in small figures, after the chat's buttons, or after the menu's button at the height of its
+ * top, with your own line under it. In line after the button it must leave your own line its room (`nameEnd`): the
+ * clock gives way, not your name. Null: nowhere.
  */
 export function clockAt(L: Layout): ClockAt | null {
   const { knobs, chat, clock } = L.fit;
@@ -190,7 +190,7 @@ export function clockAt(L: Layout): ClockAt | null {
   const places: ClockAt[] =
     L.shape === 'tall'
       ? [{ x: knobs.x - 10 - clock.w, y: beside(knobs), small: false }]
-      : [after, { x: knobs.x, y: knobs.y - 8 - clock.h, small: false }, ...(chat ? [{ x: right(chat) + 8, y: beside(chat), small: true }] : []), { ...after, y: knobs.y }];
+      : [after, { x: knobs.x, y: knobs.y - 8 - clock.h, small: false }, ...(chat ? [{ x: right(chat) + 8, y: beside(chat), small: true }] : []), { x: after.x, y: knobs.y - 2, small: true }];
   const taken: Rect[] = [...L.opponents.map(tagged), L.middle];
   if (L.shape === 'tall' && chat) taken.push({ ...chat, w: chat.w + 4 });
   else if (L.me) taken.push({ x: L.me.box.x, y: L.me.box.y - 6, w: L.me.box.w, h: L.window.h });

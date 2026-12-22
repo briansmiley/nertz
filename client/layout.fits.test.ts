@@ -79,7 +79,7 @@ describe('your cards and what stands round them', () => {
                 const L = laid(fit);
                 const [clock, name] = [clockAt(L)!, nameAt(L)!];
                 expect(clock && name, where).toBeTruthy();
-                expect(name.w, where).toBeGreaterThanOrEqual(110);
+                expect(name.w, where).toBeGreaterThanOrEqual(105);
                 const w = Math.min(written, name.w);
                 fit = { ...buttons, clock: { x: clock.x, y: clock.y, ...size }, name: { x: name.x + name.w - w, y: name.y, w, h: 20 } };
               }
