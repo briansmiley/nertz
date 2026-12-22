@@ -456,6 +456,7 @@ function end(): void {
   sync = freshSync;
   dealing = freshDealing;
   timed(null);
+  unanswered.set([]);
 }
 
 /** The build this page is (shared/build.ts), or null: not built (the dev server's), and never taken for another's. */
@@ -660,6 +661,7 @@ function dropped(why: Down['why'] = 'lost'): void {
   sync = { ...sync, pending: [] };
   unqueue();
   timed(null);
+  unanswered.set([]);
   call = void clearTimeout(call?.wait);
   // (Not yet at its table, a session is not at one it replaced either: that goes with the line.)
   show({ status: 'reconnecting', down: { since: was?.since ?? Date.now(), why: was?.why === 'update' ? 'update' : why }, error: null });
@@ -884,6 +886,19 @@ export const useConnected = linked.use;
 const rtt = store<number | null>(null);
 const timed = (ms: number | null): void => rtt.set(ms);
 
+/** When (by `performance.now`) each ping still unanswered went out, oldest first: pongs come back in the order their pings went. Forgotten with the line. */
+const unanswered = store<readonly number[]>([]);
+
+/**
+ * What the time shown should say: the last reading, unless a ping has been out longer than that, in which case it is "at
+ * least this long" (`late`). Null with no reading yet.
+ */
+export function rttShown(last: number | null, waitingSince: number | null, now: number): { ms: number; late: boolean } | null {
+  if (last === null) return null;
+  const waited = waitingSince === null ? 0 : now - waitingSince;
+  return waited > last ? { ms: waited, late: true } : { ms: last, late: false };
+}
+
 /**
  * The line as this window has known it, for a report (client/Feedback.tsx): each ping answered in the last minute (when
  * it came back, by `performance.now`, and what it took), and how many times the line has gone down since the page was
@@ -894,7 +909,9 @@ const MINUTE_MS = 60_000;
 
 /** A ping, if there is a line to the server: a table of this window's own has none to time, though it answers. */
 function ping(): void {
-  if (session && !session.local) post({ t: 'ping', at: performance.now() });
+  if (!session || session.local) return;
+  const at = performance.now();
+  if (post({ t: 'ping', at })) unanswered.set([...unanswered.get(), at]);
 }
 
 /** A pong came back with the `at` of its ping. */
@@ -902,6 +919,7 @@ function heardBack(at: number): void {
   const now = performance.now();
   const ms = now - at;
   if (ms < 0) return;
+  unanswered.set(unanswered.get().filter((t) => t > at));
   timed(ms);
   known.pings = [...known.pings.filter((p) => now - p.at < MINUTE_MS), { at: now, ms }];
 }
@@ -928,3 +946,6 @@ watchPrefs(() => {
 /** The round trip as it is right now (what `useRtt` renders). */
 export const rttNow = rtt.get;
 export const useRtt = rtt.use;
+/** When the oldest ping still unanswered went out (`performance.now`), or null (what the time shown counts up from). */
+export const unansweredNow = (): number | null => unanswered.get()[0] ?? null;
+export const useUnanswered = (): number | null => unanswered.use()[0] ?? null;
