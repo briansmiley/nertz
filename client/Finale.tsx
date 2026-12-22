@@ -48,15 +48,15 @@ export const sortMs = (turns: number): number => turns * TIMING.sortEach;
  * that moment it comes. The one place the steps are timed. The canvas's own clock starts at 'spread', so what it goes
  * by (`washedAt`, `sortAt`) is counted from there. With nothing in the tray it does not slide out and nothing comes
  * out of it: no 'open', and 'out' and 'wash' are one moment. (`clear`: the table is cleared between the wash and the
- * sorting, as a phone's is.)
+ * sorting, as a phone's is. At `pace` (`FAST`) each step comes that much sooner.)
  */
-export function finaleSteps(trayPiles: number, turns: number, clear: boolean): [Stage, number][] {
+export function finaleSteps(trayPiles: number, turns: number, clear: boolean, pace = 1): [Stage, number][] {
   const flip = TIMING.ruffle;
   const spread = flip + TIMING.flip;
   const open = spread + TIMING.spread;
   const out = open + TIMING.open;
   const won = spread + sortAt(trayPiles, clear) + sortMs(turns);
-  return [
+  const steps: [Stage, number][] = [
     ['flip', flip],
     ['spread', spread],
     ...(trayPiles ? [['open', open] satisfies [Stage, number]] : []),
@@ -66,6 +66,7 @@ export function finaleSteps(trayPiles: number, turns: number, clear: boolean): [
     ['won', won],
     ['sheet', won + TIMING.hold],
   ];
+  return steps.map(([stage, at]) => [stage, at / pace]);
 }
 const SPREAD_MS = 950; // a card's trip from its pile out into the wash: unhurried, so the mess is made, not thrown (the tray slides out a beat after: `TIMING.spread`)
 export const LAND_MS = 620; // a card's trip from the wash onto its owner's pile
