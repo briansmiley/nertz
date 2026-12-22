@@ -1,5 +1,5 @@
-// You, signed in: the name you go by and where your page is (both yours to change), your record, your real games and the way to write one down (Real.tsx), whether your page is
-// yours alone, who you follow and who follows you, your password (Password.tsx), and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
+// You, signed in: the name you go by and where your page is, who you follow and who follows you, your record, your real games and the way to write one down (Real.tsx), and signing out.
+// Its pencil turns your record over to what is yours to change (`Edits`): your name, your picture, where your page is, your address (Email.tsx) and password (Password.tsx), whether your page is yours alone, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
 // opened by pressing their name at a table: their record, yours against them, and following them or not.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { lost, percent, written } from '../shared/numbers';
@@ -8,7 +8,8 @@ import { RECORD_AMONG, type Account, type Person, type PlayerView, type RecordAm
 import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setBell, setPrivate, signedIn, signOut, useAccount, useBell, useComparisons, usePage, usePeople, useReal, useStats, waysIn } from './account';
 import { showPage, switchList, type List } from './address';
 import { useSwitch } from './choice';
-import { YourPassword } from './Password';
+import { YourEmail } from './Email';
+import { Offer, YourPassword } from './Password';
 import { Dropdown } from './Dropdown';
 import { BellIcon, Pencil } from './icons';
 import { Asked } from './Menu';
@@ -530,7 +531,7 @@ function TheirPicture({ picture, name }: { picture: string | null; name: string 
   );
 }
 
-/** The name you go by, changed where it is written: kept on Enter or on leaving it, put back if left empty. */
+/** The name you go by, changed in its field: kept on Enter or on leaving it, put back if left empty. */
 function YourName({ account }: { account: Account }) {
   const [name, setName] = useState(account.name ?? '');
   useEffect(() => setName(account.name ?? ''), [account.name]);
@@ -541,13 +542,11 @@ function YourName({ account }: { account: Account }) {
   };
   return (
     <input
-      className="yourname"
       autoFocus={!account.name} /* (new, and no name yet: the first thing to do) */
       aria-label="Your name"
       placeholder="Name"
       value={name}
       maxLength={MAX_NAME_LENGTH}
-      size={Math.max(4, name.length)} /* (where field-sizing is not had: about as wide as the name) */
       autoComplete="nickname"
       spellCheck={false}
       onChange={(e) => setName(e.target.value)}
@@ -560,6 +559,9 @@ function YourName({ account }: { account: Account }) {
   );
 }
 
+/** The most letters a name has at the head of your page at its full size. */
+const LONG_NAME = 10;
+
 /** What a handle is being typed as: lowercase, and only what a handle can have in it. */
 const typedHandle = (s: string): string => s.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, MAX_HANDLE_LENGTH);
 
@@ -570,16 +572,14 @@ type Claim = 'idle' | 'asking' | 'taken' | 'failed';
 const FAILED_MS = 2500;
 
 /**
- * Where your page is, `/u/<handle>`, changed where it is written. Typing a different one brings up Set (or Enter), which
+ * Where your page is, `/u/<handle>`, changed in its field. Typing a different one brings up Set (or Enter), which
  * asks for it (faint while what is typed cannot be one): had, the button goes; someone else's, or the site's, it says
- * Taken until the handle is changed; no answer, or any other no, it says Failed for a moment, and is Set again. Leaving
- * the field puts yours back (unless it is being asked for), so what it shows is yours unless you are at it.
+ * Taken until the handle is changed; no answer, or any other no, it says Failed for a moment, and is Set again. Escape
+ * puts yours back. Done with the edits, it is set too (`settle`): false for one not had, which is then still there to change.
  */
-function YourHandle({ account }: { account: Account }) {
+function YourHandle({ account, settle }: { account: Account; settle: React.RefObject<(() => Promise<boolean>) | null> }) {
   const [handle, setHandle] = useState(account.handle);
   const [claim, setClaim] = useState<Claim>('idle');
-  /** Set is being pressed: the field losing the focus to it is not leaving. */
-  const pressing = useRef(false);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => (setHandle(account.handle), setClaim('idle')), [account.handle]);
   useEffect(() => {
@@ -587,18 +587,24 @@ function YourHandle({ account }: { account: Account }) {
     const t = setTimeout(() => setClaim((c) => (c === 'failed' ? 'idle' : c)), FAILED_MS);
     return () => clearTimeout(t);
   }, [claim]);
-  const back = (): void => (setHandle(account.handle), setClaim('idle'));
   const asked = handleOf(handle.replace(/-+/g, '-').replace(/^-|-$/g, ''));
-  const set = async (): Promise<void> => {
-    if (asked === null || asked === account.handle || claim === 'taken' || claim === 'asking') return;
+  const set = async (): Promise<boolean> => {
+    if (asked === account.handle) return (setHandle(asked), true);
+    if (asked === null || claim === 'taken' || claim === 'asking') return (field.current?.focus(), false);
     setHandle(asked);
     setClaim('asking');
     const claimed = await rehandle(asked);
     setClaim(claimed === 'yours' ? 'idle' : claimed);
+    return claimed === 'yours';
   };
+  useEffect(() => {
+    settle.current = set;
+    return () => void (settle.current = null);
+  });
   return (
-    <span className={`yourhandle ${claim}`} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && !pressing.current && claim !== 'asking' && back()}>
-      <label>
+    <>
+      <span>Page</span>
+      <label className={`yourhandle ${claim}`}>
         <span aria-hidden="true">/u/</span>
         <input
           ref={field}
@@ -606,40 +612,27 @@ function YourHandle({ account }: { account: Account }) {
           aria-invalid={claim === 'taken' || undefined}
           value={handle}
           maxLength={MAX_HANDLE_LENGTH}
-          size={Math.max(3, handle.length)} /* (where field-sizing is not had: about as wide as the handle) */
           autoCapitalize="none"
           autoComplete="off"
           spellCheck={false}
           onChange={(e) => (setHandle(typedHandle(e.target.value)), setClaim('idle'))}
           onKeyDown={(e) => {
             if (e.key === 'Enter') void set();
-            if (e.key === 'Escape') (back(), e.currentTarget.blur(), e.stopPropagation());
+            if (e.key === 'Escape') (setHandle(account.handle), setClaim('idle'), e.stopPropagation());
           }}
         />
       </label>
       {handle !== account.handle && (
-        <button
-          type="button"
-          className="set"
-          aria-live="polite"
-          disabled={asked === null || asked === account.handle || claim === 'taken' || claim === 'asking'}
-          // (The field keeps the focus where a press can be stopped from taking it, and where it cannot (a tap, on some
-          // phones) losing it to Set is not leaving. Nothing is held back on the pointer's press: on iOS, a tap whose
-          // pointerdown is held back may get no click.)
-          onPointerDown={(e) => (pressing.current = !e.currentTarget.disabled)}
-          onPointerCancel={() => (pressing.current = false)}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => ((pressing.current = false), field.current?.focus(), void set())}
-        >
+        <button type="button" className={`set ${claim}`} aria-live="polite" disabled={asked === null || asked === account.handle || claim === 'taken' || claim === 'asking'} onClick={() => void set()}>
           {claim === 'taken' ? 'Taken' : claim === 'failed' ? 'Failed' : 'Set'}
         </button>
       )}
-    </span>
+    </>
   );
 }
 
 /**
- * Your picture, as anyone else sees it: the one you have (server/accounts.ts), else your initial. Under the pointer, a pencil over it. Pressed, the
+ * Your picture, as anyone else sees it: the one you have (server/accounts.ts), else your initial. A pencil over it. Pressed, the
  * one you have opens to be moved, zoomed, changed or taken down (PictureCrop); with none, a file is chosen first, and
  * opens there. One that could not be read, or put up or taken down, says so under it for a moment.
  */
@@ -712,10 +705,26 @@ function YourPicture({ account }: { account: Account }) {
 function Private({ account }: { account: Account }) {
   const [on, turn] = useSwitch(account.private, setPrivate);
   return (
-    <button type="button" role="switch" aria-checked={on} className="private" data-tip="Only you see your page" onClick={turn}>
-      <span className="lever" aria-hidden="true" />
-      Private
-    </button>
+    <>
+      <span>Private</span>
+      <button type="button" role="switch" aria-checked={on} aria-label="Private" className="private" data-tip="Only you see your page" onClick={turn}>
+        <span className="lever" aria-hidden="true" />
+      </button>
+    </>
+  );
+}
+
+/** What is yours to change, a line each: a name at the head of it, what it is, and at the end the way to change it, where typing over it is not. Each is kept as it is changed. */
+function Edits({ account, password, settle }: { account: Account; password: boolean; settle: React.RefObject<(() => Promise<boolean>) | null> }) {
+  return (
+    <div className="edits">
+      <span>Name</span>
+      <YourName account={account} />
+      <YourHandle account={account} settle={settle} />
+      <YourEmail account={account} />
+      <YourPassword account={account} asked={password} />
+      <Private account={account} />
+    </div>
   );
 }
 
@@ -723,27 +732,51 @@ function Private({ account }: { account: Account }) {
 export function Profile({ account, head }: { account: Account; head?: React.ReactNode }) {
   /** Deleting the account: asked once more (`Asked`), then going, the button waiting on it; one that did not go puts the question away. */
   const [deleting, setDeleting] = useState<'asked' | 'going' | null>(null);
+  /** Your record turned over to what is yours to change, or come to for a password. (New, and no name yet: at once, it is the first thing to do.) */
+  const [editing, setEditing] = useState<'all' | 'password' | null>(account.name ? null : 'all');
+  const settle = useRef<(() => Promise<boolean>) | null>(null);
   const [among, choose] = useAmong();
   const real = useReal();
+  /** Done: what is still being typed is kept (a name, as its field is left), and a page's address that cannot be had is left there to change. */
+  const done = async (): Promise<void> => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    if (await (settle.current?.() ?? true)) setEditing(null);
+  };
   return (
     <div className="profile">
       <div className="you">
         {head}
-        <YourPicture account={account} />
+        {editing ? <YourPicture account={account} /> : <TheirPicture picture={account.picture} name={account.name} />}
         <div className="names">
-          <YourName account={account} />
-          <YourHandle account={account} />
+          <h2 className="yourname" data-long={(account.name?.length ?? 0) > LONG_NAME || undefined}>{account.name}</h2>
+          <span className="yourpage">/u/{account.handle}</span>
         </div>
-        <Private account={account} />
+        {editing ? (
+          <button type="button" className="set edit-done" onClick={() => void done()}>
+            Done
+          </button>
+        ) : (
+          <button type="button" className="edit-page" aria-label="Edit your page" data-tip="Edit" onClick={() => setEditing('all')}>
+            <Pencil />
+          </button>
+        )}
         <ListCounts handle={account.handle} />
-        <YourPassword account={account} />
       </div>
-      <Record among={among} choose={choose} />
-      <RealGames account={account} games={real?.games ?? []} />
+      {editing ? (
+        <Edits account={account} password={editing === 'password'} settle={settle} />
+      ) : (
+        <>
+          <Offer account={account} take={() => setEditing('password')} />
+          <Record among={among} choose={choose} />
+          <RealGames account={account} games={real?.games ?? []} />
+        </>
+      )}
       <div className="outs">
-        <button type="button" className="gone" onClick={() => setDeleting('asked')}>
-          Delete account
-        </button>
+        {editing && (
+          <button type="button" className="gone" onClick={() => setDeleting('asked')}>
+            Delete account
+          </button>
+        )}
         <button type="button" onClick={() => void signOut()}>
           Sign out
         </button>

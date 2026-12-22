@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AUTH_PATH } from '../shared/paths';
+import { AUTH_PATH, EMAIL_PATH } from '../shared/paths';
 import { codeAllowance, CODES_A_DAY, DRAWN_HANDLE_LENGTH, HANDLE_ALPHABET } from './accounts';
 import { startServer, type NertzServer } from './index';
 import { ACCOUNTS, ADA, Browser, codeIn, fakeGoogle, fakeResend, rows as allRows, type Sent } from './testkit';
@@ -40,7 +40,7 @@ describe('signing in by email', () => {
     expect(sent[0]!.text).toContain(code);
 
     expect((await enter(browser, 'grace@example.com', code)).status).toBe(200);
-    expect(await profile(browser)).toEqual({ id: expect.any(String), name: null, session: expect.any(String), picture: null, handle: expect.stringMatching(new RegExp(`^[${HANDLE_ALPHABET}]{${DRAWN_HANDLE_LENGTH}}$`)), private: false, beacon: 'off' });
+    expect(await profile(browser)).toEqual({ id: expect.any(String), name: null, session: expect.any(String), email: 'grace@example.com', picture: null, handle: expect.stringMatching(new RegExp(`^[${HANDLE_ALPHABET}]{${DRAWN_HANDLE_LENGTH}}$`)), private: false, beacon: 'off' });
     expect(rows('user')).toMatchObject([{ email: 'grace@example.com', emailVerified: 1 }]);
     // Kept hashed: the code is not in the database.
     expect(JSON.stringify(rows('verification'))).not.toContain(code);
@@ -120,12 +120,87 @@ describe('signing in by email', () => {
     expect((await send(new Browser(server.port), 'bob@example.com')).status).toBe(200);
   });
 
+  describe('changing the address', () => {
+    const put = (browser: Browser, body: object, as?: null): Promise<Response> => browser.ask(EMAIL_PATH, body, { method: 'PUT', as });
+    const said = async (res: Response): Promise<unknown[]> => [res.status, res.status === 204 ? null : ((await res.json()) as { said?: string }).said];
+    const signUp = async (email: string): Promise<Browser> => {
+      const browser = new Browser(server.port);
+      await send(browser, email);
+      await enter(browser, email, codeIn(sent, email));
+      return browser;
+    };
+
+    it('takes the code sent to the new one, and from then on that is the way in', async () => {
+      const grace = await signUp('grace@example.com');
+      const { id } = (await profile(grace)) as { id: string };
+      expect(await said(await put(grace, { email: ' New@Example.com ' }))).toEqual([204, null]);
+      expect(await profile(grace)).toMatchObject({ email: 'grace@example.com' }); // (not until the code is said)
+      const code = codeIn(sent, 'new@example.com');
+      expect(await said(await put(grace, { email: 'new@example.com', code: code === '000000' ? '111111' : '000000' }))).toEqual([400, 'wrong']);
+      expect(await said(await put(grace, { email: 'other@example.com', code }))).toEqual([400, 'wrong']); // (good for the address it was sent to alone)
+      expect(await said(await put(grace, { email: 'new@example.com', code }))).toEqual([204, null]);
+      expect(await profile(grace)).toMatchObject({ id, email: 'new@example.com' });
+      expect(await profile(await signUp('new@example.com'))).toMatchObject({ id });
+      expect(((await profile(await signUp('grace@example.com'))) as { id: string }).id).not.toBe(id); // (the old one is nobody's)
+    });
+
+    it('is for whoever the window shows, signed in, and by no other way', async () => {
+      const grace = await signUp('grace@example.com');
+      expect((await put(grace, { email: 'new@example.com' }, null)).status).toBe(401);
+      expect((await put(new Browser(server.port), { email: 'new@example.com' })).status).toBe(401);
+      expect(await said(await put(grace, { email: 'not an address' }))).toEqual([400, 'bad']);
+      expect(await said(await put(grace, { email: 'grace@example.com' }))).toEqual([400, 'bad']);
+      for (const path of ['/email-otp/request-email-change', '/email-otp/change-email', '/change-email']) expect((await grace.ask(`${AUTH_PATH}${path}`, { newEmail: 'new@example.com', otp: '123456' })).status).toBe(404);
+      expect(sent).toHaveLength(1);
+    });
+
+    it('to one with an account of its own is answered alike, tells that address alone, and changes nothing', async () => {
+      const [grace] = [await signUp('grace@example.com'), await signUp('bob@example.com')];
+      expect(await said(await put(grace, { email: 'bob@example.com' }))).toEqual([204, null]);
+      expect(sent.at(-1)).toMatchObject({ to: ['bob@example.com'], subject: 'This email already has a Nertz account' });
+      expect(await said(await put(grace, { email: 'bob@example.com', code: '123456' }))).toEqual([400, 'wrong']);
+      expect(await profile(grace)).toMatchObject({ email: 'grace@example.com' });
+    });
+
+    it(`sends ${CODES_A_DAY} codes a day at most for one account, whatever the addresses, and three tries each`, async () => {
+      const grace = await signUp('grace@example.com');
+      for (let i = 0; i < CODES_A_DAY; i++) expect((await put(grace, { email: `new${i}@example.com` })).status).toBe(204);
+      expect(await said(await put(grace, { email: 'one-more@example.com' }))).toEqual([429, 'enough']);
+      const code = codeIn(sent, 'new0@example.com');
+      for (let i = 0; i < 3; i++) await put(grace, { email: 'new0@example.com', code: code === '000000' ? '111111' : '000000' });
+      expect(await said(await put(grace, { email: 'new0@example.com', code }))).toEqual([403, 'spent']);
+    });
+
+    it('stays changed when they next sign in with Google, which is still a way in', async () => {
+      const ada = new Browser(server.port);
+      await ada.signIn(ADA);
+      const { id } = (await profile(ada)) as { id: string };
+      await put(ada, { email: 'new@example.com' });
+      await put(ada, { email: 'new@example.com', code: codeIn(sent, 'new@example.com') });
+      // (Even with the address Google has for them somebody else's by now.)
+      const other = (await profile(await signUp(ADA.email))) as { id: string };
+      const again = new Browser(server.port);
+      await again.signIn(ADA);
+      expect(await profile(again)).toMatchObject({ id, email: 'new@example.com', name: 'Ada' });
+      expect(other.id).not.toBe(id);
+    });
+
+    it('that could not be sent says so, and is not counted', async () => {
+      const grace = await signUp('grace@example.com');
+      vi.unstubAllGlobals();
+      fakeResend({ refuse: true });
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      for (let i = 0; i <= CODES_A_DAY; i++) expect(await said(await put(grace, { email: 'new@example.com' }))).toEqual([502, 'unsent']);
+      log.mockRestore();
+    });
+  });
+
   it('takes no name or picture from the request that makes an account by email', async () => {
     const browser = new Browser(server.port);
     await send(browser, 'grace@example.com');
     const res = await browser.ask(`${AUTH_PATH}/sign-in/email-otp`, { email: 'grace@example.com', otp: codeIn(sent, 'grace@example.com'), name: 'Mallory', image: 'https://example.com/x.png' });
     expect(res.status).toBe(200);
-    expect(await profile(browser)).toEqual({ id: expect.any(String), name: null, session: expect.any(String), picture: null, handle: expect.stringMatching(new RegExp(`^[${HANDLE_ALPHABET}]{${DRAWN_HANDLE_LENGTH}}$`)), private: false, beacon: 'off' });
+    expect(await profile(browser)).toEqual({ id: expect.any(String), name: null, session: expect.any(String), email: 'grace@example.com', picture: null, handle: expect.stringMatching(new RegExp(`^[${HANDLE_ALPHABET}]{${DRAWN_HANDLE_LENGTH}}$`)), private: false, beacon: 'off' });
     expect(rows('user')).toMatchObject([{ name: '', image: null }]);
   });
 

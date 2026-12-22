@@ -376,6 +376,8 @@ export interface Account {
   password?: true;
   /** Which signing in of theirs it is (its id, good for nothing by itself), said to the window that asks who is signed in: the one it signs out. */
   session?: string;
+  /** The address they sign in with, said to that window too, and nowhere else. */
+  email?: string;
 }
 
 /** Who someone's Beacon pings, from all followers to those they follow back to nobody. */

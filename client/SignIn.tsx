@@ -6,11 +6,46 @@ import type { Way } from '../shared/types';
 import { byPassword, enterCode, enterPassword, sendCode, signIn, type Asked, type Entered, type Opened } from './account';
 
 /** What went wrong, said shortly. */
-const SAID: Partial<Record<Asked | Entered, string>> = { bad: 'That isn’t an email address', busy: 'Too many tries: wait a minute', enough: 'Enough codes for this address today', unsent: 'Couldn’t send the code: try again', failed: 'Couldn’t reach the server', wrong: 'Not the code', spent: 'That code is used up: send another' };
+export const SAID: Partial<Record<Asked | Entered, string>> = { bad: 'That isn’t an email address', busy: 'Too many tries: wait a minute', enough: 'Enough codes for this address today', unsent: 'Couldn’t send the code: try again', failed: 'Couldn’t reach the server', wrong: 'Not the code', spent: 'That code is used up: send another' };
 /** The same for a password, where it differs. */
 const SAID_PASSWORD: Partial<Record<Opened, string>> = { ...SAID, wrong: 'Wrong email or password', enough: 'Too many tries for this address today' };
 
 const CODE_LENGTH = 6;
+
+/** The code sent to `to`, typed back: entered as its last digit is, and wiped if it is not the one (`enter` says). Under it where it went, and what else there is to do about it. */
+export function Code({ to, busy, word, enter, typing, children }: { to: string; busy: boolean; word: string; enter: (code: string) => Promise<boolean>; typing: () => void; children: ReactNode }) {
+  const [code, setCode] = useState('');
+  const go = async (typed: string): Promise<void> => {
+    if (typed.length === CODE_LENGTH && !busy && !(await enter(typed))) setCode('');
+  };
+  return (
+    <form onSubmit={(e) => (e.preventDefault(), void go(code))}>
+      <input
+        className="code"
+        aria-label={`The code sent to ${to}`}
+        placeholder="000000"
+        value={code}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={CODE_LENGTH}
+        autoFocus
+        onChange={(e) => {
+          const typed = e.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH);
+          setCode(typed);
+          typing();
+          void go(typed);
+        }}
+      />
+      <button type="submit" className="go" disabled={busy || code.length !== CODE_LENGTH}>
+        {busy ? '…' : word}
+      </button>
+      <p className="sent">
+        {to}
+        {children}
+      </p>
+    </form>
+  );
+}
 
 /** Google's "G", in its four colours, as its sign-in branding asks. */
 function GoogleG() {
@@ -45,7 +80,6 @@ export function SignIn({ ways, head }: { ways: Way[]; head: ReactNode }) {
   const [password, setPassword] = useState('');
   /** The address a code went to, once one has. */
   const [sentTo, setSentTo] = useState<string | null>(null);
-  const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState<string | null>(null);
 
@@ -54,14 +88,14 @@ export function SignIn({ ways, head }: { ways: Way[]; head: ReactNode }) {
     const got = await sendCode(to);
     setBusy(false);
     setTrouble(SAID[got] ?? null);
-    if (got === 'sent') (setSentTo(to), setCode(''));
+    if (got === 'sent') setSentTo(to);
   };
-  const enter = async (typed: string): Promise<void> => {
-    if (!sentTo || busy) return;
+  const enter = async (to: string, code: string): Promise<boolean> => {
     setBusy(true);
-    const got = await enterCode(sentTo, typed);
+    const got = await enterCode(to, code);
     setBusy(false); // (signed in, this page is gone)
-    if (got !== 'in') (setTrouble(SAID[got] ?? null), setCode(''));
+    if (got !== 'in') setTrouble(SAID[got] ?? null);
+    return got === 'in';
   };
   const enterWith = async (to: string): Promise<void> => {
     setBusy(true);
@@ -76,10 +110,6 @@ export function SignIn({ ways, head }: { ways: Way[]; head: ReactNode }) {
     if (!to || busy) return;
     if (!withPassword) void ask(to);
     else if (password) void enterWith(to);
-  };
-  const submitCode = (e: FormEvent) => {
-    e.preventDefault();
-    if (code.length === CODE_LENGTH) void enter(code);
   };
 
   return (
@@ -102,54 +132,35 @@ export function SignIn({ ways, head }: { ways: Way[]; head: ReactNode }) {
           </button>
         )}
       </div>
-      {open &&
-        (!sentTo ? (
-          <form className={`mail${withPassword ? ' withpassword' : ''}`} onSubmit={submitEmail}>
-            <input type="email" aria-label="Email" placeholder="Email" value={email} onChange={(e) => (setEmail(e.target.value), setTrouble(null))} autoComplete={withPassword ? 'username' : 'email'} autoCapitalize="off" spellCheck={false} autoFocus required />
-            {withPassword && <input type="password" aria-label="Password" placeholder="Password" value={password} onChange={(e) => (setPassword(e.target.value), setTrouble(null))} autoComplete="current-password" autoFocus={!!email} required />}
-            <button type="submit" className="go" disabled={busy || !email.trim() || (withPassword && !password)}>
-              {busy ? '…' : withPassword ? 'Sign in' : 'Send code'}
-            </button>
-            {codes && passwords && (
-              <p className="sent">
-                <button type="button" disabled={busy} onClick={() => (setWithPassword(!withPassword), setPassword(''), setTrouble(null))}>
-                  {withPassword ? 'Send a code instead' : 'Use a password'}
-                </button>
-              </p>
-            )}
-          </form>
-        ) : (
-          <form className="mail" onSubmit={submitCode}>
-            <input
-              className="code"
-              aria-label={`The code sent to ${sentTo}`}
-              placeholder="000000"
-              value={code}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={CODE_LENGTH}
-              autoFocus
-              onChange={(e) => {
-                const typed = e.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH);
-                setCode(typed);
-                setTrouble(null);
-                if (typed.length === CODE_LENGTH) void enter(typed);
-              }}
-            />
-            <button type="submit" className="go" disabled={busy || code.length !== CODE_LENGTH}>
-              {busy ? '…' : 'Sign in'}
-            </button>
-            <p className="sent">
-              {sentTo}
+      {open && (
+        <div className="mail">
+          {!sentTo ? (
+            <form className={withPassword ? 'withpassword' : undefined} onSubmit={submitEmail}>
+              <input type="email" aria-label="Email" placeholder="Email" value={email} onChange={(e) => (setEmail(e.target.value), setTrouble(null))} autoComplete={withPassword ? 'username' : 'email'} autoCapitalize="off" spellCheck={false} autoFocus required />
+              {withPassword && <input type="password" aria-label="Password" placeholder="Password" value={password} onChange={(e) => (setPassword(e.target.value), setTrouble(null))} autoComplete="current-password" autoFocus={!!email} required />}
+              <button type="submit" className="go" disabled={busy || !email.trim() || (withPassword && !password)}>
+                {busy ? '…' : withPassword ? 'Sign in' : 'Send code'}
+              </button>
+              {codes && passwords && (
+                <p className="sent">
+                  <button type="button" disabled={busy} onClick={() => (setWithPassword(!withPassword), setPassword(''), setTrouble(null))}>
+                    {withPassword ? 'Send a code instead' : 'Use a password'}
+                  </button>
+                </p>
+              )}
+            </form>
+          ) : (
+            <Code to={sentTo} busy={busy} word="Sign in" enter={(code) => enter(sentTo, code)} typing={() => setTrouble(null)}>
               <button type="button" disabled={busy} onClick={() => void ask(sentTo)}>
                 Send again
               </button>
               <button type="button" onClick={() => (setSentTo(null), setTrouble(null))}>
                 Change
               </button>
-            </p>
-          </form>
-        ))}
+            </Code>
+          )}
+        </div>
+      )}
       {trouble && (
         <p className="error" role="alert">
           {trouble}

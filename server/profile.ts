@@ -2,10 +2,10 @@
 // one's page is), whether one's page is private, who one's Beacon pings, or one's deck style (any of them, together or not), DELETE the account; and at
 // PICTURE_PATH, PUT a picture of oneself (the image itself, as the body), GET its original or DELETE it; and at PEOPLE_PATH, GET who
 // one follows and who follows one, or at PEOPLE_PATH/<handle> PUT to follow whoever's page that is or DELETE to unfollow them; and at
-// PUSH_PATH, GET the key a browser subscribes to pings with, PUT this browser to take one's pings, or DELETE it; and at PASSWORD_PATH, PUT one's password; and at SESSION_PATH, DELETE the signing in. With the
+// PUSH_PATH, GET the key a browser subscribes to pings with, PUT this browser to take one's pings, or DELETE it; and at PASSWORD_PATH, PUT one's password; and at EMAIL_PATH, PUT the address to change one's own to, then the code sent to it; and at SESSION_PATH, DELETE the signing in. With the
 // account goes everything kept as theirs, their picture and who they follow too (and who follows them); the rounds they played and the reports they sent stay, as nobody's.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PUSH_PATH, SESSION_PATH } from '../shared/paths';
+import { EMAIL_PATH, PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PUSH_PATH, SESSION_PATH } from '../shared/paths';
 import { cleanName, handleOf, parseDeckStyle } from '../shared/protocol';
 import { BEACONS, type Account, type Beacon, type Crop, type Device, type Person } from '../shared/types';
 import type { Accounts } from './accounts';
@@ -83,13 +83,14 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     if (path === PICTURE_PATH) return picture(req, res);
     if (path === PUSH_PATH) return push(req, res);
     if (path === PASSWORD_PATH) return password(req, res);
+    if (path === EMAIL_PATH) return email(req, res);
     if (path === PEOPLE_PATH || path.startsWith(`${PEOPLE_PATH}/`)) return people(req, res, path);
     // (Who is signed in, asked by a window to know whose it is: anyone may. Nobody is an answer, not a refusal, so a
     // guest's every page load does not log an error: the ways in there are. And whoever it is was here just now: they stay signed in from now.)
     if ((req.method ?? 'GET') === 'GET') {
       const { as, cookies } = await accounts.comeBack(req.headers);
       if (cookies.length) res.setHeader('set-cookie', cookies);
-      return json(res, 200, as ? { ...profile(as.account), session: as.session } : { ways: accounts.ways });
+      return json(res, 200, as ? { ...profile(as.account), session: as.session, email: as.email } : { ways: accounts.ways });
     }
     const asker = await who(req, res, ['GET', 'PUT', 'DELETE']);
     if (!asker) return;
@@ -181,6 +182,18 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     const known = list.map((person) => ({ ...person, bell: pushKey ? person.bell : undefined, table: (person.handle && tableOf?.(person.id)) || null }));
     const people: Person[] = known.map(({ id, ...person }) => person);
     json(res, 200, people);
+  }
+
+  /** Another address to sign in with: `{ email }` has a code sent to it, and `{ email, code }` changes it. Done, 204; else why not, as `said`. */
+  async function email(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const asker = await who(req, res, ['PUT']);
+    const sent = asker && (await body(req, res, asker, MAX_BODY_BYTES));
+    if (!sent) return;
+    const { email, code } = (sent.said ?? {}) as { email?: unknown; code?: unknown };
+    if (typeof email !== 'string' || (code !== undefined && typeof code !== 'string')) return json(res, 400, { said: 'bad' });
+    const said = code === undefined ? await accounts.askEmail(sent.me.id, req.headers, email) : await accounts.takeEmail(req.headers, email, code);
+    if (said) return json(res, { bad: 400, wrong: 400, spent: 403, enough: 429, unsent: 502 }[said], { said });
+    res.writeHead(204, { 'cache-control': 'no-store' }).end();
   }
 
   /** A password set, by whoever is signed in (and so needs none to change it), who is signed out everywhere else if it is in place of another: 400 for one too short or too long. */

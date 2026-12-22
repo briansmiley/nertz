@@ -2,7 +2,8 @@
 // Resend), or with a password; nobody has to. A password makes no account: it is one someone signed in already sets
 // for theirs (`setPassword`), as Google and a code prove the address and a password does not.
 //
-// Who signed in is Better Auth's `user`, as Google or their email says, and nothing here writes to it. One email is one
+// Who signed in is Better Auth's `user`, as Google or their email says. Its address is theirs to change (`askEmail`,
+// `takeEmail`), by a code sent to the new one, and from then on is not Google's to say. One email is one
 // user, whichever way they come in by: Google's word for an address and a code sent to it are both proof of it. Who they are at the table is
 // their `profile` (server/db.ts), ours, theirs to change: made with the account, from Google's first name, and gone with it.
 // Where their page is, its `handle`, is made with it from the name they go by (drawn at random for none, and following
@@ -35,7 +36,13 @@ import { MAX_SENT_BYTES, pictureUrl, type Pictures } from './pictures';
 export interface SignIn {
   account: Account;
   session: string;
+  /** The address they sign in with. */
+  email: string;
 }
+
+/** What came of asking for a code to change one's email with, and of saying the code: null for done, else why not (as a code to sign in with is refused). */
+export type NotAsked = 'bad' | 'enough' | 'unsent';
+export type NotTaken = 'wrong' | 'spent';
 
 export interface Accounts {
   /** The ways in there are, in the order they are offered. */
@@ -80,6 +87,13 @@ export interface Accounts {
    * place of one it had, every session of it but `session` is ended: whoever knew the old one is signed out.
    */
   setPassword(account: string, password: string, session: string): Promise<boolean>;
+  /**
+   * Sends `email` a code for `account` (whose `headers` these are) to change its address to it with. An address that has
+   * an account of its own is told so there instead, and the answer is the same: who has an account is nobody else's to learn.
+   */
+  askEmail(account: string, headers: IncomingHttpHeaders, email: string): Promise<NotAsked | null>;
+  /** Changes the address of whose `headers` these are to `email`, by the code sent to it. */
+  takeEmail(headers: IncomingHttpHeaders, email: string, code: string): Promise<NotTaken | null>;
   /** Makes `account`'s page its own alone, or anyone's signed in again. */
   setPrivate(account: string, on: boolean): void;
   /** Keeps the deck style `account` chose. */
@@ -104,7 +118,7 @@ export interface Accounts {
   /** Sets who `account`'s Beacon pings. */
   setBeacon(account: string, beacon: Beacon): void;
   /** This browser takes the pings of whoever `as` is, for as long as that signing in stands (and nobody else's: it was whoever's it was before). Past MAX_DEVICES, the one longest not heard from takes no more. */
-  subscribe(as: SignIn, device: Device): void;
+  subscribe(as: Pick<SignIn, 'account' | 'session'>, device: Device): void;
   /** The browser reached at `was` is reached as `device` says from now on, for whoever it takes pings of already: false, and nothing done, if it takes none. */
   resubscribe(was: string, device: Device): boolean;
   /** The browser reached at `endpoint` takes no more pings of `account`'s (if it was told of with the secret `auth`, when that is said). */
@@ -327,6 +341,8 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   };
   const allowance = codeAllowance();
   const tries = codeAllowance(PASSWORD_TRIES_A_DAY);
+  /** Codes each account has asked for to change its address: as many a day, whatever the addresses, as one address is sent. */
+  const changes = codeAllowance();
   const ended: (() => void)[] = [];
   /** A session has been ended: so has what it was told of. */
   const over = (): void => (tidy(), ended.forEach((l) => l()));
@@ -359,8 +375,8 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     // Name and picture are Google's, taken afresh at each signing in: nobody sets their own.
     socialProviders: options.google ? { google: { clientId: options.google.id, clientSecret: options.google.secret, overrideUserInfoOnSignIn: true } } : {},
     // By email, a code: asked for (three a minute from any one place, as Better Auth has it), sent, and typed back
-    // within ten minutes, three tries at most. Kept hashed. Only for signing in: a password forgotten is set afresh signed in by a code.
-    plugins: options.email ? [emailOTP({ otpLength: 6, expiresIn: 10 * 60, allowedAttempts: 3, storeOTP: 'hashed', sendVerificationOTP: sendCode(options.email) })] : [],
+    // within ten minutes, three tries at most. Kept hashed. For signing in, or changing one's address (`askEmail`): a password forgotten is set afresh signed in by a code.
+    plugins: options.email ? [emailOTP({ otpLength: 6, expiresIn: 10 * 60, allowedAttempts: 3, storeOTP: 'hashed', changeEmail: { enabled: true }, sendVerificationOTP: sendCode(options.email) })] : [],
     // By email and password: signing in only (its hash kept as Better Auth keeps it, in `account`), five tries a minute from any one place.
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: MIN_PASSWORD_LENGTH },
     rateLimit: { customRules: { [SIGN_IN_PATH]: { window: 60, max: 5 } } },
@@ -394,6 +410,8 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
           before: async (user, ctx) => (ctx?.path?.startsWith('/callback/') ? undefined : { data: { ...user, name: '', image: null } }),
           after: async (user) => make(user.id, user.name),
         },
+        // Google says who they are afresh at each signing in, but not their address: it is the one they came with, or have changed it to since.
+        update: { before: async (_, ctx) => (ctx?.path?.startsWith('/callback/') ? { data: { email: undefined, emailVerified: undefined } } : undefined) },
       },
       session: { create: { before: async (session) => ({ data: { ...session, ipAddress: null, userAgent: null } }), after: async (session) => void takeGooglePicture(session.userId) }, delete: { after: async () => over() } },
       account: {
@@ -453,6 +471,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const rename = db.prepare('update profile set name = ? where account = ?');
   const rehandle = db.prepare('update profile set handle = ?, handle_chosen = 1 where account = ?');
   const hasPassword = db.prepare(`select 1 from account where userId = ? and providerId = 'credential' and password is not null`);
+  const emailed = db.prepare('select 1 from "user" where email = ?');
   const setPrivate = db.prepare('update profile set private = ? where account = ?');
   const setDeckStyle = db.prepare('update profile set deck_style = ? where account = ?');
   const setPicture = db.prepare('update profile set picture = ? where account = ?');
@@ -509,7 +528,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     const profile = signed && stands(signed.session.id) ? current(signed.user.id) : null;
     if (!signed || !profile) return { as: null, cookies: [] }; // (no cookie is taken back either: by the time that was heard it could be someone else's)
     const admin = !!options.admins?.includes(signed.user.email.toLowerCase());
-    return { as: { account: { id: signed.user.id, ...profile, ...(admin && { admin: true as const }), ...(hasPassword.get(signed.user.id) && { password: true as const }) }, session: signed.session.id }, cookies: answer.headers.getSetCookie().filter((line) => line.startsWith(`${sessionToken.name}=`)) };
+    return { as: { account: { id: signed.user.id, ...profile, ...(admin && { admin: true as const }), ...(hasPassword.get(signed.user.id) && { password: true as const }) }, session: signed.session.id, email: signed.user.email }, cookies: answer.headers.getSetCookie().filter((line) => line.startsWith(`${sessionToken.name}=`)) };
   };
   const session = async (headers: IncomingHttpHeaders): Promise<SignIn | null> => (await asked(headers, false)).as;
   return {
@@ -557,6 +576,35 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
         over();
       } else await ctx.internalAdapter.linkAccount({ userId: account, providerId: 'credential', accountId: account, password: hash });
       return true;
+    },
+    askEmail: async (account, headers, said) => {
+      const email = said.trim().toLowerCase();
+      if (!options.email) return 'unsent';
+      if (!changes.take(account)) return 'enough';
+      if (!allowance.take(email)) return (changes.give(account), 'enough');
+      const sent = { failed: false };
+      try {
+        await sending.run(sent, () => (auth.api as unknown as ChangingEmail).requestEmailChangeEmailOTP({ body: { newEmail: email }, headers: fromNodeHeaders(headers) }));
+        if (emailed.get(email)) await mail(options.email, { to: email, subject: 'This email already has a Nertz account', text: 'Someone asked to use this address for another Nertz account, but it already has one of its own. To use that one, sign in with this address.\n\nIf it wasn’t you, it is safe to ignore.' });
+      } catch (err) {
+        if (err instanceof APIError && !sent.failed) return (changes.give(account), allowance.give(email), 'bad');
+        sent.failed = true;
+        console.error('accounts: a code to change an address could not be sent', err);
+      }
+      if (!sent.failed) return null;
+      changes.give(account);
+      allowance.give(email);
+      return 'unsent';
+    },
+    takeEmail: async (headers, email, code) => {
+      if (!options.email) return 'wrong';
+      try {
+        await (auth.api as unknown as ChangingEmail).changeEmailEmailOTP({ body: { newEmail: email.trim().toLowerCase(), otp: code }, headers: fromNodeHeaders(headers) });
+        return null;
+      } catch (err) {
+        if (!(err instanceof APIError)) throw err;
+        return err.statusCode === 403 || err.body?.code === 'OTP_EXPIRED' ? 'spent' : 'wrong';
+      }
     },
     setPrivate: (account, on) => void setPrivate.run(on ? 1 : 0, account),
     setDeckStyle: (account, style) => void setDeckStyle.run(JSON.stringify(style), account),
@@ -635,31 +683,39 @@ function styleIn(kept: string): DeckStyle | null {
 /** The address a request for a code names, as Better Auth keys it. */
 const addressOf = (body: unknown): string => String((body as { email?: unknown } | null)?.email ?? '').trim().toLowerCase();
 
-/** Sends a code to sign in with, by Resend; throws if it is not taken to be sent. Anything but a code to sign in with is not sent at all. */
-function sendCode({ resend, from }: NonNullable<AccountsOptions['email']>) {
+/** The two of Better Auth's calls that change an address, as they are used here (it types them only where codes are always on). */
+interface ChangingEmail {
+  requestEmailChangeEmailOTP(asked: { body: { newEmail: string }; headers: Headers }): Promise<unknown>;
+  changeEmailEmailOTP(asked: { body: { newEmail: string; otp: string }; headers: Headers }): Promise<unknown>;
+}
+
+/** Sends a code to sign in with, or to change one's address with, by Resend; throws if it is not taken to be sent. Any other code is not sent at all. */
+function sendCode(by: NonNullable<AccountsOptions['email']>) {
   return async ({ email, otp, type }: { email: string; otp: string; type: string }): Promise<void> => {
-    if (type !== 'sign-in') return;
+    if (type !== 'sign-in' && type !== 'change-email') return;
+    const what = `Use it to ${type === 'sign-in' ? 'sign in' : 'change your email to this one'} within ten minutes. If you didn't request this code, it is safe to ignore.`;
     try {
-      await post({ email, otp });
+      await mail(by, {
+        to: email,
+        subject: `${otp} is your Nertz code`,
+        text: `${otp}\n\n${what}`,
+        html: `<p style="font:700 32px/1.2 sans-serif;letter-spacing:4px;margin:0 0 16px">${otp}</p><p style="font:15px/1.4 sans-serif;color:#55616c;margin:0">${what}</p>`,
+      });
     } catch (err) {
       const said = sending.getStore();
       if (said) said.failed = true;
       throw err;
     }
   };
-  async function post({ email, otp }: { email: string; otp: string }): Promise<void> {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${resend}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        from,
-        to: [email],
-        subject: `${otp} is your Nertz code`,
-        text: `${otp}\n\nUse it to sign in within ten minutes. If you didn't request this code, it is safe to ignore.`,
-        html: `<p style="font:700 32px/1.2 sans-serif;letter-spacing:4px;margin:0 0 16px">${otp}</p><p style="font:15px/1.4 sans-serif;color:#55616c;margin:0">Use it to sign in within ten minutes. If you didn't request this code, it is safe to ignore.</p>`,
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) throw new Error(`Resend: ${res.status} ${await res.text().catch(() => '')}`);
-  }
+}
+
+/** One email sent, by Resend; throws if it is not taken to be. */
+async function mail({ resend, from }: NonNullable<AccountsOptions['email']>, { to, ...said }: { to: string; subject: string; text: string; html?: string }): Promise<void> {
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${resend}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ from, to: [to], ...said }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Resend: ${res.status} ${await res.text().catch(() => '')}`);
 }

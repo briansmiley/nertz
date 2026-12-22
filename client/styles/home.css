@@ -420,7 +420,8 @@
     display: none;
   }
 
-  /* (Someone else's name is not a heading over the pad but whose page it is: it stays. So does Loading, all the pad has.) */
+  /* (A name on a page, yours or someone else's, is not a heading over the pad but whose page it is: it stays. So does Loading, all the pad has.) */
+  .home .pad .yourname,
   .home .theirs .you > h2,
   .home .pad > h2 {
     display: block;

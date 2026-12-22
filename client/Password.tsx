@@ -1,5 +1,5 @@
-// Your password, on your page: set or changed there at any time. Never needed: a code always does. Whoever has just signed
-// in with a code and has none finds it marked, every time they do.
+// Your password, where you edit your page: set or changed there at any time. Never needed: a code always does. Whoever has
+// just signed in with a code and has none is offered one on the page itself (`Offer`), every time they do.
 import { useEffect, useState, type FormEvent } from 'react';
 import { MIN_PASSWORD_LENGTH } from '../shared/protocol';
 import type { Account } from '../shared/types';
@@ -32,26 +32,36 @@ function NewPassword({ email, changing, done, away }: { email?: string; changing
 /** How long a password just set is said to be. */
 const SET_MS = 2500;
 
-/** Your password: a word that opens into the field for a new one, in its place. Just in with a code, and with none, it is asked aloud, under the marker. */
-export function YourPassword({ account }: { account: Account }) {
-  const [at, setAt] = useState<'closed' | 'open' | 'set'>('closed');
+/** Just in with a code, and with no password: one offered, gone over with a marker. Pressed, `take`. */
+export function Offer({ account, take }: { account: Account; take: () => void }) {
   const email = useCodedBy(account);
-  const marked = at === 'closed' && !account.password && !!email;
+  if (account.password || !email) return null;
+  return (
+    <button type="button" className="offer" onClick={take}>
+      Skip the code next time? <span>Set a password</span>
+    </button>
+  );
+}
+
+/** Your password, and Set or Change: in their place the field for a new one, there at once if `asked`. */
+export function YourPassword({ account, asked }: { account: Account; asked: boolean }) {
+  const [at, setAt] = useState<'closed' | 'open' | 'set'>(asked ? 'open' : 'closed');
+  const email = useCodedBy(account) ?? account.email;
   useEffect(() => {
     if (at !== 'set') return;
     const t = setTimeout(() => setAt('closed'), SET_MS);
     return () => clearTimeout(t);
   }, [at]);
+  if (at === 'open') return <NewPassword email={email} changing={!!account.password} done={() => setAt('set')} away={() => setAt('closed')} />;
   return (
-    <div className={`yourpassword${marked ? ' marked' : at === 'open' ? ' open' : ''}`}>
-      {at === 'open' ? (
-        <NewPassword email={email ?? undefined} changing={!!account.password} done={() => setAt('set')} away={() => setAt('closed')} />
-      ) : (
-        <button type="button" aria-live="polite" onClick={() => setAt('open')}>
-          {marked && 'Skip the code next time? '}
-          <span>{at === 'set' ? 'Password set' : account.password ? 'Change password' : 'Set a password'}</span>
-        </button>
-      )}
-    </div>
+    <>
+      <span>Password</span>
+      <span className="value" role="status">
+        {at === 'set' ? 'Set' : account.password ? '••••••••' : 'None'}
+      </span>
+      <button type="button" className="set" aria-label={account.password ? 'Change password' : 'Set a password'} onClick={() => setAt('open')}>
+        {account.password ? 'Change' : 'Set'}
+      </button>
+    </>
   );
 }

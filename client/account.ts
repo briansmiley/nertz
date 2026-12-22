@@ -18,7 +18,7 @@ import { forgetStyle } from './style'; // (and so does how the cards are dressed
 import { store } from './store';
 import { alone } from './queue';
 import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, readKey, remembered, revised, shown, writeKey } from './who';
-import { AUTH_PATH, PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
+import { AUTH_PATH, EMAIL_PATH, PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle } from '../shared/protocol';
 import { BEACONS, REAL_LISTED, type Account, type Among, type Beacon, type Crop, type Page, type Person, type Played, type RealGame, type RealGameSent, type RealPerson, type RealLine, type RealPlayer, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
 
@@ -84,10 +84,10 @@ export function read(status: number, body: unknown): Signed {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email' || w === 'password');
     return ways.length ? { ways } : 'off';
   }
-  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown; bells?: unknown; password?: unknown; session?: unknown } | null;
+  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown; bells?: unknown; password?: unknown; session?: unknown; email?: unknown } | null;
   if (status !== 200 || !v || typeof v.id !== 'string' || typeof v.handle !== 'string') return 'off';
   const deckStyle = parseDeckStyle(v.deckStyle);
-  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', ...(v.bells === true && { bells: true as const }), ...(v.password === true && { password: true as const }), ...(typeof v.session === 'string' && { session: v.session }) };
+  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', ...(v.bells === true && { bells: true as const }), ...(v.password === true && { password: true as const }), ...(typeof v.session === 'string' && { session: v.session }), ...(typeof v.email === 'string' && { email: v.email }) };
 }
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
@@ -279,6 +279,24 @@ export async function setPassword(password: string): Promise<boolean> {
   changedHere();
   await ask();
   return true;
+}
+
+/** What the server says of a change of address not made (server/profile.ts); too many asks from here, or no word of why. */
+const saidOf = <T extends string>({ status, body }: Answer, known: readonly T[]): T | 'busy' | 'failed' => known.find((k) => k === (body as { said?: unknown } | null)?.said) ?? (status === 429 ? 'busy' : 'failed');
+
+/** A code sent to `email`, to change your address to it with. */
+export async function askEmail(email: string): Promise<Asked> {
+  const answer = await askJson(EMAIL_PATH, { method: 'PUT', body: { email } });
+  return answer.status === 204 ? 'sent' : saidOf(answer, ['bad', 'enough', 'unsent'] as const);
+}
+
+/** Your address changed to `email`, by the code sent to it. */
+export async function takeEmail(email: string, code: string): Promise<Entered> {
+  const answer = await askJson(EMAIL_PATH, { method: 'PUT', body: { email, code } });
+  if (answer.status !== 204) return saidOf(answer, ['wrong', 'spent'] as const);
+  changedHere();
+  await ask();
+  return 'in';
 }
 
 /** Off your own page, if it is up: signed out, it is nobody's you can see. */
