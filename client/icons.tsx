@@ -22,6 +22,17 @@ export function BellIcon() {
   );
 }
 
+/** How far apart notifications are: a stopwatch, in the bell's line and colours. */
+export function TimerIcon() {
+  return (
+    <svg viewBox="0 0 96 96" aria-hidden="true" fill="#fcfaf4" stroke="#47505a" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M39 8h18M48 8v13M77 24l6 6" />
+      <circle cx="48" cy="55" r="33" />
+      <path d="M48 36v19l12 8" fill="none" strokeWidth="7" />
+    </svg>
+  );
+}
+
 /** Sound: the speaker, and struck through in red while it is off. */
 export function Speaker({ off }: { off: boolean }) {
   return <img className="art" src={off ? '/icons/muted.png' : '/icons/volume.png'} alt="" aria-hidden="true" />;

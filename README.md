@@ -1255,8 +1255,8 @@ the window already at that table, else a new one, so that no other game is left)
 list, which says who is where, if they are at several. A browser shows the one notification, which each ping writes
 over (`public/sw.js`), so there is never a pile.
 
-How far apart the pings someone gets are is theirs to say, in Settings under Notifications (**Space out**: off, or
-15 minutes, an hour or three hours; `PUT /profile {gap}` in minutes, one of `PING_GAPS`; `profile.ping_gap`). It
+How far apart the pings someone gets are is theirs to say, in Settings under Notifications (the stopwatch beside the
+bell, there while the bell is on: off, or 15 minutes, an hour or three hours; `PUT /profile {gap}` in minutes, one of `PING_GAPS`; `profile.ping_gap`). It
 is for the account, whichever browser the pings come to, and whoever they are of. A ping due sooner is not lost: it
 waits until then, and says how things stand by then, like any other, so one that would by then be of nobody is not sent.
 

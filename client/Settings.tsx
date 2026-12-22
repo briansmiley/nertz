@@ -19,11 +19,12 @@ import { BEACONS, PING_GAPS, type Account, type Beacon, type PingGap, type RoomV
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
-import { BellIcon, Bug, Gear, Incognito, MenuIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
+import { BellIcon, Bug, Gear, Incognito, MenuIcon, TimerIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
 import { OwnBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
 import { Results } from './Sheet';
+import { Dropdown } from './Dropdown';
 import { UsageSlip } from './Usage';
 import { setBeacon, setGap, signedIn, useAccount } from './account';
 import { useChoice } from './choice';
@@ -103,6 +104,8 @@ function lift(info: HTMLElement) {
 
 /** Each choice of who your Beacon pings, as the settings list it. */
 const BEACON_SAID: Record<Beacon, string> = { followers: 'All followers', mutuals: 'Mutuals', off: 'Off' };
+/** And who that is. */
+const BEACON_TIP: Record<Beacon, string> = { followers: 'Anyone who follows you', mutuals: 'People you follow back', off: 'Notify no one' };
 
 /** Each choice of how far apart the notifications you get are, as the settings list it. */
 const GAP_SAID: Record<PingGap, string> = { 0: 'Off', 15: '15 min', 60: '1 hr', 180: '3 hr' };
@@ -127,11 +130,28 @@ function YourBeacon({ you }: { you: Account }) {
     <div className="beacon" ref={section}>
       <div className="beacon-head">
         <h3>Notifications</h3>
+        {receiving && (
+          <Dropdown
+            className={`timer${gap ? ' set' : ''}`}
+            trigger={
+              <>
+                {gap > 0 && <span>{GAP_SAID[gap]}</span>}
+                <TimerIcon />
+              </>
+            }
+            label="Minimum time between notifications"
+            value={`${gap}`}
+            options={PING_GAPS.map((g) => `${g}` as const)}
+            said={(g) => GAP_SAID[g]}
+            choose={(g) => apart(Number(g) as PingGap)}
+          />
+        )}
         {pushes !== 'none' && (
           <button
             type="button"
             className="bell"
             aria-label={label}
+            data-tip={home ? 'How to turn on notifications' : `Turn ${receiving ? 'off' : 'on'} notifications`}
             aria-pressed={home ? undefined : receiving}
             aria-expanded={home ? how : undefined}
             disabled={pushes === 'blocked'}
@@ -145,21 +165,11 @@ function YourBeacon({ you }: { you: Account }) {
       {pushes === 'blocked' && <small>Notifications blocked in browser settings</small>}
       {pushes === 'failed' && <small role="alert">Couldn't turn notifications on. Try again.</small>}
       {pushes === 'stuck' && <small role="alert">Couldn't turn notifications off yet. Try again.</small>}
-      <span>Space out:</span>
-      <div className="faces">
-        <span role="radiogroup" aria-label="Least time between notifications">
-          {PING_GAPS.map((g) => (
-            <button key={g} type="button" role="radio" aria-checked={gap === g} className={gap === g ? 'on' : ''} onClick={(e) => (apart(g), e.currentTarget.blur())}>
-              {GAP_SAID[g]}
-            </button>
-          ))}
-        </span>
-      </div>
       <span>Send to:</span>
       <div className="faces">
         <span role="radiogroup" aria-label="Send notifications to">
           {BEACONS.map((b) => (
-            <button key={b} type="button" role="radio" aria-checked={audience === b} disabled={you.private} className={audience === b ? 'on' : ''} onClick={(e) => (sendTo(b), e.currentTarget.blur())}>
+            <button key={b} type="button" role="radio" aria-checked={audience === b} data-tip={BEACON_TIP[b]} disabled={you.private} className={audience === b ? 'on' : ''} onClick={(e) => (sendTo(b), e.currentTarget.blur())}>
               {BEACON_SAID[b]}
             </button>
           ))}
