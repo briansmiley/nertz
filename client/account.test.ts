@@ -21,7 +21,7 @@ describe('who the server says is signed in', () => {
   });
 
   it('is nobody signed in for only the ways in, with the ways it names; or for a 401, as a server from before says it', () => {
-    expect(read(200, { ways: ['google', 'email'] })).toEqual({ ways: ['google', 'email'] });
+    expect(read(200, { ways: ['google', 'email', 'password'] })).toEqual({ ways: ['google', 'email', 'password'] });
     expect(read(200, { ways: ['email', 'carrier pigeon'] })).toEqual({ ways: ['email'] });
     expect(read(200, { ways: [] })).toBe('off'); // (no way in named: nothing to offer)
     expect(read(401, { ways: ['google', 'email'] })).toEqual({ ways: ['google', 'email'] });
@@ -47,6 +47,8 @@ describe('who the server says is signed in', () => {
     expect(read(200, { id: 'u1', name: 'Ada', picture: '/pictures/0123456789abcdef.webp', handle })).toMatchObject({ picture: '/pictures/0123456789abcdef.webp' });
     expect(read(200, { id: 'u1', name: 'Ada', picture: 'https://evil.example/me.webp', handle })).toMatchObject({ picture: null }); // (only ever one of ours)
     expect(read(200, { id: 'u1', name: 'Ada', handle })).toEqual({ id: 'u1', name: 'Ada', picture: null, handle, private: false, beacon: 'off', gap: 0 });
+    expect(read(200, { id: 'u1', name: 'Ada', handle, password: true })).toMatchObject({ password: true });
+    expect(read(200, { id: 'u1', name: 'Ada', handle, password: 'hunter2' })).not.toHaveProperty('password');
     expect(read(200, { id: 'u1', name: null, handle })).toEqual({ id: 'u1', name: null, picture: null, handle, private: false, beacon: 'off', gap: 0 });
     expect(read(200, { id: 'u1', name: 'Ada', image: null })).toBe('off'); // (no page: not a profile)
     expect(read(200, { id: 'u1', name: 'Ada', handle, admin: true })).toMatchObject({ admin: true });

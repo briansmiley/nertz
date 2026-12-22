@@ -17,8 +17,8 @@ import './push'; // (pings to this browser go by who is signed in: client/who.ts
 import { forgetStyle } from './style'; // (and so does how the cards are dressed)
 import { store } from './store';
 import { alone } from './queue';
-import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, remembered, revised, shown } from './who';
-import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
+import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, readKey, remembered, revised, shown, writeKey } from './who';
+import { AUTH_PATH, EMAIL_PATH, PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle } from '../shared/protocol';
 import { BEACONS, PING_GAPS, REAL_LISTED, type Account, type Among, type Beacon, type Crop, type Page, type Person, type PingGap, type Played, type RealGame, type RealGameSent, type RealPerson, type RealLine, type RealPlayer, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
 
@@ -81,13 +81,13 @@ export function read(status: number, body: unknown): Signed {
   const nobody = body as { id?: unknown; ways?: unknown } | null;
   const said = nobody?.ways;
   if (status === 401 || (status === 200 && Array.isArray(said) && nobody?.id === undefined)) {
-    const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
+    const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email' || w === 'password');
     return ways.length ? { ways } : 'off';
   }
-  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown; gap?: unknown; bells?: unknown; session?: unknown } | null;
+  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown; gap?: unknown; bells?: unknown; password?: unknown; session?: unknown; email?: unknown } | null;
   if (status !== 200 || !v || typeof v.id !== 'string' || typeof v.handle !== 'string') return 'off';
   const deckStyle = parseDeckStyle(v.deckStyle);
-  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', gap: PING_GAPS.find((g) => g === v.gap) ?? 0, ...(v.bells === true && { bells: true as const }), ...(typeof v.session === 'string' && { session: v.session }) };
+  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', gap: PING_GAPS.find((g) => g === v.gap) ?? 0, ...(v.bells === true && { bells: true as const }), ...(v.password === true && { password: true as const }), ...(typeof v.session === 'string' && { session: v.session }), ...(typeof v.email === 'string' && { email: v.email }) };
 }
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
@@ -227,10 +227,25 @@ export async function sendCode(email: string): Promise<Asked> {
 /** What came of typing a code in: signed in; the wrong code (or one too old); one tried too often, so a new one is wanted; not yet, for trying too often; or no answer. */
 export type Entered = 'in' | 'wrong' | 'spent' | 'busy' | 'failed';
 
+/** Whether a password is what was last used, or set, to sign in with in this browser: the way in then opens at it. */
+const BY_PASSWORD_KEY = 'nertz.byPassword';
+export const byPassword = (): boolean => readKey(BY_PASSWORD_KEY) === '1';
+
+/** Who last signed in here with a code since the page was opened, and by which address. */
+const coded = store<{ id: string; email: string } | null>(null);
+/** The address `account` has just signed in by with a code; null if it was not by one. */
+export function useCodedBy(account: Account): string | null {
+  const last = useSyncExternalStore(coded.subscribe, coded.get);
+  return last?.id === account.id ? last.email : null;
+}
+
 /** Signs in with the code sent to `email`. */
 export async function enterCode(email: string, otp: string): Promise<Entered> {
   const res = await post('/sign-in/email-otp', { email, otp }).catch(() => null);
   if (res?.ok) {
+    const id = ((await res.json().catch(() => null)) as { user?: { id?: unknown } } | null)?.user?.id;
+    coded.set(typeof id === 'string' ? { id, email } : null);
+    writeKey(BY_PASSWORD_KEY, null);
     paid(); // (whoever was signed in before is no more: there is no one left to sign out)
     await ask();
     return 'in';
@@ -238,6 +253,59 @@ export async function enterCode(email: string, otp: string): Promise<Entered> {
   if (!res) return 'failed';
   const code = ((await res.json().catch(() => null)) as { code?: unknown } | null)?.code;
   return res.status === 429 ? 'busy' : res.status === 403 || code === 'OTP_EXPIRED' ? 'spent' : res.status === 400 ? 'wrong' : 'failed';
+}
+
+/** What came of typing a password in: signed in; not, for the wrong address or password (or one with none); not yet, for trying too often from here; not today, for an address tried its day's tries; or no answer. */
+export type Opened = 'in' | 'wrong' | 'busy' | 'enough' | 'failed';
+
+/** Signs in with `email`'s password. */
+export async function enterPassword(email: string, password: string): Promise<Opened> {
+  const res = await post('/sign-in/email', { email, password }).catch(() => null);
+  if (res?.ok) {
+    writeKey(BY_PASSWORD_KEY, '1');
+    paid(); // (as with a code)
+    await ask();
+    return 'in';
+  }
+  if (!res) return 'failed';
+  if (res.status === 429) return ((await res.json().catch(() => null)) as { code?: unknown } | null)?.code === 'ADDRESS_LIMIT' ? 'enough' : 'busy';
+  return res.status === 401 || res.status === 400 ? 'wrong' : 'failed';
+}
+
+/** A password to sign in with from now on, in place of any you had: whether it was taken (not, for one too short). */
+export async function setPassword(password: string): Promise<boolean> {
+  if ((await askJson(PASSWORD_PATH, { method: 'PUT', body: { password } })).status !== 204) return false;
+  writeKey(BY_PASSWORD_KEY, '1');
+  changedHere();
+  await ask();
+  return true;
+}
+
+/** What the server says of a change of address not made (server/profile.ts); too many asks from here, or no word of why. */
+const saidOf = <T extends string>({ status, body }: Answer, known: readonly T[]): T | 'busy' | 'failed' => known.find((k) => k === (body as { said?: unknown } | null)?.said) ?? (status === 429 ? 'busy' : 'failed');
+
+/** What came of asking for a code to change your address with: as for one to sign in with; or too long since the one you have vouched for you. */
+export type AskedEmail = Asked | 'lapsed';
+
+/** A code sent to `email`, to change your address to it with; or with none said, to the one it is, which has to vouch for you first (`vouch`). */
+export async function askEmail(email?: string): Promise<AskedEmail> {
+  const answer = await askJson(EMAIL_PATH, { method: 'PUT', body: { email } });
+  return answer.status === 204 ? 'sent' : saidOf(answer, ['bad', 'enough', 'unsent', 'lapsed'] as const);
+}
+
+/** The code sent to the address you have. */
+export async function vouch(code: string): Promise<Entered> {
+  const answer = await askJson(EMAIL_PATH, { method: 'PUT', body: { code } });
+  return answer.status === 204 ? 'in' : saidOf(answer, ['wrong', 'spent'] as const);
+}
+
+/** Your address changed to `email`, by the code sent to it. */
+export async function takeEmail(email: string, code: string): Promise<Entered> {
+  const answer = await askJson(EMAIL_PATH, { method: 'PUT', body: { email, code } });
+  if (answer.status !== 204) return saidOf(answer, ['wrong', 'spent'] as const);
+  changedHere();
+  await ask();
+  return 'in';
 }
 
 /** Off your own page, if it is up: signed out, it is nobody's you can see. */

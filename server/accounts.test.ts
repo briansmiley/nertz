@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AUTH_PATH } from '../shared/paths';
+import { AUTH_PATH, PASSWORD_PATH } from '../shared/paths';
 import sharp from 'sharp';
-import { accountsFromEnv, EMAIL_FROM, fetchPicture, googlePictureUrl, openAccounts } from './accounts';
+import { accountsFromEnv, EMAIL_FROM, fetchPicture, googlePictureUrl, openAccounts, PASSWORD_TRIES_A_DAY } from './accounts';
 import { dataFromEnv, openDb, type Db } from './db';
 import { startServer, type NertzServer } from './index';
 import { MAX_SENT_BYTES, openPictures } from './pictures';
-import { ACCOUNTS, ADA, Browser, fakeGoogle, rows as allRows } from './testkit';
+import { ACCOUNTS, ADA, BOB, Browser, fakeGoogle, rows as allRows } from './testkit';
 
 
 describe('accounts', () => {
@@ -76,6 +76,67 @@ describe('accounts', () => {
     const stream = new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode('{"provider":"google"}')), c.close()) });
     const chunked = await real(at(`${AUTH_PATH}/sign-in/social`), { method: 'POST', headers: { origin: ACCOUNTS.url, 'content-type': 'application/json' }, body: stream, duplex: 'half' } as RequestInit);
     expect(chunked.status).toBe(413);
+  });
+
+  it('signs someone in with the password they set signed in, and only that one', async () => {
+    const ada = new Browser(server.port);
+    await ada.signIn(ADA);
+    expect((await ada.ask(PASSWORD_PATH, { password: 'short' }, { method: 'PUT' })).status).toBe(400);
+    expect((await ada.ask(PASSWORD_PATH, { password: 'first one here' }, { method: 'PUT' })).status).toBe(204);
+    expect(rows('account')).toMatchObject([{ providerId: 'google' }, { providerId: 'credential', password: expect.not.stringContaining('first one here') }]);
+    // Set again, it takes the place of the one before: signed in is proof enough.
+    expect((await ada.ask(PASSWORD_PATH, { password: 'second one here' }, { method: 'PUT' })).status).toBe(204);
+    expect(rows('account')).toHaveLength(2);
+
+    const elsewhere = new Browser(server.port);
+    expect((await elsewhere.ask(`${AUTH_PATH}/sign-in/email`, { email: 'ada@example.com', password: 'first one here' })).status).toBe(401);
+    expect((await elsewhere.ask(`${AUTH_PATH}/sign-in/email`, { email: 'ADA@example.com', password: 'second one here' })).status).toBe(200);
+    expect(await (await elsewhere.ask(`${AUTH_PATH}/get-session`)).json()).toMatchObject({ user: { email: 'ada@example.com' } });
+    // Bob has none: no password opens his account.
+    await new Browser(server.port).signIn(BOB);
+    expect((await new Browser(server.port).ask(`${AUTH_PATH}/sign-in/email`, { email: 'bob@example.com', password: 'second one here' })).status).toBe(401);
+  });
+
+  it('makes no account by password, sets one only for whoever is signed in, and has no other way to change one', async () => {
+    const browser = new Browser(server.port);
+    expect((await browser.ask(`${AUTH_PATH}/sign-up/email`, { email: 'eve@example.com', password: 'eves password', name: 'Eve' })).status).toBe(404);
+    expect((await browser.ask(`${AUTH_PATH}/sign-in/email`, { email: 'eve@example.com', password: 'eves password' })).status).toBe(401);
+    expect(rows('user')).toEqual([]);
+    expect((await browser.ask(PASSWORD_PATH, { password: 'eves password' }, { method: 'PUT', as: null })).status).toBe(401);
+    for (const path of ['/change-password', '/set-password', '/request-password-reset', '/reset-password', '/verify-password']) expect((await browser.ask(`${AUTH_PATH}${path}`, { newPassword: 'x'.repeat(10), email: 'ada@example.com' })).status).toBe(404);
+  });
+
+  it('says whether someone has a password, to them alone', async () => {
+    const ada = new Browser(server.port);
+    await ada.signIn(ADA);
+    expect(await (await ada.ask('/profile')).json()).not.toHaveProperty('password');
+    expect((await ada.ask(PASSWORD_PATH, { password: 'the right one' }, { method: 'PUT' })).status).toBe(204);
+    expect(await (await ada.ask('/profile')).json()).toMatchObject({ password: true });
+    // (A change to the profile is answered with it too.)
+    expect(await (await ada.ask('/profile', { name: 'Ada' }, { method: 'PUT' })).json()).toMatchObject({ password: true });
+  });
+
+  it('signs an account out everywhere else when its password is changed, not when its first is set, and nobody else', async () => {
+    const [here, phone, bob] = [new Browser(server.port), new Browser(server.port), new Browser(server.port)];
+    await here.signIn(ADA);
+    await phone.signIn(ADA);
+    await bob.signIn(BOB);
+    const names = async () => Promise.all([here, phone, bob].map(async (b) => ((await (await b.ask('/profile')).json()) as { name?: string }).name ?? null));
+    const set = async (password: string) => (await here.ask(PASSWORD_PATH, { password }, { method: 'PUT' })).status;
+    expect([await set('first one here'), await names()]).toEqual([204, ['Ada', 'Ada', 'Bob']]);
+    expect([await set('short'), await names()]).toEqual([400, ['Ada', 'Ada', 'Bob']]);
+    expect([await set('second one here'), await names()]).toEqual([204, ['Ada', null, 'Bob']]);
+  });
+
+  it('takes only so many tries of a password at one address in a day, wherever they come from', async () => {
+    const ada = new Browser(server.port);
+    await ada.signIn(ADA);
+    expect((await ada.ask(PASSWORD_PATH, { password: 'the right one' }, { method: 'PUT' })).status).toBe(204);
+    // Signing in is no guess: however often (a made-up account shared by everyone trying things out), it is not counted.
+    for (let i = 0; i <= PASSWORD_TRIES_A_DAY; i++) expect((await new Browser(server.port).ask(`${AUTH_PATH}/sign-in/email`, { email: 'ada@example.com', password: 'the right one' })).status).toBe(200);
+    for (let i = 0; i < PASSWORD_TRIES_A_DAY; i++) expect((await new Browser(server.port).ask(`${AUTH_PATH}/sign-in/email`, { email: 'ada@example.com', password: `guess ${i}` })).status).toBe(401);
+    const last = await new Browser(server.port).ask(`${AUTH_PATH}/sign-in/email`, { email: 'ada@example.com', password: 'the right one' });
+    expect([last.status, ((await last.json()) as { code?: string }).code]).toEqual([429, 'ADDRESS_LIMIT']);
   });
 
   it('does not send anyone signing in to another site afterwards', async () => {

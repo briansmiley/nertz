@@ -347,8 +347,8 @@ export interface RoomView {
   testing: boolean;
 }
 
-/** A way to sign in: with Google, or with a code sent to one's email. */
-export type Way = 'google' | 'email';
+/** A way to sign in: with Google, with a code sent to one's email, or with a password one has set signed in. */
+export type Way = 'google' | 'email' | 'password';
 
 /** The square of a picture that is shown of it: its top left corner, and how wide, in shares of the picture's shorter side (so the same at any size). */
 export type Crop = { x: number; y: number; side: number };
@@ -374,8 +374,12 @@ export interface Account {
   gap: PingGap;
   /** This server supports per-person notification bells. */
   bells?: true;
+  /** They have a password to sign in with. Said to them alone. */
+  password?: true;
   /** Which signing in of theirs it is (its id, good for nothing by itself), said to the window that asks who is signed in: the one it signs out. */
   session?: string;
+  /** The address they sign in with, said to that window too, and nowhere else. */
+  email?: string;
 }
 
 /** Who someone's Beacon pings, from all followers to those they follow back to nobody. */

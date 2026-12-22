@@ -69,7 +69,9 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   a name can be (`bartholomew`, `maximiliano`), and one none. To look at anything of accounts (pages, following,
   pictures, names at a table), sign in as one. On staging and previews they are there already (staging makes them at
   each boot, and a preview copies staging), and only they can be signed in as; locally, `npm run seed` makes them in
-  `data/` (again, afresh, any time), and anyone there can be. Never on production.
+  `data/` (again, afresh, any time), and anyone there can be. Never on production. Each also signs in on the ordinary
+  sign-in screen (email, then Use a password) as `<handle>@seed.test` with the password `seed` (shorter than anyone may set, so no real
+  account has it): `main@seed.test` is Main, as in the Home Screen app, which has no address bar to type `/dev/as/` in.
 - `?setup=<code>` in the address: like `?screen=`, the page opens a new table, with bots seated, and the round in play
   at once, laid out as the code says, so a table can be shared as a link. `?setup=10_nA`: ten at the table, every
   nertz pile topped by its four Aces (40 Aces to go down). The code:
@@ -880,7 +882,7 @@ server/   Node http + ws
   index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list) and /tables/<code> (whether an invite link's table is there), /api/auth, /profile, /stats and /stats/<handle>
   db.ts         what outlives the process: the one SQLite file, and the tables of ours in it
   forget.ts     what goes with an account, both as it goes and at the next boot
-  accounts.ts   signing in with Google or a code by email (Better Auth): the only file that knows how
+  accounts.ts   signing in with Google, a code by email or a password (Better Auth): the only file that knows how
   profile.ts    /profile: one's own name to go by, and one's account deleted
   stats.ts      /stats: one's own record; /stats/<handle>: someone's page, their record and yours against them
   rounds.ts     every round played to its end, kept; one person's record of them, and how they have done against another
@@ -996,7 +998,8 @@ Deploy in Actions on the latest commit of the branch.
   `main`; before then, run it by hand from the Actions tab.)
 - Staging has made-up accounts to try things out with (server/seed.ts), made afresh at each of its boots (`SEED=1`,
   `deploy.yml`), so every preview has them too: **https://nertz-pr-&lt;number&gt;.fly.dev/dev/as/main** (or staging's)
-  signs you in as Main, with a picture and people followed and following. There, `/dev/as/` signs in only as one of
+  signs you in as Main, with a picture and people followed and following (or, on the sign-in screen, email, Use a password, then
+  `main@seed.test` and `seed`; a preview gives them it back at boot, its copy having had every password taken out). There, `/dev/as/` signs in only as one of
   these, never as anyone real, and a handle someone real has stays theirs (the made-up one is `seed-<handle>`).
 - What does not work there: **Google sign-in** (Google only sends people back to redirect addresses registered in advance,
   and one cannot be registered per preview; sign in by emailed code instead, which needs `RESEND_API_KEY`).
@@ -1085,12 +1088,15 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
 Nobody has to sign in. At the top of the first page's pad, someone signed out is a **Guest** (a grey figure, and the
 word), with a **Sign in** button beside it, and writes the name they play under on the line below (one the browser
 remembers goes straight to it). Signing in
-is with Google or with a code sent to their email (two equal buttons; the email one opens in its place into the address
-and Send code), and they are then known across tables and visits. Signed in, their
-picture (or initial) and name take the Guest's place, and pressing them turns the pad over to their page: the name they go by and, under it, their page's address (`/u/<handle>`; both theirs to change, where they are written: a
-new handle is asked for with Set or Enter, which says Taken, or Failed, when it is not had), a **Private** switch at the end of the name's line,
-their record over the rounds they played
-signed in, deleting their account at the foot on the left and signing out on the right. The pad turns over like a card,
+is with Google or with their email (two equal buttons; the email one opens in its place into the address and Send code,
+or, by Use a password under it, the address and the password: it opens at the password in a browser where one was last signed in with, or set).
+Someone who has just signed in with a code and has no password is offered one, in a highlighted line on their page. They are then known across tables and visits. Signed in, their
+picture (or initial) and name take the Guest's place, and pressing them turns the pad over to their page: the name they go by and, under it, their page's address (`/u/<handle>`), their record over the rounds they played
+signed in, and signing out. The pencil in its corner puts what is theirs to change in the record's place, until Done: their
+picture, their name, their page's address (a new one is asked for with Set, Enter or Done, and says Taken, or Failed, when it is
+not had), their email (a code is sent to the one it is, then one to the new one, and each typed back; the old one is told. Someone who can no longer reach theirs has to ask an admin), their password (changing it signs them out
+everywhere else; one typed is set by Done too, and Done waits for whatever it keeps, and stays if any of it could not be), a **Private** switch, and deleting their account. A changed email stays changed when they next sign in with
+Google, which goes by the Google account and not its address. The pad turns over like a card,
 to their page or the way in and back again: going deeper (the way in, your page, a list or a real game on it, a player
 off one) its right edge lifts and it turns over to the left, and back out it turns the other way, the browser's back
 too; from Following to Followers, as deep, the other list simply comes up (and with reduced motion, any other side does). Turned to their page,
@@ -1292,14 +1298,17 @@ email address is one account whichever way someone comes in: Google's word for a
 proof of it. A code is six digits, good for ten minutes and three tries, kept hashed, and asked for at most three times a
 minute from one place; any one address is sent eight a day at most, whoever asks (`CODES_A_DAY`), which caps the guesses
 at it from everywhere together. A code Resend will not take is said to be unsent (502), and does not count. An account
-made by email takes no name or picture from the request that makes it: only Google's are kept.
+made by email takes no name or picture from the request that makes it: only Google's are kept. A password (Better Auth's
+email and password, its hash in its `account` table) makes no account: someone signed in sets one on their page, and
+signs in with it from then on; tries are limited by place and, like codes, by address, where only wrong ones count
+(`PASSWORD_TRIES_A_DAY`).
 
 Accounts are **off unless set up**. With any of the settings below missing, `/api/auth` answers 404, and the client
 takes that to mean there is no signing in and shows nothing about it. The same with no database, or if accounts cannot
 be opened: the game runs without them, and the log says why (`accounts are off: ...`).
 
-Of someone signed in with Google, the name, email address and picture Google has are kept, taken afresh each time they
-sign in (the picture is put up as theirs the first time only, unless they have put up one of their own, and is theirs to change or take down); of someone signed in by email, the address. Nothing else: not the address or browser they signed in from, and not Google's tokens for their account
+Of someone signed in with Google, the name, email address and picture Google has are kept, the name and picture taken afresh
+each time they sign in, the address only the first (it is theirs to change) (the picture is put up as theirs the first time only, unless they have put up one of their own, and is theirs to change or take down); of someone signed in by email, the address. Nothing else: not the address or browser they signed in from, and not Google's tokens for their account
 (`public/privacy.html` says so, to them).
 
 To turn them on (names as in `.env.example`; on Fly, `fly secrets set NAME=value -a <app>`, once per app):
