@@ -836,6 +836,18 @@ describe('table layout', () => {
     }
   });
 
+  it("spreads each card of the wash out to a sorted pile's size and keeps it so until it lies on its pile, on the felt or on a cleared table", () => {
+    for (const [W, H, n] of [[1924, 1019, 4], [1280, 800, 5], [393, 852, 4], [852, 393, 4]] as const) {
+      const game = played(inPlay(seats(n), lcg(11)));
+      const plan = planFinale(computeLayout(W, H, game, 0, { stage: 'sort' }), game);
+      const end = plan.sortAt + sortMs(n) + 2000;
+      // (From when the last card, out of the tray, has spread out.)
+      for (let t = trayAt + 1500; t < end; t += 97) {
+        for (const [mv, , , , size] of frameAt(plan, 'sort', t, trayAt).cards) expect(size, `${W}x${H} ${n}: card ${mv.id} at ${t}`).toBeCloseTo(plan.scale, 9);
+      }
+    }
+  });
+
   it('draws only what has changed from one frame of the wash to the next, and never leaves a stale card: nothing while it lies still, one card for each that lands on its pile', () => {
     const game = played(inPlay(seats(6), lcg(11)));
     const k = 2;
