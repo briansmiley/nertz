@@ -296,6 +296,8 @@ export const CHANGE_BURST = 30;
 /** The largest frame a client may send. Each message is bounded field by field in `parseClientMsg`; this is room for a voice offer in one message. */
 export const MAX_MESSAGE_BYTES = 16_384;
 export const MAX_NAME_LENGTH = 20;
+/** The shortest password one may set to sign in with (server/accounts.ts). */
+export const MIN_PASSWORD_LENGTH = 8;
 export const MIN_PLAYERS = 2;
 /** Beyond the seats, this many more may be in the room to watch (and wait for a seat). */
 export const MAX_WATCHERS = 20;

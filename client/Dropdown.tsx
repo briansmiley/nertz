@@ -1,6 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useDismiss } from './dismiss';
 
+/** The top and bottom of what `el` can be seen in: the window, or what it scrolls in, where that ends sooner. */
+function seenIn(el: HTMLElement): [top: number, bottom: number] {
+  for (let at = el.parentElement; at; at = at.parentElement) {
+    if (!/auto|scroll/.test(getComputedStyle(at).overflowY) || at.scrollHeight <= at.clientHeight) continue;
+    const { top, bottom } = at.getBoundingClientRect();
+    return [Math.max(0, top), Math.min(innerHeight, bottom)];
+  }
+  return [0, innerHeight];
+}
+
 /**
  * One of a few choices. The one chosen; pressed, all of them on a slip over what is under it (above it where there is
  * no room below; where there is room on neither side, the side with more, scrolling), put away by choosing, by Esc, or
@@ -40,8 +50,9 @@ export function Dropdown<T extends string>({
     const { top, bottom } = shown.current!.getBoundingClientRect();
     const el = list.current!;
     const tall = el.scrollHeight;
-    const below = innerHeight - bottom - 8;
-    const above = top - 8;
+    const [from, to] = seenIn(here.current!);
+    const below = to - bottom - 8;
+    const above = top - from - 8;
     const fits = below >= tall || above >= tall;
     setUp(below < tall && (fits || above > below));
     // Room on neither side (a phone on its side): the side with more, the list scrolling within it to the one chosen.
@@ -68,7 +79,8 @@ export function Dropdown<T extends string>({
     if (e.key === 'Tab') return shut(); // (and the Tab goes on from the button)
     const items = [...list.current!.querySelectorAll<HTMLElement>('[role="option"]')];
     const at = items.indexOf(document.activeElement as HTMLElement);
-    const moves: Record<string, number | undefined> = { ArrowDown: Math.min(at + 1, items.length - 1), ArrowUp: Math.max(at - 1, 0), Home: 0, End: items.length - 1 };
+    const [next, before] = [Math.min(at + 1, items.length - 1), Math.max(at - 1, 0)];
+    const moves: Record<string, number | undefined> = { ArrowDown: next, ArrowRight: next, ArrowUp: before, ArrowLeft: before, Home: 0, End: items.length - 1 };
     const to = moves[e.key];
     if (to === undefined && e.key !== 'Escape') return;
     e.preventDefault();

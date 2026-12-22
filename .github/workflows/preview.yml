@@ -105,6 +105,15 @@ jobs:
           if ! jq -e 'any(.[]?; .name == "AUTH_SECRET")' <<< "$secrets" > /dev/null; then
             set -- "$@" AUTH_SECRET="$(openssl rand -hex 32)"
           fi
+          # Beacon's pings (server/beacon.ts): a pair of VAPID keys of the preview's own, made once like AUTH_SECRET, so a
+          # browser that took its pings goes on taking them across pushes. A P-256 pair as web-push reads it: the
+          # private key's 32 bytes and the public point's 65, each in base64url.
+          if ! jq -e 'any(.[]?; .name == "VAPID_PRIVATE_KEY")' <<< "$secrets" > /dev/null; then
+            b64url() { base64 | tr -d '\n=' | tr '+/' '-_'; }
+            pair=$(openssl ecparam -name prime256v1 -genkey -noout)
+            set -- "$@" VAPID_PRIVATE_KEY="$(openssl ec -outform DER <<< "$pair" 2> /dev/null | tail -c +8 | head -c 32 | b64url)"
+            set -- "$@" VAPID_PUBLIC_KEY="$(openssl ec -pubout -outform DER <<< "$pair" 2> /dev/null | tail -c 65 | b64url)"
+          fi
           if jq -e 'any(.[]?; .name == "UNSEEDED")' <<< "$secrets" > /dev/null; then echo "unseeded=true" >> "$GITHUB_OUTPUT"; fi
           # TESTING comes with the deploy (below), as on staging; an older preview has it as a secret, taken off once.
           if jq -e 'any(.[]?; .name == "TESTING")' <<< "$secrets" > /dev/null; then

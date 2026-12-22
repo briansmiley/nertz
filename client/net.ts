@@ -520,7 +520,7 @@ function peek(screen = false): void {
 function rest(): void {
   const room = state.get().room;
   if (!session?.local || typeof document === 'undefined' || document.visibilityState !== 'hidden') return;
-  if (room?.game && isLive(room.game) && !room.paused) pause(true);
+  if (room?.game && isLive(room.game) && (!room.paused || room.paused.resuming)) pause(true); // (counting back in from a pause, too)
 }
 // Back in front: at a table, is the line still up (`probe`)? At none, is this page still the server's build (`peek`)?
 if (typeof document !== 'undefined')

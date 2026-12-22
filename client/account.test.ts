@@ -21,7 +21,7 @@ describe('who the server says is signed in', () => {
   });
 
   it('is nobody signed in for only the ways in, with the ways it names; or for a 401, as a server from before says it', () => {
-    expect(read(200, { ways: ['google', 'email'] })).toEqual({ ways: ['google', 'email'] });
+    expect(read(200, { ways: ['google', 'email', 'password'] })).toEqual({ ways: ['google', 'email', 'password'] });
     expect(read(200, { ways: ['email', 'carrier pigeon'] })).toEqual({ ways: ['email'] });
     expect(read(200, { ways: [] })).toBe('off'); // (no way in named: nothing to offer)
     expect(read(401, { ways: ['google', 'email'] })).toEqual({ ways: ['google', 'email'] });
@@ -30,7 +30,7 @@ describe('who the server says is signed in', () => {
   });
 
   it('tells who is signed in from the ways in', () => {
-    const ada = { id: 'u1', name: 'Ada', picture: null, handle: '0123456789abcdef', private: false, beacon: 'off' as const };
+    const ada = { id: 'u1', name: 'Ada', picture: null, handle: '0123456789abcdef', private: false, beacon: 'off' as const, gap: 0 as const };
     expect(signedIn(ada)).toBe(ada);
     expect(waysIn(ada)).toBeNull();
     expect(signedIn({ ways: ['email'] })).toBeNull();
@@ -41,13 +41,15 @@ describe('who the server says is signed in', () => {
 
   it('is whoever the profile is', () => {
     const handle = '0123456789abcdef';
-    expect(read(200, { id: 'u1', name: 'Ada', handle, private: false, extra: 'x' })).toEqual({ id: 'u1', name: 'Ada', picture: null, handle, private: false, beacon: 'off' });
+    expect(read(200, { id: 'u1', name: 'Ada', handle, private: false, extra: 'x' })).toEqual({ id: 'u1', name: 'Ada', picture: null, handle, private: false, beacon: 'off', gap: 0 });
     expect(read(200, { id: 'u1', name: 'Ada', handle, private: true })).toMatchObject({ private: true });
     expect(read(200, { id: 'u1', name: 'Ada', handle, private: 'yes' })).toMatchObject({ private: false }); // (only a yes that is one)
     expect(read(200, { id: 'u1', name: 'Ada', picture: '/pictures/0123456789abcdef.webp', handle })).toMatchObject({ picture: '/pictures/0123456789abcdef.webp' });
     expect(read(200, { id: 'u1', name: 'Ada', picture: 'https://evil.example/me.webp', handle })).toMatchObject({ picture: null }); // (only ever one of ours)
-    expect(read(200, { id: 'u1', name: 'Ada', handle })).toEqual({ id: 'u1', name: 'Ada', picture: null, handle, private: false, beacon: 'off' });
-    expect(read(200, { id: 'u1', name: null, handle })).toEqual({ id: 'u1', name: null, picture: null, handle, private: false, beacon: 'off' });
+    expect(read(200, { id: 'u1', name: 'Ada', handle })).toEqual({ id: 'u1', name: 'Ada', picture: null, handle, private: false, beacon: 'off', gap: 0 });
+    expect(read(200, { id: 'u1', name: 'Ada', handle, password: true })).toMatchObject({ password: true });
+    expect(read(200, { id: 'u1', name: 'Ada', handle, password: 'hunter2' })).not.toHaveProperty('password');
+    expect(read(200, { id: 'u1', name: null, handle })).toEqual({ id: 'u1', name: null, picture: null, handle, private: false, beacon: 'off', gap: 0 });
     expect(read(200, { id: 'u1', name: 'Ada', image: null })).toBe('off'); // (no page: not a profile)
     expect(read(200, { id: 'u1', name: 'Ada', handle, admin: true })).toMatchObject({ admin: true });
     expect(read(200, { id: 'u1', name: 'Ada', handle, admin: 'yes' })).not.toHaveProperty('admin'); // (only a yes that is one)
@@ -206,8 +208,8 @@ describe('signed out here while offline, and back online', () => {
 });
 
 describe('the record the server says is theirs', () => {
-  const record = { rounds: 42, contested: 41, won: 17, nertz: 9, points: 261, bestPoints: 23, cards: 1010, bestCards: 38, nertzLeft: 210, ahead: 0.62, snipes: 31, sniped: 12 };
-  const none = { rounds: 0, contested: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, bestCards: null, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 };
+  const record = { rounds: 42, contested: 41, won: 17, nertz: 9, points: 261, bestPoints: 23, cards: 1010, nertzLeft: 210, ahead: 0.62, snipes: 31, sniped: 12 };
+  const none = { rounds: 0, contested: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 };
 
   it('is what it says, and nothing else it may have sent along', () => {
     expect(readStats(200, { ...record, extra: 'x' })).toEqual(record);
@@ -232,7 +234,7 @@ describe('the record the server says is theirs', () => {
 });
 
 describe("someone's page, as the server says it", () => {
-  const stats = { rounds: 3, contested: 3, won: 2, nertz: 0, points: 12, bestPoints: 9, cards: 30, bestCards: 14, nertzLeft: 6, ahead: 0.5, snipes: 1, sniped: 2 };
+  const stats = { rounds: 3, contested: 3, won: 2, nertz: 0, points: 12, bestPoints: 9, cards: 30, nertzLeft: 6, ahead: 0.5, snipes: 1, sniped: 2 };
   const versus = { contested: 2, won: 1, tied: 1, edge: 0.5, points: 10, theirs: 4, snipes: 0, sniped: 0 };
 
   it('is their name, their record and yours against them; on your own, nobody to be against', () => {
@@ -326,7 +328,7 @@ describe('a signing in that has ended (signed out in another window, or the cook
       if (url === PROFILE_PATH && init.method === 'PUT') {
         asked.push(JSON.parse(String(init.body)).beacon);
         await held;
-        return new Response(JSON.stringify({ ...you, beacon: 'off' }));
+        return new Response(JSON.stringify({ ...you, beacon: 'off', gap: 0 }));
       }
       return new Response(JSON.stringify({ ...you, id: 'u2', handle: 'bob' }));
     });
@@ -864,7 +866,7 @@ describe('what the server really answers (server/rounds.ts), as it comes over th
 
 describe('who sits down, on the first page', () => {
   const ways = { ways: ['google', 'email'] } as const;
-  const named = { id: 'u', name: 'Ada', picture: null, handle: '0123456789abcdef', private: false, beacon: 'off' as const };
+  const named = { id: 'u', name: 'Ada', picture: null, handle: '0123456789abcdef', private: false, beacon: 'off' as const, gap: 0 as const };
   it('signed in with a name: you; signed in without one: a name to write', () => {
     expect(sitter(named, false)).toBe('you');
     expect(sitter({ ...named, name: null }, false)).toBe('name');

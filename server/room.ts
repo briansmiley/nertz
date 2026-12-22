@@ -127,7 +127,7 @@ interface Player {
 /** The server stopping for an update, or a server back with the table once it is over (`Pause`). */
 type UpdatePause = Extract<Pause, { by: 'update' }>;
 /** Who paused the round in play, as the room knows it: `Pause`, with the player themself. */
-type Paused = { by: 'player'; player: Player } | UpdatePause;
+type Paused = ({ by: 'player'; player: Player } | UpdatePause) & Pick<Pause, 'resuming'>;
 
 /**
  * What `was` becomes when the player (or, for a bot, whoever deals) says `to`; `was` itself if that changes nothing.
@@ -412,9 +412,9 @@ export class Room {
   private keeping = false;
   /**
    * The timer of the round's timed status, while one runs, and when it is up (ms epoch): the deal (`dealing`), the
-   * "1, 2, 3" (`countdown`) or the wait for held cards once Nertz is called (`grace`); the status says which. Each is
-   * set on the way into its status (`timeRound`, which calls off whatever ran before) and is gone on the way out: it
-   * fired, or the round was dealt anew or is over.
+   * "1, 2, 3" (`countdown`) or the wait for held cards once Nertz is called (`grace`); the status says which; or, in
+   * play, the count back in from a pause (`Pause.resuming`). Each is set on the way into its status (`timeRound`, which
+   * calls off whatever ran before) and is gone on the way out: it fired, or the round was dealt anew or is over.
    */
   private roundTimer: { handle: Later; endsAt: number; fn: () => void } | null = null;
   /** Within the grace after a call, the end of its wait to be heard (`hearMs`): set with the round timer, and called off with it. */
@@ -579,6 +579,15 @@ export class Room {
   calls(account: string): string | null {
     const who = this.present(account);
     return who && !who.account!.private && !this.unlisted && freeSeats(this.seats) > 0 ? who.name : null;
+  }
+
+  /** Everyone here whose followers may be called to this table (`calls`), each once: by their account and the name they go by here. */
+  callers(): { account: string; name: string }[] {
+    const ids = new Set(this.players.flatMap((p) => (p.account ? [p.account.id] : [])));
+    return [...ids].flatMap((account) => {
+      const name = this.calls(account);
+      return name === null ? [] : [{ account, name }];
+    });
   }
 
   /** Whoever is signed in as `account` here just now: seated or watching, with a window open. */
@@ -1194,7 +1203,7 @@ export class Room {
     // it, as anyone in the round does. A round with someone of its own still here goes on.
     const ours = this.players.filter((p) => !p.bot && this.inRound(p));
     const waitsFor = ours.some((p) => p.conn) ? undefined : ours[0];
-    if (waitsFor && !this.pausedBy && isLive(this.state)) this.stopPlay({ by: 'player', player: waitsFor });
+    if (waitsFor && (!this.pausedBy || this.pausedBy.resuming) && isLive(this.state)) this.stopPlay({ by: 'player', player: waitsFor });
     // Who has a say in its votes: whoever plays it and is here (not anyone away, standing, or up from their cards). A
     // bot goes along with ending it. And the table is jammed when no hand that is played (here or away) can get
     // anywhere: cards lying where someone got up from them will never be moved, nor will a standing player's be unless
@@ -1262,22 +1271,31 @@ export class Room {
   }
 
   /**
-   * Anyone in the round may pause it while it is being played (not once Nertz is called). Cards in hand go back, and
-   * the bots stop. Anyone in the round unpauses it, and so does the host, who may be watching.
+   * Anyone in the round may pause it while it is being played (not once Nertz is called), and again as it counts back
+   * in. Cards in hand go back, and the bots stop. Anyone in the round unpauses it, and so does the host, who may be
+   * watching: it counts back in as play opens (`START_MS`, with no word), still paused, and then play goes on.
    */
   private pause(player: Player, on: boolean): void {
     if (!this.state || !(this.inRound(player) || (!on && player === this.host))) return;
     if (on) {
-      if (this.pausedBy || !isLive(this.state)) return;
+      if ((this.pausedBy && !this.pausedBy.resuming) || !isLive(this.state)) return;
       this.stopPlay({ by: 'player', player });
     } else {
-      if (!this.pausedBy) return;
-      this.pausedBy = null;
-      this.note(null, { k: 'resumed' });
-      this.playingSince = Date.now();
-      this.quiet();
-      for (const p of this.players) if (p.bot && this.inRound(p)) this.wake(p);
+      if (!this.pausedBy || this.pausedBy.resuming) return;
+      this.pausedBy = { ...this.pausedBy, resuming: true };
+      this.timeRound(START_MS, () => this.resumed());
     }
+    this.changed();
+  }
+
+  /** The count back in from a pause is done: play goes on, and the round's clock, its quiet and the bots with it. */
+  private resumed(): void {
+    if (this.phase !== 'playing' || !this.pausedBy?.resuming) return;
+    this.pausedBy = null;
+    this.note(null, { k: 'resumed' });
+    this.playingSince = Date.now();
+    this.quiet();
+    for (const p of this.players) if (p.bot && this.inRound(p)) this.wake(p);
     this.changed();
   }
 
@@ -1308,9 +1326,10 @@ export class Room {
 
   /** The one way a round being played is paused, by `by`: its clock stops, cards in hand go back, and the bots wait (and the groups in flight, which go by that clock). */
   private stopPlay(by: Paused): void {
+    if (this.pausedBy) this.stopRoundTimer(); // (paused already, and counting back in, maybe: the count is called off)
+    else this.note(by.by === 'player' ? by.player : null, { k: 'paused' });
     this.pausedBy = by;
     this.stopClock();
-    this.note(by.by === 'player' ? by.player : null, { k: 'paused' });
     this.quiet(); // (paused: called off)
     for (const p of this.players) this.letGo(p);
     this.stopBots();
@@ -2070,7 +2089,7 @@ export class Room {
       game,
       timerMs: this.roundTimer ? Math.max(0, this.roundTimer.endsAt - this.tableMs()) : null,
       clock: this.played === null ? null : { ms: this.playedMs(), running: this.playingSince !== null, ...(this.pace !== 1 && { pace: this.pace }) },
-      paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
+      paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id, ...(this.pausedBy.resuming && { resuming: true as const }) } : this.pausedBy,
       rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))).map(told(you)), // (what this connection has not had, and always the latest)
       testing: this.testing(),
     };

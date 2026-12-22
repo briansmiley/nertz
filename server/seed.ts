@@ -3,8 +3,11 @@
 // database and pictures (.github/workflows/preview.yml): Main, and others around them,
 // each with a picture or not, a page anyone's or theirs alone, a name short or as long as a name can be, or none, and
 // who follows whom: Main follows most of them, and many follow Main, not all of them followed back. Signed in as any of
-// them at `/dev/as/<handle>` (server/index.ts). Made again from nothing each time: every account here, and only these,
+// them at `/dev/as/<handle>` (server/index.ts), or on the sign-in screen with `<handle>@seed.test` and SEED_PASSWORD (Use a password): it is
+// no secret, and is only ever these accounts' (shorter than anyone may set, so no real account can have it), given only
+// where `/dev/as/` signs in as them. Made again from nothing each time: every account here, and only these,
 // is `seed-<handle>`, and nothing else in the database is touched. A handle someone real has already is left theirs: the one made here is then `seed-<handle>`.
+import { hashPassword } from 'better-auth/crypto';
 import sharp from 'sharp';
 import { transaction, type Db } from './db';
 import type { Crop } from '../shared/types';
@@ -12,6 +15,9 @@ import type { Pictures } from './pictures';
 
 /** Whose account `npm run seed` signs you in as first, and whom the follows are about. */
 export const MAIN = 'main';
+
+/** The password each account here signs in with, at `<handle>@seed.test`: shorter than MIN_PASSWORD_LENGTH, so no real account can be given it. */
+export const SEED_PASSWORD = 'seed';
 
 export interface Seeded {
   handle: string;
@@ -96,6 +102,7 @@ export async function seed(db: Db, pictures: Pictures): Promise<string> {
     for (const sql of [
       "delete from follow where account like 'seed-%' or followed like 'seed-%'",
       "delete from session where userId like 'seed-%'",
+      "delete from account where userId like 'seed-%'",
       "delete from profile where account like 'seed-%'",
       `delete from "user" where id like 'seed-%'`,
     ])
@@ -116,6 +123,20 @@ export async function seed(db: Db, pictures: Pictures): Promise<string> {
     // And a few among the others, so that Main is not the only one anyone follows.
     for (const [a, b] of [['rosie', 'aella'], ['aella', 'rosie'], ['drake', 'becca'], ['jen', 'rosie'], ['kai', 'yuki']] as const) follow.run(idOf(a), idOf(b));
   });
+  await givePasswords(db);
   for (const { picture } of had) pictures.remove(picture);
   return (db.prepare('select handle from profile where account = ?').get(idOf(MAIN)) as { handle: string }).handle;
+}
+
+/**
+ * Gives each account made here, and nobody else, SEED_PASSWORD, afresh: by the seed, and at a preview's boot, whose copy
+ * of them has had it taken with everyone's (.github/workflows/preview.yml).
+ */
+export async function givePasswords(db: Db): Promise<void> {
+  const hash = await hashPassword(SEED_PASSWORD); // (as Better Auth hashes one set by anyone)
+  const now = new Date().toISOString();
+  transaction(db, () => {
+    db.prepare("delete from account where userId like 'seed-%'").run();
+    db.prepare(`insert into account (id, accountId, providerId, userId, password, createdAt, updatedAt) select id, id, 'credential', id, ?, ?, ? from "user" where id like 'seed-%'`).run(hash, now, now);
+  });
 }

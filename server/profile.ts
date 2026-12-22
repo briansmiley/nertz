@@ -2,13 +2,13 @@
 // one's page is), whether one's page is private, who one's Beacon pings, or one's deck style (any of them, together or not), DELETE the account; and at
 // PICTURE_PATH, PUT a picture of oneself (the image itself, as the body), GET its original or DELETE it; and at PEOPLE_PATH, GET who
 // one follows and who follows one, or at PEOPLE_PATH/<handle> PUT to follow whoever's page that is or DELETE to unfollow them; and at
-// PUSH_PATH, GET the key a browser subscribes to pings with, PUT this browser to take one's pings, or DELETE it; and at SESSION_PATH, DELETE the signing in. With the
+// PUSH_PATH, GET the key a browser subscribes to pings with, PUT this browser to take one's pings, or DELETE it; and at VOUCH_PATH, PUT what says it is oneself (`vouch`), before, at PASSWORD_PATH, PUT one's password, or at EMAIL_PATH, PUT what changes one's address, a step at a time (`email`); and at SESSION_PATH, DELETE the signing in. With the
 // account goes everything kept as theirs, their picture and who they follow too (and who follows them); the rounds they played and the reports they sent stay, as nobody's.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { PEOPLE_PATH, PICTURE_PATH, PUSH_PATH, SESSION_PATH } from '../shared/paths';
+import { EMAIL_PATH, PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PUSH_PATH, SESSION_PATH, VOUCH_PATH } from '../shared/paths';
 import { cleanName, handleOf, parseDeckStyle } from '../shared/protocol';
-import { BEACONS, type Account, type Beacon, type Crop, type Device, type Person } from '../shared/types';
-import type { Accounts } from './accounts';
+import { BEACONS, PING_GAPS, type Account, type Beacon, type Change, type Crop, type Device, type Person } from '../shared/types';
+import type { Accounts, NotAsked, NotSet, NotTaken } from './accounts';
 import { json, preamble, readUpTo, TOO_BIG } from './http';
 import { MAX_SENT_BYTES, pictureAt, type Pictures } from './pictures';
 import { transaction, type Db } from './db';
@@ -82,13 +82,16 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     }
     if (path === PICTURE_PATH) return picture(req, res);
     if (path === PUSH_PATH) return push(req, res);
+    if (path === VOUCH_PATH) return vouch(req, res);
+    if (path === PASSWORD_PATH) return password(req, res);
+    if (path === EMAIL_PATH) return email(req, res);
     if (path === PEOPLE_PATH || path.startsWith(`${PEOPLE_PATH}/`)) return people(req, res, path);
     // (Who is signed in, asked by a window to know whose it is: anyone may. Nobody is an answer, not a refusal, so a
     // guest's every page load does not log an error: the ways in there are. And whoever it is was here just now: they stay signed in from now.)
     if ((req.method ?? 'GET') === 'GET') {
       const { as, cookies } = await accounts.comeBack(req.headers);
       if (cookies.length) res.setHeader('set-cookie', cookies);
-      return json(res, 200, as ? { ...profile(as.account), session: as.session } : { ways: accounts.ways });
+      return json(res, 200, as ? { ...profile(as.account), session: as.session, email: as.email } : { ways: accounts.ways });
     }
     const asker = await who(req, res, ['GET', 'PUT', 'DELETE']);
     if (!asker) return;
@@ -97,16 +100,17 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       if (!sent) return;
       const { said, me } = sent;
       // What is said is changed, and nothing else: a name, cleaned and not empty; a handle, in any case (kept in lower);
-      // whether the page is private, yes or no; who one's Beacon pings; one's deck style. A handle that is someone else's, or the site's, is 409, and then
+      // whether the page is private, yes or no; who one's Beacon pings; how far apart the pings one is sent are; one's deck style. A handle that is someone else's, or the site's, is 409, and then
       // nothing is changed. The one it had is free from then on, and its old links lead nowhere.
-      const { name: raw, handle: asked, private: hidden, beacon, deckStyle: chosen, id } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown; beacon?: unknown; deckStyle?: unknown; id?: unknown };
+      const { name: raw, handle: asked, private: hidden, beacon, gap: apart, deckStyle: chosen, id } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown; beacon?: unknown; gap?: unknown; deckStyle?: unknown; id?: unknown };
       if (id !== undefined && id !== me.id) return void nobody(res); // (a window from before AS_HEADER says whose deck style it is so)
       const name = raw === undefined ? undefined : typeof raw === 'string' ? cleanName(raw) : '';
       const handle = asked === undefined ? undefined : typeof asked === 'string' ? handleOf(asked) : null;
       const deckStyle = chosen === undefined ? undefined : parseDeckStyle(chosen);
       const lit = (v: unknown): v is Beacon | undefined => v === undefined || BEACONS.some((b) => b === v);
+      const gap = apart === undefined ? undefined : (PING_GAPS.find((g) => g === apart) ?? null);
       const shown = name !== undefined || handle !== undefined || hidden !== undefined;
-      if (name === '' || handle === null || (hidden !== undefined && typeof hidden !== 'boolean') || !lit(beacon) || deckStyle === null || (!shown && beacon === undefined && deckStyle === undefined)) return json(res, 400, null);
+      if (name === '' || handle === null || (hidden !== undefined && typeof hidden !== 'boolean') || !lit(beacon) || gap === null || deckStyle === null || (!shown && beacon === undefined && gap === undefined && deckStyle === undefined)) return json(res, 400, null);
       // (A name taken first can move the page too: to the name's, where the handle was only the one made for it.)
       if (handle !== undefined && !accounts.rehandle(me.id, handle)) return json(res, 409, null);
       const now: Account = { ...me, ...(handle !== undefined && { handle }) };
@@ -114,6 +118,7 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       if (hidden !== undefined) (accounts.setPrivate(me.id, hidden), (now.private = hidden));
       if (deckStyle !== undefined) (accounts.setDeckStyle(me.id, deckStyle), (now.deckStyle = deckStyle));
       if (beacon !== undefined) (accounts.setBeacon(me.id, beacon), (now.beacon = beacon));
+      if (gap !== undefined) (accounts.setGap(me.id, gap), (now.gap = gap));
       if (shown) changed(now); // (the tables keep nothing of an account's Beacon or deck style: a window tells its own the look of its cards)
       return json(res, 200, profile(now));
     }
@@ -180,6 +185,52 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     const known = list.map((person) => ({ ...person, bell: pushKey ? person.bell : undefined, table: (person.handle && tableOf?.(person.id)) || null }));
     const people: Person[] = known.map(({ id, ...person }) => person);
     json(res, 200, people);
+  }
+
+  /** What came of a step in changing how one signs in: done, 204; else why not, as `said`. */
+  function answer(res: ServerResponse, said: NotAsked | NotTaken | NotSet | null): void {
+    if (said) return json(res, { bad: 400, wrong: 400, spent: 403, lapsed: 403, enough: 429, unsent: 502 }[said], { said });
+    res.writeHead(204, { 'cache-control': 'no-store' }).end();
+  }
+
+  /** What is PUT by whoever is signed in, and which signing in of theirs it is: null, and answered, for none. */
+  async function put(req: IncomingMessage, res: ServerResponse): Promise<{ as: { account: Account; session: string }; said: Record<string, unknown> } | null> {
+    const asker = await who(req, res, ['PUT']);
+    const sent = asker && (await body(req, res, asker, MAX_BODY_BYTES));
+    return sent && { as: { account: sent.me, session: session(req) }, said: (sent.said ?? {}) as Record<string, unknown> };
+  }
+  function text(v: unknown): v is string | undefined {
+    return v === undefined || typeof v === 'string';
+  }
+
+  /** That it is them (server/accounts.ts `vouch`): `{ change, password }` says the one they have; `{ change }` has a code sent to their address, and `{ code }` says it. */
+  async function vouch(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const sent = await put(req, res);
+    if (!sent) return;
+    const { as, said: { change: asked, password, code } } = sent;
+    const { byPassword, send, byCode } = accounts.vouch;
+    if (typeof code === 'string') return answer(res, await byCode(as, code));
+    const change = (['email', 'password'] satisfies Change[]).find((c) => c === asked);
+    if (!change || code !== undefined || !text(password)) return answer(res, 'bad');
+    answer(res, await (password === undefined ? send(as, change) : byPassword(as, change, password)));
+  }
+
+  /** Another address to sign in with, once vouched for (server/accounts.ts `changeEmail`): `{ email }` has a code sent to it, and `{ email, code }` changes it. */
+  async function email(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const sent = await put(req, res);
+    if (!sent) return;
+    const { as, said: { email, code } } = sent;
+    if (typeof email !== 'string' || !text(code)) return answer(res, 'bad');
+    const { ask, take } = accounts.changeEmail;
+    answer(res, await (code === undefined ? ask(as, req.headers, email) : take(as, req.headers, email, code)));
+  }
+
+  /** A password set (server/accounts.ts `setPassword`). */
+  async function password(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const sent = await put(req, res);
+    if (!sent) return;
+    const { as, said: { password } } = sent;
+    answer(res, typeof password === 'string' ? await accounts.setPassword(as, password) : 'bad');
   }
 
   /**

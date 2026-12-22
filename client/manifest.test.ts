@@ -5,14 +5,21 @@ import { expect, it } from 'vitest';
 
 const read = (file: string): string => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 
-/** The manifest the page links to once its inline script has run at `hostname`. */
-function manifestAt(hostname: string): string {
+/** The page's own elements, by id, once its inline script has run at `hostname`: the manifest it links to, and the name it goes by on an iPhone's home screen. */
+function pageAt(hostname: string): Record<string, { href: string; content: string }> {
   const html = read('index.html');
-  const links: Record<string, { href: string }> = { manifest: { href: /id="manifest" href="([^"]+)"/.exec(html)![1]! } };
-  const document = { getElementById: (id: string) => (links[id] ??= { href: '' }) };
+  const said = { manifest: { href: /id="manifest" href="([^"]+)"/.exec(html)![1]!, content: '' }, 'app-title': { href: '', content: /id="app-title" content="([^"]+)"/.exec(html)![1]! } };
+  const at: Record<string, { href: string; content: string }> = said;
+  const document = { getElementById: (id: string) => (at[id] ??= { href: '', content: '' }) };
   new Function('document', 'location', /<script>([\s\S]*?)<\/script>/.exec(html)![1]!)(document, { hostname });
-  return links.manifest!.href;
+  return at;
 }
+const manifestAt = (hostname: string): string => pageAt(hostname).manifest!.href;
+
+it('goes by where it is from on a home screen, anywhere but production', () => {
+  const named = (host: string) => pageAt(host)['app-title']!.content;
+  expect(['nertz.binarysmile.com', 'nertz.fly.dev', 'nertz-staging.fly.dev', 'nertz-staging.binarysmile.com', 'nertz-pr-583.fly.dev', 'localhost'].map(named)).toEqual(['Nertz', 'Nertz', 'Nertz staging', 'Nertz staging', 'Nertz 583', 'Nertz dev']);
+});
 
 it('is the one with the wrench anywhere but production', () => {
   for (const host of ['nertz.binarysmile.com', 'nertz.fly.dev']) expect(manifestAt(host)).toBe('/manifest.json');

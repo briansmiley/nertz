@@ -84,6 +84,18 @@ function useBeat(startMs: number | null): number {
   return beat;
 }
 
+/** The count back in from a pause (`Pause.resuming`), over the table still out of focus: the opening's numbers, smaller, and no word after them. */
+export function Resuming({ ms }: { ms: number | null }) {
+  const beat = useBeat(ms);
+  return beat ? (
+    <div className="opening resuming" role="status">
+      <b key={beat} className="beat">
+        {START_BEATS + 1 - beat}
+      </b>
+    </div>
+  ) : null;
+}
+
 /**
  * `at` is the middle of the table (the centre of the felt), in the table's own coordinates; `chat`, where the chat's
  * buttons stand (measured: fittings.ts). `onSeats`: for whoever deals, to lay the table's sheet over it; absent while it is up (and

@@ -27,6 +27,12 @@ export const SESSION_PATH = `${PROFILE_PATH}/session`;
 export const PEOPLE_PATH = `${PROFILE_PATH}/people`;
 /** Pings to this browser (server/profile.ts): `GET` the key to subscribe with, `PUT` a `Device` (of yours; or with the address it had, `was`, the same one moved), `DELETE` one. */
 export const PUSH_PATH = `${PROFILE_PATH}/push`;
+/** That it is you, before how you sign in is changed (server/profile.ts): `PUT` `{ change, password }`, the one you have; or `{ change }` to have a code sent to your address, and `{ code }` to say it. `change` is what is to be (`Change`), and all it is good for. */
+export const VOUCH_PATH = `${PROFILE_PATH}/vouch`;
+/** Your password to sign in with (server/profile.ts): `PUT` `{ password }`, in place of any you had, once vouched for. */
+export const PASSWORD_PATH = `${PROFILE_PATH}/password`;
+/** The address you sign in with (server/profile.ts): once vouched for, `PUT` `{ email }` to have a code sent to a new one and `{ email, code }` to change to it. */
+export const EMAIL_PATH = `${PROFILE_PATH}/email`;
 /** Where a picture is served from: `${PICTURES_PATH}/<id>.webp` (server/pictures.ts). */
 export const PICTURES_PATH = '/pictures';
 /** Feedback (server/feedback.ts). */
