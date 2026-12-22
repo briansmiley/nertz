@@ -51,6 +51,26 @@ How big cards come out in various windows, for the table in the README's "The ta
 
 Status: live
 
+## Drops
+
+Why a card did not land where it was let go (SMI-676). The game as `npm run dev` serves it, but for client/hand.ts,
+which is wrapped to write down every card let go: where the pointer was, then and at the last move, where the card was
+drawn, every pile and how far off it was, whether it would have taken the card, what the window did, and what changed
+just after. The game itself knows nothing of it. Kept in `data/drops.jsonl`, on this machine only.
+
+```sh
+npx tsx watch server/index.ts                 # as ever
+npx vite --config lab/drops/vite.config.ts    # and play at the address it says
+npx tsx lab/drops/show.ts 3C                  # the 3 of clubs; `back`: those put back; nothing: all; then how many
+```
+
+`/lab/drops/hitboxes.html`, at the same address: a card to drag about one pile, to see where letting go of it counts under
+a mouse. The game's own `dropTarget` decides. How the card is held and how far off it may be can be changed there. It
+leaves out the pile the card came from, which wins if it is nearer.
+
+Status: kept, for the next time a drop feels wrong. It wraps `decide` and reads `Hand` and `Scene`: a change to those may
+need one here.
+
 ## Language-model benchmark
 
 Plays bots driven by language models against each other and against the built-in bots, headless, on the engine, to
