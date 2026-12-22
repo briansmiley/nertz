@@ -398,12 +398,12 @@ export function readStats(status: number, body: unknown): Stats | null {
   const most = (n: unknown): n is number | null => n === null || whole(n);
   const share = (n: unknown): n is number | null => n === null || (typeof n === 'number' && n >= 0 && n <= 1);
   if (status !== 200 || !v) return null;
-  const { rounds, won, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped } = v;
-  if (!whole(rounds) || !whole(won) || !whole(nertz) || !whole(points) || !most(bestPoints) || !whole(cards) || !most(bestCards) || !whole(nertzLeft) || !share(ahead) || !whole(snipes) || !whole(sniped)) return null;
+  const { rounds, won, nertz, points, bestPoints, cards, nertzLeft, ahead, snipes, sniped } = v;
+  if (!whole(rounds) || !whole(won) || !whole(nertz) || !whole(points) || !most(bestPoints) || !whole(cards) || !whole(nertzLeft) || !share(ahead) || !whole(snipes) || !whole(sniped)) return null;
   // An older server did not say how many rounds had someone to beat.
   const contested = v.contested === undefined ? (ahead === null ? 0 : rounds) : v.contested;
   if (!whole(contested) || contested > rounds || won < 0 || won > contested) return null;
-  return { rounds, contested, won, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped };
+  return { rounds, contested, won, nertz, points, bestPoints, cards, nertzLeft, ahead, snipes, sniped };
 }
 
 /** How you have done against someone, as the server says it: null for an answer that is not that. */

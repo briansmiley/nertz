@@ -499,6 +499,11 @@ input.choosepicture {
   min-width: 0; /* (a figure wider than its share runs past it, rather than push the last of the line to the next) */
 }
 
+/* A record is three figures a line: its nine, three lines of three. (Against someone, four.) */
+.profile .stats > .record div {
+  flex-basis: 33.333%;
+}
+
 /* A long record or pair of snipes can take more than one place even at the least size. */
 .profile .stats > .record[data-wrap] div {
   min-width: max-content;

@@ -427,8 +427,8 @@
   }
 
   /* Your page there (and who you follow): the name and the fan a size down, holding only the room they need, and the
-     pad as wide as the rest of the line lets it be, up to 29rem; wide enough, your record goes to two lines of five,
-     each average over its best. The height pared to fit. (The way in, laid out as a page is, keeps the pad as it was.) */
+     pad as wide as the rest of the line lets it be, up to 29rem; wide enough, your record goes to two lines,
+     your average score over your best, and an odd last figure stands between the lines. The height pared to fit. (The way in, laid out as a page is, keeps the pad as it was.) */
   .home.ownpage {
     grid-template-columns: minmax(13rem, 1fr) minmax(0, 29rem);
     gap: 1rem;
@@ -469,6 +469,11 @@
       grid-auto-flow: column;
       justify-content: space-between;
       gap: 0.2rem 0.75rem;
+    }
+
+    .home .profile .stats > .record:not([data-wrap]) div:last-child:nth-child(odd) {
+      grid-row: span 2;
+      justify-content: center;
     }
   }
 }
