@@ -529,6 +529,7 @@ export function stage(from: Stage, to: Stage, sorts: readonly Sorting[]): void {
 function play(cue: Cue): void {
   switch (cue.k) {
     case 'deal':
+      uncount(); // (Restart round: whatever count it cut short)
       return dealBurst(cue.work, cue.late);
     case 'pickup':
       return pickup(cue.who);
