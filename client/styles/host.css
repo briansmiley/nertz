@@ -72,64 +72,83 @@ svg.host text {
   margin-left: -0.35rem;
 }
 
-/* A name with a slip to follow them and open their page (Seats.tsx, `Named`): written as any name is, underlined only
-   under the pointer or while its slip is open. */
-.page {
+/* A name with a row of icons to open (Seats.tsx, `Named`): written as any name is, underlined only under the pointer
+   or while its row is open. */
+.named {
   cursor: pointer;
 }
 
-.page:focus-visible,
-.page[aria-expanded='true'] {
+.named:focus-visible,
+.named[aria-expanded='true'] {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
   text-underline-offset: 0.2em;
 }
 
 @media (hover: hover) {
-  .page:hover {
+  .named:hover {
     text-decoration: underline;
     text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
     text-underline-offset: 0.2em;
   }
 }
 
-/* Its slip, put by it in the page (where, measured), over the sheets: Follow and the bell, and their page, in a line. */
-.pop.nameslip {
+/* Its row, put by it in the page (where, measured), on felt wherever it is: follow them (and the bell), their page,
+   and for whoever deals in a round, the eye and the ×. */
+.namerow {
   position: fixed;
   z-index: var(--z-slip);
-  right: auto;
-  bottom: auto;
-  font-weight: 400;
-}
-
-.pop.nameslip > div {
   display: flex;
-  align-items: center;
-  gap: 1rem;
+  gap: 2px;
+  padding: 0 3px;
+  border-radius: 99px;
+  background: var(--felt-dark);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
-.pop.nameslip .follow-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-
-.pop.nameslip .follow,
-.pop.nameslip a {
+.namerow .follow.small,
+.namerow .pageof,
+.namerow .standup,
+.namerow .unseat {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 26px;
+  margin: 0;
   padding: 0;
   border: 0;
   background: none;
-  font: 400 0.9rem/2rem var(--ui);
-  color: var(--ink-soft);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
-  text-underline-offset: 0.2em;
+  color: var(--chalk);
+  opacity: 0.9;
   cursor: pointer;
 }
 
+.namerow .pageof svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.namerow .unseat {
+  font-size: 22px;
+}
+
 @media (hover: hover) {
-  .pop.nameslip .follow:hover,
-  .pop.nameslip a:hover {
-    color: var(--ink);
+  .namerow .follow.small:hover,
+  .namerow .pageof:hover,
+  .namerow .standup:hover,
+  .namerow .unseat:hover {
+    opacity: 1;
+    color: var(--marigold);
   }
+}
+
+/* Their page laid over the table (Seats.tsx `PageOver`): over the corners and the chat, as the backs are. */
+.solo.over.pageover {
+  z-index: var(--z-picker);
 }

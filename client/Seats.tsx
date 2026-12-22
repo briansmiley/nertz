@@ -1,78 +1,130 @@
 // What the lobby's sheet and the score sheet both offer of the table's places: names, bots, standing up, those
 // watching, and the foot's tools.
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { plays } from '../shared/engine';
 import { signedIn, useAccount } from './account';
 import { cleanName, freeSeats, hasSeat, levelsFor, MAX_NAME_LENGTH, MAX_MEMBERS, MIN_PLAYERS } from '../shared/protocol';
 import type { BotLevel, PlayerView, RoomView } from '../shared/types';
 import { openAction, press, type ActionId } from './actions';
-import { useDismiss } from './dismiss';
+import { layOver } from './address';
+import { useDismiss, useModalFocus } from './dismiss';
 import { Dropdown, Pop } from './Dropdown';
 import { AskKick, AskStandUp, handsOn, NewHost } from './Host';
-import { Chair, Door, Eye, RobotPlus, Sit } from './icons';
-import { ICONS, useCovered } from './Menu';
+import { Chair, Door, Eye, PageOf, RobotPlus, Sit } from './icons';
+import { Back, ICONS, useCovered } from './Menu';
+import { Pad } from './Pad';
 import { addBot, nameBot, removeBot, sit, useReach } from './net';
-import { Follow, GuestMark } from './Profile';
+import { Follow, GuestMark, Theirs } from './Profile';
 
 /**
- * A name at the table, where you are told their page (someone else's, they and you signed in: `PlayerView.handle`, or
- * the line of someone who has left): pressed, a slip by it to follow them and open their page. The page opens in a tab
- * of its own, since this window shows nothing but the table while it is at one (view.ts). The slip is put straight into
- * the page (into the score sheet over a round, to be inside its keyboard trap), under the line where there is room and
- * over it where not, and put there again as the screen turns: a long name is cut short by its line, and would cut the
- * slip short too. It goes with their page (a private or deleted account).
+ * A name, where there is something to do about them: their page, where you are told it (someone else's, they and you
+ * signed in: `PlayerView.handle`, or the line of someone who has left), and in a round, for whoever deals, `hosts` (who
+ * the name is). Pressed, a row of icons by it: following them, their page, and for whoever deals the eye and the ×, each
+ * asked once more (the eye stands them up: not someone already up from them for good). The row is put straight into the
+ * page (into the score sheet over a round, to be inside its keyboard trap), under the name where there is room and over
+ * it where not, and put there again as the screen turns: a long name is cut short by its line, and would cut the row
+ * short too. It goes with their page (a private or deleted account). Their page is laid over the table (`PageOver`).
  */
-export function Named({ handle, name }: { handle: string | undefined; name: string }) {
+export function Named({ handle, name, hosts, children = name }: { handle: string | undefined; name: string; hosts?: PlayerView; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const on = open && !!handle;
+  /** Which of the two is being asked about. */
+  const [asking, setAsking] = useState<'up' | 'away' | null>(null);
+  const [page, setPage] = useState(false);
+  const on = open && (!!handle || !!hosts);
   const by = useRef<HTMLSpanElement>(null);
-  const slip = useRef<HTMLDivElement>(null);
-  useDismiss(slip, on, () => setOpen(false));
+  const row = useRef<HTMLSpanElement>(null);
+  const shut = () => (setOpen(false), setAsking(null));
+  useDismiss(row, on, shut);
   useLayoutEffect(() => {
-    const el = slip.current;
+    const el = row.current;
     if (!el) return;
     const put = () => {
       const r = by.current!.getBoundingClientRect();
       const below = innerHeight - r.bottom;
-      const up = below < el.offsetHeight + 16 && r.top > below;
-      el.style.top = `${up ? r.top - 6 - el.offsetHeight : r.bottom + 6}px`;
-      el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 8 - el.offsetWidth))}px`;
+      const up = below < el.offsetHeight + 8 && r.top > below;
+      el.style.top = `${up ? r.top - 3 - el.offsetHeight : r.bottom + 3}px`;
+      el.style.left = `${Math.max(4, Math.min(r.left - 6, innerWidth - 4 - el.offsetWidth))}px`;
     };
     put();
     addEventListener('resize', put);
     return () => removeEventListener('resize', put);
   }, [on]);
-  if (!handle) return name;
-  const turn = () => setOpen(!open);
+  if (!handle && !hosts) return children;
+  const turn = () => (open ? shut() : setOpen(true));
   return (
     <>
       <span
         ref={by}
-        className="page"
+        className="named"
         role="button"
         tabIndex={0}
-        aria-expanded={open}
-        aria-haspopup="dialog"
+        aria-expanded={on}
+        onPointerDown={(e) => e.stopPropagation()}
         onClick={turn}
         onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), turn())}
       >
-        {name}
+        {children}
       </span>
       {on &&
         createPortal(
-          <div ref={slip} className="pop nameslip" role="dialog" aria-label={name}>
-            <h3>{name}</h3>
-            <div>
-              <Follow handle={handle} name={name} />
-              <a href={`/u/${handle}`} target="_blank" rel="noopener" onClick={() => setOpen(false)}>
-                Their page
-              </a>
-            </div>
-          </div>,
+          <span ref={row} className="namerow" role="group" aria-label={name} onPointerDown={(e) => e.stopPropagation()}>
+            {handle && <Follow handle={handle} name={name} small />}
+            {handle && (
+              <button type="button" className="pageof" aria-label={`${name}’s page`} data-tip={`${name}’s page`} onClick={() => (shut(), setPage(true))}>
+                <PageOf />
+              </button>
+            )}
+            {hosts && plays(hosts) && (
+              <button type="button" className="standup" aria-label={`Stand ${name} up`} data-tip={`Stand ${name} up`} onClick={() => setAsking('up')}>
+                <Chair />
+              </button>
+            )}
+            {hosts && (
+              <button type="button" className="unseat" aria-label={`Kick ${name}`} data-tip={`Kick ${name}`} onClick={() => setAsking('away')}>
+                ×
+              </button>
+            )}
+          </span>,
           by.current!.closest('[aria-modal]') ?? document.body,
         )}
+      {on && hosts && asking === 'up' && <AskStandUp who={hosts} done={shut} no={() => setAsking(null)} />}
+      {on && hosts && asking === 'away' && <AskKick who={hosts} done={shut} no={() => setAsking(null)} />}
+      {page && handle && <PageOver handle={handle} name={name} by={by} onClose={() => setPage(false)} />}
     </>
+  );
+}
+
+/**
+ * Someone's page (`Theirs`), laid over the table on a sheet, the table going on under it: its address stays the table's,
+ * and nothing on it leads off. Put away by Back, Escape, a press beside it or the browser's back (address.ts `layOver`),
+ * back to where it was opened from: put into the score sheet, if from there, to be inside its keyboard trap. Keys pressed
+ * on it are its own, not the game's under it (Space does not draw), but for Escape and Tab.
+ */
+function PageOver({ handle, name, by, onClose }: { handle: string; name: string; by: RefObject<HTMLElement | null>; onClose: () => void }) {
+  const root = useRef<HTMLElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  const [into] = useState(() => by.current?.closest('[aria-modal]') ?? document.body);
+  useEffect(() => layOver(() => close.current()), []);
+  useDismiss(root, true, onClose);
+  useModalFocus(root, true, { returnTo: by });
+  return createPortal(
+    <main
+      ref={root}
+      className="solo over pageover"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${name}’s page`}
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.key !== 'Escape' && e.key !== 'Tab' && e.stopPropagation()}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <Pad>
+        <Theirs handle={handle} head={<Back onClick={onClose} />} />
+      </Pad>
+    </main>,
+    into,
   );
 }
 

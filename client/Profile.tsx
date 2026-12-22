@@ -317,7 +317,7 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
 
 /**
  * Whoever's page `handle` is, followed or unfollowed: turned at once, and back if the server did not take it. Written
- * out on their page and in a name's slip at a table; in a list or in play (`small`), a figure beside their name. Nothing until who you follow is known.
+ * out on their page; in a name's row of icons or in a list (`small`), a figure. Nothing until who you follow is known.
  */
 export function Follow({ handle, name, small }: { handle: string; name: string; small?: boolean }) {
   const people = usePeople();

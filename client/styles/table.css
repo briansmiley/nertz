@@ -330,9 +330,8 @@
   opacity: 0.45;
 }
 
-/* With their untouched hand (cards.css `.card.idle`): their picture, name, total and count fade with it. Not what
-   pressing the name opens. */
-.table > .idle > .tag > :not(.deeds),
+/* With their untouched hand (cards.css `.card.idle`): their picture, name, total and count fade with it. */
+.table > .idle > .tag > :not(.named),
 .table > .idle > .tag .name,
 .table > .idle > .tag .host,
 .table > .idle > .count {
@@ -340,81 +339,19 @@
   transition: opacity 0.8s ease-in;
 }
 
-.calm .table > .idle > .tag > :not(.deeds),
+.calm .table > .idle > .tag > :not(.named),
 .calm .table > .idle > .tag .name,
 .calm .table > .idle > .tag .host,
 .calm .table > .idle > .count {
   transition: none;
 }
 
-/* Someone's name at the table, with something to do about them, is a button; pressed, a row just under it: follow
-   them, and for whoever deals, the eye and the ×. Under, not beside: a tag on a phone has no room for them and the
-   name both. Over the top of their hand, as their count is (and under your own). */
-.tag .deeds {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.tag .deeds .acts {
-  position: absolute;
-  z-index: var(--z-their-marks);
-  top: calc(100% + 3px);
-  left: -6px;
-  display: flex;
-  gap: 2px;
-  padding: 0 3px;
-  border-radius: 99px;
-  background: var(--felt-dark);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
-}
-
-/* On the right, even above the top row, grow back from the name so the bell and host actions fit. */
-.tag.east .deeds .acts {
-  left: auto;
-  right: -6px;
-}
-
-.tag .deeds .who {
+/* Someone's name at the table, with something to do about them, opens a row of icons (host.css `.namerow`). */
+.tag .named {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
-  padding: 0;
-  border: 0;
-  font: inherit;
-  color: inherit;
-  background: none;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.tag .deeds .follow.small,
-.tag .deeds .standup,
-.tag .deeds .unseat {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 30px;
-  height: 26px;
-  margin: 0;
-  padding: 0;
-  color: var(--chalk);
-  opacity: 0.9;
-}
-
-.tag .deeds .unseat {
-  font-size: 22px;
-}
-
-@media (hover: hover) {
-  .tag .deeds .follow.small:hover,
-  .tag .deeds .standup:hover,
-  .tag .deeds .unseat:hover {
-    opacity: 1;
-    color: var(--marigold);
-  }
 }
 
 .count {

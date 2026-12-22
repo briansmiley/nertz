@@ -48,7 +48,10 @@ beforeEach(() => {
     replaceState: (state: unknown, _title: string, to: string) => void (entries[at] = { url: to, state }),
     back: () => step(-1),
   });
-  vi.stubGlobal('window', { addEventListener: (type: string, told: () => void) => type === 'popstate' && listening.add(told) });
+  vi.stubGlobal('window', {
+    addEventListener: (type: string, told: () => void) => type === 'popstate' && listening.add(told),
+    removeEventListener: (type: string, told: () => void) => type === 'popstate' && listening.delete(told),
+  });
 });
 afterEach(() => void vi.unstubAllGlobals());
 
@@ -304,6 +307,21 @@ describe('at a table', () => {
     a.setRoom('ABCD');
     expect(trail()).toBe('/ [/?room=ABCD]');
     step(-1);
+    expect(trail()).toBe('[/?room=ABCD] /?room=ABCD');
+  });
+
+  it("a page laid over it is put away by the browser's back, and put away otherwise takes its entry back: the address stays the table's", async () => {
+    const a = await open();
+    a.setRoom('ABCD');
+    let closed = 0;
+    a.layOver(() => closed++);
+    expect(trail()).toBe('/?room=ABCD [/?room=ABCD]');
+    step(-1);
+    expect(closed).toBe(1);
+    expect(trail()).toBe('[/?room=ABCD] /?room=ABCD');
+    const away = a.layOver(() => closed++);
+    away();
+    expect(closed).toBe(1);
     expect(trail()).toBe('[/?room=ABCD] /?room=ABCD');
   });
 

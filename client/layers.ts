@@ -53,9 +53,9 @@ export const LAYERS = {
   sheet: 40000,
   /** The corner buttons, the chat and the ping. */
   corner: 45000,
-  /** A corner's slip open, a name's slip on the sheets, or feedback being written: over the chat. */
+  /** A corner's slip open, a name's row of icons, or feedback being written: over the chat. */
   slip: 45001,
-  /** The card-back picker, opened from the slips. */
+  /** The card-back picker, opened from the slips; someone's page, laid over the table from their name. */
   picker: 48000,
   /** A question asked over the menu and everything it opens. */
   asked: 49000,

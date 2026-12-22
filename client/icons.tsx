@@ -108,6 +108,18 @@ export function Incognito({ off }: { off: boolean }) {
   return <img className="art" src={off ? '/icons/incognito-off.png' : '/icons/incognito.png'} alt="" aria-hidden="true" />;
 }
 
+/** Someone's page: a leaf of paper, its corner turned down, with them on it. Drawn in line, as the small follow figure is (Profile.tsx). */
+export function PageOf() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M5.5 3.5h9l4 4v13h-13z" />
+      <path d="M14.5 3.5v4h4" />
+      <circle cx="12" cy="11.2" r="2.4" />
+      <path d="M8 18c0-2.4 1.8-3.9 4-3.9s4 1.5 4 3.9" />
+    </svg>
+  );
+}
+
 /** Changing it: a pencil. */
 export function Pencil() {
   return (
