@@ -793,7 +793,9 @@ describe('table layout', () => {
       const middle = [...game.slots.flatMap((s) => s?.cards ?? []), ...game.tray.flat()].map((c) => c.id).sort();
       expect(middle).toHaveLength(13 + 3 + 13 * n);
       const drawn = (stage: Stage, t: number) => {
-        const L = computeLayout(1280, 800, game, 0, { stage });
+        // (The tray's piles come out the size the plan gives them, as Table.tsx lays them out.)
+        const plan = planFinale(computeLayout(1280, 800, game, 0, { stage }), game);
+        const L = computeLayout(1280, 800, game, 0, { stage, outScale: plan.clears ? 1 : plan.scale });
         return { table: L.cards.filter((c) => c.pile === 'slot' || c.pile === 'tray'), canvas: frameAt(planFinale(L, game), stage, t, trayAt).cards, w: L.fs * CARD_W };
       };
       // The canvas's clock starts when it is first drawn and is read once a frame, so it runs a little behind the
@@ -836,7 +838,7 @@ describe('table layout', () => {
     }
   });
 
-  it("brings each card of the wash to a sorted pile's size where the piles are gathered, and keeps it so until it lies on its pile: spreading out on the felt, drawn in to a cleared table", () => {
+  it("brings each card of the wash to a sorted pile's size where the piles are gathered, and keeps it so until it lies on its pile: spreading out on the felt (out of the tray, that size already), drawn in to a cleared table", () => {
     // (Upright, six at the table: a pile's card is larger than the felt's, so the wash keeps the felt's size among the hands.)
     for (const [W, H, n] of [[1924, 1019, 4], [1280, 800, 5], [393, 852, 6], [852, 393, 4]] as const) {
       const game = played(inPlay(seats(n), lcg(11)));
@@ -844,10 +846,16 @@ describe('table layout', () => {
       const end = plan.sortAt + sortMs(n) + 2000;
       // (From when the last card, out of the tray, has spread out, or the wash has been drawn in.)
       const from = plan.clears ? plan.clears.at + 1000 : trayAt + 1500;
+      // On the felt a tray's pile is that size from when it comes out of the tray: on the table, then on the canvas.
+      if (!plan.clears) {
+        const out = computeLayout(W, H, game, 0, { stage: 'out', outScale: plan.scale }).cards.filter((c) => c.pile === 'tray');
+        expect(out).toHaveLength(game.tray.flat().length);
+        for (const c of out) expect(c.s * CARD_W, `${W}x${H} ${n}: card ${c.card.id} out of the tray`).toBeCloseTo(plan.w * plan.scale, 9);
+      }
       for (let t = trayAt; t < end; t += 97) {
         for (const [mv, , , , size] of frameAt(plan, 'sort', t, trayAt).cards) {
           const where = `${W}x${H} ${n}: card ${mv.id} at ${t}`;
-          if (t >= from) expect(size, where).toBeCloseTo(plan.scale, 9);
+          if (t >= from || (mv.tray && !plan.clears)) expect(size, where).toBeCloseTo(plan.scale, 9);
           else if (plan.clears && t < plan.clears.at) expect(size, where).toBe(1);
         }
       }

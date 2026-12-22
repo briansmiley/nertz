@@ -782,7 +782,8 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
    */
   const after = useDeferredValue(stream, false);
   const all = stream && (after || dealMs === null || !nertzCanWait(dealMs));
-  const L = useMemo(() => computeLayout(W, H, game, you, { stage, peek, keep: pad, sitting, fit, hands, tray, onLeft, dealt: all }), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, onLeft, all]);
+  const outScale = plan && !plan.clears ? plan.scale : 1;
+  const L = useMemo(() => computeLayout(W, H, game, you, { stage, peek, keep: pad, sitting, fit, hands, tray, onLeft, dealt: all, outScale }), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, onLeft, all, outScale]);
   // What stands round the cards is measured again once it is drawn: a piece that has moved without changing size (its
   // place follows your hand) tells nobody. Before the browser paints, so the cards are never seen round the old places.
   useLayoutEffect(measure);
