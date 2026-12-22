@@ -468,6 +468,49 @@ label.check {
   justify-content: space-between;
 }
 
+/* How far apart notifications are, beside the bell while it is on: faint until there is an interval, which it then says. */
+.beacon-head .timer {
+  margin: -0.5rem 0.35rem -0.5rem auto;
+}
+
+.beacon-head .timer > button {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: 2.5rem;
+  padding: 0 0.5rem;
+  border: 0;
+  color: var(--ink);
+}
+
+.beacon-head .timer > button svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  opacity: 0.45;
+}
+
+.beacon-head .timer.set > button svg,
+.beacon-head .timer > button[aria-expanded='true'] svg {
+  opacity: 1;
+}
+
+.beacon-head .timer svg.caret {
+  display: none;
+}
+
+/* (In one line: four short words.) */
+.beacon-head .timer [role='listbox'] {
+  left: auto;
+  right: -2.9rem; /* to the bell's edge */
+  translate: none;
+  grid-auto-flow: column;
+  padding: 0;
+}
+
+.beacon-head .timer [role='option'] {
+  padding: 0 0.75rem;
+}
+
 .beacon-head .bell {
   width: 2.5rem;
   height: 2.5rem;

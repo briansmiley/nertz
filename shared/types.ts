@@ -370,6 +370,8 @@ export interface Account {
   admin?: true;
   /** Their Beacon: who is pinged when they sit down at a public table with a seat free (server/beacon.ts). */
   beacon: Beacon;
+  /** The least time between the pings they are sent, whoever they are of, in minutes: theirs to choose, 0 for none (server/beacon.ts). */
+  gap: PingGap;
   /** This server supports per-person notification bells. */
   bells?: true;
   /** They have a password to sign in with. Said to them alone. */
@@ -383,6 +385,10 @@ export interface Account {
 /** Who someone's Beacon pings, from all followers to those they follow back to nobody. */
 export const BEACONS = ['followers', 'mutuals', 'off'] as const;
 export type Beacon = (typeof BEACONS)[number];
+
+/** The least time between the pings someone is sent, in minutes: from none, as often as there is something to say. */
+export const PING_GAPS = [0, 15, 60, 180] as const;
+export type PingGap = (typeof PING_GAPS)[number];
 
 /** A browser that takes pings, as it gives itself to be reached (`PushSubscription.toJSON`), flat. */
 export interface Device {
@@ -503,9 +509,8 @@ export interface Stats extends Wins {
   /** Everything they scored, added up; and the most in one round (null with no round played). */
   points: number;
   bestPoints: number | null;
-  /** Their own cards played to the middle, added up; and the most in one round (null with no round played). */
+  /** Their own cards played to the middle, added up. */
   cards: number;
-  bestCards: number | null;
   /** Cards left in their nertz pile at the end of each round, added up. */
   nertzLeft: number;
   /**

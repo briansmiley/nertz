@@ -56,9 +56,9 @@ describe('profile', () => {
     const ada = await signedIn(ADA);
     const id = (rows('user')[0] as { id: string }).id;
     const { handle } = (await profile(ada)) as { handle: string };
-    expect(await profile(ada)).toEqual({ id, session: expect.any(String), email: ADA.email, name: 'Ada', picture: null, handle: 'ada', private: false, beacon: 'off' });
+    expect(await profile(ada)).toEqual({ id, session: expect.any(String), email: ADA.email, name: 'Ada', picture: null, handle: 'ada', private: false, beacon: 'off', gap: 0 });
     expect(handle).not.toBe(id); // (where their page is: their name's, never who they are signed in as)
-    expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0, google_picture: 1, deck_style: null, beacon: 'off' }]);
+    expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0, google_picture: 1, deck_style: null, beacon: 'off', ping_gap: 0 }]);
     expect(firstName('  Grace  Brewster Hopper')).toBe('Grace');
     expect(firstName('   ')).toBeNull();
   });
@@ -420,12 +420,13 @@ describe('profile', () => {
     const old = openDb(path);
     const version = Number(old.prepare('pragma user_version').get()!.user_version);
     old.exec(`
+      alter table profile drop column ping_gap;
       alter table profile add column beacon_all integer not null default 1;
       alter table follow drop column bell;
       alter table follow add column bell integer;
       insert into profile(account, beacon_all) values ('ada', 1), ('bob', 0);
       insert into follow values ('ada', 'a', null), ('ada', 'b', 0), ('bob', 'a', null), ('bob', 'b', 1);
-      pragma user_version = ${version - 1};
+      pragma user_version = ${version - 2};
     `);
     old.close();
     const db = openDb(path);
@@ -457,6 +458,7 @@ describe('profile', () => {
       alter table follow drop column bell;
       drop index follow_followed;
       alter table profile drop column beacon;
+      alter table profile drop column ping_gap;
       alter table profile drop column deck_style;
       pragma user_version = 21;
     `);
@@ -485,6 +487,7 @@ describe('profile', () => {
       drop index real_player_id;
       alter table real_player drop column id;
       alter table real_game drop column rev;
+      alter table profile drop column ping_gap;
       pragma user_version = 27;
       insert into real_game values ('g', 1, null, 'd');
       insert into real_player values ('g', 0, 'Ann', null);
@@ -1134,6 +1137,7 @@ describe('profile', () => {
     write('alter table profile drop column private');
     write('drop index profile_handle');
     write('alter table profile drop column handle');
+    write('alter table profile drop column ping_gap');
     write('pragma user_version = 5');
     await start();
     const email = new Map(rows('user').map((u) => [u.id, u.email]));
@@ -1163,6 +1167,7 @@ describe('profile', () => {
     write('drop table follow');
     write('alter table profile drop column handle_chosen');
     write('alter table profile drop column private');
+    write('alter table profile drop column ping_gap');
     write('pragma user_version = 6');
     await start();
     expect(rows('profile')).toMatchObject([{ name: 'Ada', private: 0 }]);

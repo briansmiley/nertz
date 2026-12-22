@@ -13,7 +13,7 @@ import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, currentProfiles, openAccounts, type AccountsOptions, type SignIn } from './accounts';
 import { profileHandler } from './profile';
 import { realHandler } from './real';
-import { byPush, openBeacon, pushFromEnv, type Push, type PushOptions } from './beacon';
+import { byPush, openBeacon, pushFromEnv, type Calling, type Push, type PushOptions } from './beacon';
 import { openPictures } from './pictures';
 import { givePasswords, isSeeded, seed } from './seed';
 import { dataFromEnv, openDb, transaction } from './db';
@@ -111,6 +111,8 @@ export interface ServerOptions {
   push?: PushOptions | null;
   /** How a ping goes to a browser (server/beacon.ts): signed with `push`'s keys, unless a test sends them its own way. */
   pings?: Push;
+  /** How long whoever is to be pinged waits to be (server/beacon.ts `PING_WAIT_MS`, unless said): a test waits for nothing. */
+  pingWaitMs?: number;
   /** Tables one address may open in any ten minutes before it is refused another. Defaults to TABLES_PER_ADDRESS; with testing on, no limit. */
   tablesPerAddress?: number;
 }
@@ -253,7 +255,9 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const profile = db && accounts && home ? profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, tableOf, pushKey }) : null;
   // (Nowhere to send a ping without the keys: then there is no Beacon, and nothing of it is shown.)
   const pings = options.pings ?? (options.push ? byPush(options.push) : null);
-  const beacon = accounts && home && pings ? openBeacon({ accounts, push: pings }) : null;
+  /** The tables followers may be called to just now (server/beacon.ts): on the home page's list, each with whoever they may be called by. */
+  const calling = (): Calling[] => [...rooms.values()].flatMap((room) => (listed(room) ? [{ code: room.code, callers: room.callers(), present: (id: string) => !!room.present(id) }] : []));
+  const beacon = accounts && home && pings ? openBeacon({ accounts, push: pings, tables: calling, wait: options.pingWaitMs }) : null;
   /**
    * Someone signed in has come to a table: their followers are pinged if they may be called to it (`Room.calls`), and
    * for a table just opened only once it would be on the home page's list, its host's time to make it private first.
@@ -261,8 +265,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const came: RoomOptions['came'] = beacon
     ? (room, account) => {
         const call = (): void => {
-          const name = rooms.get(room.code) === room ? room.calls(account) : null;
-          if (name !== null) beacon.ping(account, name, room.code, (id) => !!room.present(id));
+          if (rooms.get(room.code) === room && room.calls(account) !== null) beacon.ping(account);
         };
         setTimeout(() => guard('a beacon', call), Math.max(0, room.openedAt + listAfterMs - Date.now())).unref();
       }

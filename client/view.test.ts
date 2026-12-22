@@ -7,7 +7,7 @@ import { turnWay, view, type Side } from './view';
 
 const home = (path: string) => ({ path, wayIn: false });
 const idle: Pick<NetState, 'room' | 'status' | 'offline'> = { room: null, status: 'idle', offline: false };
-const ada: Signed = { id: 'u1', name: 'Ada', picture: null, handle: 'ada', private: false, beacon: 'off' };
+const ada: Signed = { id: 'u1', name: 'Ada', picture: null, handle: 'ada', private: false, beacon: 'off', gap: 0 };
 const nobody: Signed = { ways: ['google', 'email'] };
 
 describe('what is up', () => {

@@ -124,10 +124,24 @@ self.addEventListener('fetch', (e) => {
 /** The game's icon as this site wears it: plain in production, and with a wrench anywhere else (index.html says the same of the page's; client/sw.test.ts holds the two to one list). */
 const ICON = ['nertz.binarysmile.com', 'nertz.fly.dev'].includes(self.location.hostname) ? '/icon-512.png' : '/icon-512-dev.png';
 
-// A ping: `{ title, body, url }`, `url` a path of this site's. One of the same table takes the place of the last.
+// A ping: `{ title, body, url, quiet? }` (server/beacon.ts `sent`), `url` a path of this site's: who of those this
+// browser's own follows is playing just now. There is the one notification of it: whatever is showing is closed first,
+// and the new one shown under the same tag. (Closed by hand because an iPhone shows a second of a tag beside the first.)
+// A `quiet` one is no news, only the last one set right: it makes no sound, and where none is showing any more (seen,
+// or put away) none is left showing. It is shown all the same, and then closed: a push has to show something.
+const PING = 'playing';
 self.addEventListener('push', (e) => {
   const ping = e.data?.json();
-  if (ping?.title) e.waitUntil(self.registration.showNotification(ping.title, { body: ping.body, icon: ICON, tag: ping.url, data: ping.url }));
+  if (typeof ping?.title !== 'string') return;
+  e.waitUntil(
+    (async () => {
+      const showing = () => self.registration.getNotifications().catch(() => []);
+      const was = await showing();
+      for (const one of was) one.close();
+      await self.registration.showNotification(ping.title, { body: ping.body, icon: ICON, tag: PING, data: ping.url, silent: ping.quiet === true });
+      if (ping.quiet === true && was.length === 0) for (const one of await showing()) one.close();
+    })(),
+  );
 });
 
 // The push service has given this browser another address, or taken the one it had: the server is told which it was and
@@ -146,7 +160,7 @@ self.addEventListener('pushsubscriptionchange', (e) =>
   ),
 );
 
-// Tapped: the table it names, in the window that is at it if there is one, else a new one. Never another window of the
+// Tapped: where it leads (the table, or the list of who is where), in the window that is at that table if there is one, else a new one. Never another window of the
 // game's: a round may be on in it (one played offline has no table in its address to tell by).
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

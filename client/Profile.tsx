@@ -242,7 +242,6 @@ function recordOf(stats: Stats, rate: Rate, real: boolean): Figure[] {
   if (!real)
     figures.push(
       [per(stats.cards), 'avg cards'],
-      [stats.bestCards === null ? '–' : written(stats.bestCards), 'best cards'],
       [per(stats.nertzLeft), 'avg nertz left'],
       [pair(stats.rounds, stats.snipes, stats.sniped), 'snipes'],
     );

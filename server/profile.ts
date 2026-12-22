@@ -7,7 +7,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { EMAIL_PATH, PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PUSH_PATH, SESSION_PATH } from '../shared/paths';
 import { cleanName, handleOf, parseDeckStyle } from '../shared/protocol';
-import { BEACONS, type Account, type Beacon, type Crop, type Device, type Person } from '../shared/types';
+import { BEACONS, PING_GAPS, type Account, type Beacon, type Crop, type Device, type Person } from '../shared/types';
 import type { Accounts } from './accounts';
 import { json, preamble, readUpTo, TOO_BIG } from './http';
 import { MAX_SENT_BYTES, pictureAt, type Pictures } from './pictures';
@@ -99,16 +99,17 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       if (!sent) return;
       const { said, me } = sent;
       // What is said is changed, and nothing else: a name, cleaned and not empty; a handle, in any case (kept in lower);
-      // whether the page is private, yes or no; who one's Beacon pings; one's deck style. A handle that is someone else's, or the site's, is 409, and then
+      // whether the page is private, yes or no; who one's Beacon pings; how far apart the pings one is sent are; one's deck style. A handle that is someone else's, or the site's, is 409, and then
       // nothing is changed. The one it had is free from then on, and its old links lead nowhere.
-      const { name: raw, handle: asked, private: hidden, beacon, deckStyle: chosen, id } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown; beacon?: unknown; deckStyle?: unknown; id?: unknown };
+      const { name: raw, handle: asked, private: hidden, beacon, gap: apart, deckStyle: chosen, id } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown; beacon?: unknown; gap?: unknown; deckStyle?: unknown; id?: unknown };
       if (id !== undefined && id !== me.id) return void nobody(res); // (a window from before AS_HEADER says whose deck style it is so)
       const name = raw === undefined ? undefined : typeof raw === 'string' ? cleanName(raw) : '';
       const handle = asked === undefined ? undefined : typeof asked === 'string' ? handleOf(asked) : null;
       const deckStyle = chosen === undefined ? undefined : parseDeckStyle(chosen);
       const lit = (v: unknown): v is Beacon | undefined => v === undefined || BEACONS.some((b) => b === v);
+      const gap = apart === undefined ? undefined : (PING_GAPS.find((g) => g === apart) ?? null);
       const shown = name !== undefined || handle !== undefined || hidden !== undefined;
-      if (name === '' || handle === null || (hidden !== undefined && typeof hidden !== 'boolean') || !lit(beacon) || deckStyle === null || (!shown && beacon === undefined && deckStyle === undefined)) return json(res, 400, null);
+      if (name === '' || handle === null || (hidden !== undefined && typeof hidden !== 'boolean') || !lit(beacon) || gap === null || deckStyle === null || (!shown && beacon === undefined && gap === undefined && deckStyle === undefined)) return json(res, 400, null);
       // (A name taken first can move the page too: to the name's, where the handle was only the one made for it.)
       if (handle !== undefined && !accounts.rehandle(me.id, handle)) return json(res, 409, null);
       const now: Account = { ...me, ...(handle !== undefined && { handle }) };
@@ -116,6 +117,7 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       if (hidden !== undefined) (accounts.setPrivate(me.id, hidden), (now.private = hidden));
       if (deckStyle !== undefined) (accounts.setDeckStyle(me.id, deckStyle), (now.deckStyle = deckStyle));
       if (beacon !== undefined) (accounts.setBeacon(me.id, beacon), (now.beacon = beacon));
+      if (gap !== undefined) (accounts.setGap(me.id, gap), (now.gap = gap));
       if (shown) changed(now); // (the tables keep nothing of an account's Beacon or deck style: a window tells its own the look of its cards)
       return json(res, 200, profile(now));
     }

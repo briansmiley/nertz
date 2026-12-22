@@ -57,7 +57,13 @@ function worker(network: (url: string, reload: boolean) => Answer | Promise<Answ
   };
   /** What this browser's push service gives a worker that asks to be reached. */
   const given = { endpoint: 'new', unsubscribed: false, toJSON: () => ({ endpoint: 'new' }), unsubscribe: async () => void (given.unsubscribed = true) };
-  const registration = { showNotification: async (...said: unknown[]) => void shown.push(said), pushManager: { subscribe: async () => given } };
+  /** The notifications showing still, by their tags: each as it was last shown. */
+  const showing = new Map<string, { tag: string; title: string; body: string; close: () => void }>();
+  const registration = {
+    showNotification: async (title: string, said: { tag: string; body: string }) => void (shown.push([title, said]), showing.set(said.tag, { tag: said.tag, title, body: said.body, close: () => void showing.delete(said.tag) })),
+    getNotifications: async () => [...showing.values()],
+    pushManager: { subscribe: async () => given },
+  };
   const self = { registration, navigator: { locks: fakeLocks() }, location: { origin: ORIGIN, hostname }, addEventListener: (type: string, fn: (e: never) => void) => void (handlers[type] = fn), skipWaiting: async () => {}, clients };
   const asked: string[] = [];
   let full = false;
@@ -105,6 +111,8 @@ function worker(network: (url: string, reload: boolean) => Answer | Promise<Answ
   const held = () => Object.fromEntries([...stores].map(([name, kept]) => [name, Object.fromEntries([...kept].map(([f, a]) => [f, a.body]))]));
   /** From now on, nothing more can be kept. */
   const fill = () => void (full = true);
+  /** What the notifications showing say, in the order they came to. */
+  const says = () => [...showing.values()].map((n) => n.title);
   /** A ping comes in holding `data`, or the notification of one holding `data` is tapped. */
   const ping = async (type: 'push' | 'notificationclick', data: unknown) => {
     let done: Promise<unknown> = Promise.resolve();
@@ -117,7 +125,7 @@ function worker(network: (url: string, reload: boolean) => Answer | Promise<Answ
     handlers.pushsubscriptionchange!({ oldSubscription: old, waitUntil: (p: Promise<unknown>) => void (done = p) } as never);
     await done;
   };
-  return { get, asked, run, held, fill, ping, moved, told, given, windows, focused, opened, shown };
+  return { get, asked, run, held, fill, ping, moved, told, given, windows, focused, opened, shown, says, registration };
 }
 const down = (): never => {
   throw new TypeError('Failed to fetch');
@@ -301,8 +309,40 @@ describe('a ping', () => {
   const url = `${ORIGIN}/?room=ABCD`;
   it('is shown, saying who is at a table', async () => {
     const w = worker(down);
-    await w.ping('push', { title: 'Ada is at a table', body: 'Table ABCD', url });
-    expect(w.shown).toEqual([['Ada is at a table', expect.objectContaining({ body: 'Table ABCD', data: url })]]);
+    await w.ping('push', { title: 'Ada is playing', body: 'Table ABCD', url });
+    expect(w.shown).toEqual([['Ada is playing', expect.objectContaining({ body: 'Table ABCD', data: url })]]);
+  });
+
+  it('is the one notification, written over by the next; and whatever else was showing goes', async () => {
+    const w = worker(down);
+    await w.registration.showNotification('Notifications are on', { tag: 'on', body: '' });
+    await w.ping('push', { title: 'Ada is playing', body: 'Table ABCD', url: '/?room=ABCD' });
+    expect(w.says()).toEqual(['Ada is playing']);
+    await w.ping('push', { title: 'Cyd, Ada and Bob are playing', body: '2 tables', url: '/u/main/following' });
+    expect(w.says()).toEqual(['Cyd, Ada and Bob are playing']);
+    for (const not of [{}, { pings: [] }, { body: 'Table ABCD' }, null]) await w.ping('push', not);
+    expect(w.shown).toHaveLength(3);
+  });
+
+  it('is written over quietly by one that only sets it right; and with none showing any more, none is left showing', async () => {
+    const w = worker(down);
+    await w.ping('push', { title: 'Ada and Bob are playing', body: 'Table ABCD', url: '/?room=ABCD' });
+    await w.ping('push', { title: 'Bob is playing', body: 'Table ABCD', url: '/?room=ABCD', quiet: true });
+    expect(w.says()).toEqual(['Bob is playing']);
+    expect(w.shown.map(([, said]) => (said as { silent: boolean }).silent)).toEqual([false, true]);
+    await w.ping('push', { title: "No one's at a table now", body: '', url: '/', quiet: true });
+    expect(w.says()).toEqual(["No one's at a table now"]);
+    // Put away, or seen: one that sets it right is shown (a push has to show something), and closed at once.
+    for (const one of await w.registration.getNotifications()) one.close();
+    await w.ping('push', { title: "No one's at a table now", body: '', url: '/', quiet: true });
+    expect([w.says(), w.shown.length]).toEqual([[], 4]);
+  });
+
+  it('tapped with those playing at more than one table, opens the list of who is where', async () => {
+    const w = worker(down);
+    w.windows.push('/', '/?room=WXYZ');
+    await w.ping('notificationclick', '/u/main/following');
+    expect([w.opened, w.focused]).toEqual([['/u/main/following'], []]);
   });
 
   it("wears the site's own icon: with its wrench anywhere but production, by the same list as the page's", async () => {
@@ -310,7 +350,7 @@ describe('a ping', () => {
     const production = JSON.parse(/if \(!(\[[^\]]+\])\.includes\(location\.hostname\)\)/.exec(page)![1]!.replaceAll("'", '"')) as string[];
     for (const host of [...production, 'nertz-staging.fly.dev', 'localhost']) {
       const w = worker(down, undefined, undefined, host);
-      await w.ping('push', { title: 'Ada is at a table', body: 'Table ABCD', url: '/?room=ABCD' });
+      await w.ping('push', { title: 'Ada is playing', body: 'Table ABCD', url: '/?room=ABCD' });
       expect([host, w.shown[0]![1]]).toEqual([host, expect.objectContaining({ icon: production.includes(host) ? '/icon-512.png' : '/icon-512-dev.png' })]);
     }
   });
