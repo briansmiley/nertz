@@ -253,6 +253,26 @@ describe('pings, counted', () => {
       expect(push).toHaveBeenCalledTimes(3);
     });
 
+    it('sends no two pings closer together than whoever gets them asked: the next waits until then, and says how things stand by then', async () => {
+      const push = vi.fn<Push>(async () => {});
+      let tables: Calling[] = [table('ABCD', 'ada')];
+      const current = (id: string) => (id === 'bob' ? { handle: 'bobs', gap: 15 } : null) as never;
+      const beacon = openBeacon({ accounts: { ...bob, current }, push, tables: () => tables, now: () => Date.now() });
+      beacon.ping('ada');
+      await vi.advanceTimersByTimeAsync(PING_WAIT_MS);
+      expect(push).toHaveBeenCalledTimes(1);
+      tables = [table('ABCD', 'ada', 'cyd')];
+      beacon.ping('cyd');
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      tables = [table('ABCD', 'ada', 'cyd', 'dee')];
+      beacon.ping('dee');
+      await vi.advanceTimersByTimeAsync(10 * 60_000 - 1000);
+      expect(push.mock.calls.filter(([, ping]) => !ping.quiet)).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(push.mock.calls.filter(([, ping]) => !ping.quiet).at(-1)).toEqual([DEVICE, { names: ['Ada', 'Cyd', 'Dee'], codes: ['ABCD'], url: '/?room=ABCD' }]);
+      expect(push.mock.calls.filter(([, ping]) => !ping.quiet)).toHaveLength(2);
+    });
+
     it('sets nothing right on an iPhone, which would sound for it', async () => {
       const push = vi.fn<Push>(async () => {});
       const [phone, laptop]: Device[] = [{ ...DEVICE, endpoint: 'https://web.push.apple.com/abc' }, DEVICE];
@@ -469,6 +489,16 @@ describe('beacon, end to end', () => {
     const allowed = await opens(cyd, 'Cyd');
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
     expect(pushed[0]).toMatchObject({ device: deviceOf('bob'), ping: { codes: expect.arrayContaining([allowed.code]) } });
+  });
+
+  it('keeps how far apart the pings someone is sent are: one of a few, theirs alone to say', async () => {
+    await start();
+    const ada = await signedIn(ADA);
+    expect(await (await ada.ask('/profile')).json()).toMatchObject({ gap: 0 });
+    for (const not of [7, -15, '15', null, true]) expect(await put(ada, '/profile', { gap: not })).toBe(400);
+    expect(await put(ada, '/profile', { gap: 60 })).toBe(200);
+    expect(await (await ada.ask('/profile')).json()).toMatchObject({ gap: 60, beacon: 'off' });
+    expect((await new Browser(server.port).ask('/profile', { gap: 15 }, { method: 'PUT' })).status).not.toBe(200);
   });
 
   it('set to mutuals pings only the followers they follow back; and nobody twice within the hour', async () => {

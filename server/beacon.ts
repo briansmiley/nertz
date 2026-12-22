@@ -7,6 +7,9 @@
 // who is at a table they may be called to just then. So several who sit down together are one ping; and a browser
 // shows the one notification, which each ping writes over (public/sw.js), so none is left of a table that is over.
 //
+// How far apart the pings someone is sent are is theirs to say (`Account.gap`): one due sooner waits until then, and
+// says how things stand by then, like any other.
+//
 // And what a browser shows is kept true: while someone has been pinged, how things stand for them is looked at again
 // every so often, and once it has been otherwise for a while (`PING_GONE_MS`: not for a window that dropped and came
 // back) the notification is written over, quietly: with who is playing now, or that nobody is. Only while the server
@@ -18,7 +21,7 @@
 // it private (server/index.ts). What is here is the rest: who it goes to, how often, and the sending.
 import { createECDH } from 'node:crypto';
 import { getVapidHeaders, sendNotification, WebPushError } from 'web-push';
-import type { Device } from '../shared/types';
+import { PING_GAPS, type Device } from '../shared/types';
 import type { Accounts } from './accounts';
 import { windowed } from './limit';
 
@@ -154,6 +157,9 @@ export function openBeacon({
   const allowance = windowed<string>(1, PING_EVERY_MS, now);
   /** Who waits to be pinged, and of whose coming. */
   const waiting = new Map<string, Set<string>>();
+  /** When each was last pinged (not quietly), for as long as any gap they could ask for. */
+  const last = new Map<string, number>();
+  const LONGEST = Math.max(...PING_GAPS) * 60_000;
   /** What the browsers of each of those pinged say now (`key`), which browsers, and since when things have stood otherwise: null while they stand so. Until it says nobody is at a table. */
   const shown = new Map<string, { says: string; devices: Device[]; since: number | null }>();
   const key = ({ names, codes }: Ping): string => JSON.stringify([names, codes]);
@@ -214,6 +220,7 @@ export function openBeacon({
           went = (await send(id, device, ping)) || went;
           if (--left > 0) return;
           if (!went) return back(); // (not one of them reached)
+          last.set(id, now());
           shown.set(id, { says: key(ping), devices, since: null });
           watch();
         });
@@ -247,14 +254,21 @@ export function openBeacon({
   };
   return {
     ping(account) {
-      const ids = accounts.pinged(account).flatMap(({ id }) => {
-        if (!allowance.take(`${account}\n${id}`)) return [];
+      for (const [id, at] of last) if (now() - at >= LONGEST) last.delete(id);
+      /** Those who begin to wait now, by how long: a moment, or until the pings they are sent are as far apart as they asked. */
+      const due = new Map<number, string[]>();
+      for (const { id } of accounts.pinged(account)) {
+        if (!allowance.take(`${account}\n${id}`)) continue;
         const of = waiting.get(id);
-        if (of) return (of.add(account), []);
+        if (of) {
+          of.add(account);
+          continue;
+        }
         waiting.set(id, new Set([account]));
-        return [id];
-      });
-      if (ids.length > 0) setTimeout(() => tell(ids), wait).unref();
+        const until = Math.max(wait, (last.get(id) ?? -Infinity) + (accounts.current(id)?.gap ?? 0) * 60_000 - now());
+        due.set(until, [...(due.get(until) ?? []), id]);
+      }
+      for (const [until, ids] of due) setTimeout(() => tell(ids), until).unref();
     },
   };
 }

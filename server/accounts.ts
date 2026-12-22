@@ -24,7 +24,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 import { AUTH_PATH } from '../shared/paths';
 import { cleanName, isHandle, MAX_HANDLE_LENGTH, parseDeckStyle, type DeckStyle } from '../shared/protocol';
-import type { Account, Beacon, Device, Way } from '../shared/types';
+import { PING_GAPS, type Account, type Beacon, type Device, type PingGap, type Way } from '../shared/types';
 import { transaction, type Db } from './db';
 import { forget } from './forget';
 import { windowed, type Windowed } from './limit';
@@ -97,6 +97,8 @@ export interface Accounts {
   setBell(account: string, followed: string, on: boolean): boolean;
   /** Sets who `account`'s Beacon pings. */
   setBeacon(account: string, beacon: Beacon): void;
+  /** Sets the least time between the pings `account` is sent. */
+  setGap(account: string, gap: PingGap): void;
   /** This browser takes the pings of whoever `as` is, for as long as that signing in stands (and nobody else's: it was whoever's it was before). Past MAX_DEVICES, the one longest not heard from takes no more. */
   subscribe(as: SignIn, device: Device): void;
   /** The browser reached at `was` is reached as `device` says from now on, for whoever it takes pings of already: false, and nothing done, if it takes none. */
@@ -290,11 +292,11 @@ export async function fetchPicture(url: string): Promise<Buffer | null> {
 
 /** What each account's profile says now: null for one gone. A table comes back with each account as it is now, even on a boot without sign-in. */
 export function currentProfiles(db: Db): Accounts['current'] {
-  const profile = db.prepare('select name, picture, handle, private, deck_style, beacon from profile where account = ?');
+  const profile = db.prepare('select name, picture, handle, private, deck_style, beacon, ping_gap from profile where account = ?');
   return (account) => {
-    const p = profile.get(account) as { name: string | null; picture: string | null; handle: string; private: number; deck_style: string | null; beacon: Beacon } | undefined;
+    const p = profile.get(account) as { name: string | null; picture: string | null; handle: string; private: number; deck_style: string | null; beacon: Beacon; ping_gap: number } | undefined;
     const deckStyle = p?.deck_style ? styleIn(p.deck_style) : null; // (one that does not read is none chosen: it is never in the way of signing in)
-    return p ? { name: p.name, picture: p.picture && pictureUrl(p.picture), handle: p.handle, private: p.private === 1, ...(deckStyle && { deckStyle }), beacon: p.beacon } : null;
+    return p ? { name: p.name, picture: p.picture && pictureUrl(p.picture), handle: p.handle, private: p.private === 1, ...(deckStyle && { deckStyle }), beacon: p.beacon, gap: PING_GAPS.find((g) => g === p.ping_gap) ?? 0 } : null;
   };
 }
 
@@ -451,6 +453,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const setBell = db.prepare('update follow set bell = ? where account = ? and followed = ?');
   const setAllBells = db.prepare('update follow set bell = ? where account = ?');
   const setBeacon = db.prepare('update profile set beacon = ? where account = ?');
+  const setGap = db.prepare('update profile set ping_gap = ? where account = ?');
   const subscribe = db.prepare('insert or replace into device (endpoint, account, session, p256dh, auth, added) values (?, ?, ?, ?, ?, (select coalesce(max(added), 0) + 1 from device))');
   const trim = db.prepare('delete from device where account = :me and endpoint not in (select endpoint from device where account = :me order by added desc limit :most)');
   const unsubscribe = db.prepare('delete from device where account = :account and endpoint = :endpoint and auth = coalesce(:auth, auth)');
@@ -549,6 +552,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     setAllBells: (account, on) => void setAllBells.run(+on, account),
     setBell: (account, followed, bell) => setBell.run(+bell, account, followed).changes > 0,
     setBeacon: (account, beacon) => void setBeacon.run(beacon, account),
+    setGap: (account, gap) => void setGap.run(gap, account),
     subscribe: ({ account, session }, { endpoint, p256dh, auth }) =>
       transaction(db, () => {
         subscribe.run(endpoint, account.id, session, p256dh, auth);
