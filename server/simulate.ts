@@ -36,7 +36,7 @@ export function round(levels: readonly (BotLevel | BotPlay)[], seed: number, saw
   let state: GameState = openPlay(startCountdown(finishDeal(deal(seats, rng))));
   const bots: Bot[] = levels.map((level) => ({ play: typeof level === 'string' ? botOf(level) : level, memory: freshMemory(), pending: null, next: 0 }));
   const level = (b: Bot) => botAt(b.play, levels.length, state.slots.filter((pile) => pile !== null).length);
-  for (const b of bots) b.next = level(b).delayMs * (0.5 + rng());
+  for (const b of bots) b.next = Math.max(FLIGHT_STEP_MS, level(b).delayMs) * (0.5 + rng()); // (at least a step, jittered: as Room.wake)
   const log: RoundLog = { engine: null, size: seats.length, seats: levels.map((bot, seat) => ({ seat, account: null, bot: typeof bot === 'string' ? bot : null })), dealt: state, events: [] };
   /** (As Room.settle, of a table of bots: all of them here, and none with a vote to end it.) */
   const how: Settled = { k: 'settled', jam: false, played: seats, here: seats, people: [] };
@@ -56,8 +56,8 @@ export function round(levels: readonly (BotLevel | BotPlay)[], seed: number, saw
     const k = b.pending?.intent.k;
     const react = Math.min(BOT_REACT_MS, delayMs) * (0.75 + 0.5 * rng());
     const reflex = k === 'clear' ? react + FLIGHT_MS.centre * hand : k === 'nertz' ? react : null;
-    const jitter = reflex === null ? 0.5 + rng() : 0; // (drawn only when it is used, as before there was a `pageMs`: the same seed, the same round)
-    b.next = now + Math.max(FLIGHT_STEP_MS, reflex ?? delayMs * jitter - spent) + (k === 'draw' ? pageMs * jitter : 0);
+    const jitter = reflex === null || reflex < FLIGHT_STEP_MS ? 0.5 + rng() : 0; // (drawn only when it is used, as before there was a `pageMs`: the same seed, the same round)
+    b.next = now + Math.max(FLIGHT_STEP_MS * jitter, reflex ?? delayMs * jitter - spent) + (k === 'draw' ? pageMs * jitter : 0);
   };
 
   let now = 0;

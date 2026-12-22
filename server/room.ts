@@ -1829,8 +1829,11 @@ export class Room {
     const page = k === 'draw' ? pageMs * jitter : 0; // (before a draw, whatever came before it)
     const react = Math.min(BOT_REACT_MS, delayMs) * (0.75 + 0.5 * this.rng()); // (a bot that does not pause to think does not pause to react)
     const reflex = k === 'clear' ? react + FLIGHT_MS.centre * hand : k === 'nertz' ? react : null;
+    // No pause is shorter than a step, jittered like any pause: bots that do not pause otherwise would look in step
+    // with one another, the first seated always first, and win every race between them.
+    const least = FLIGHT_STEP_MS * jitter;
     // (The time spent carrying a card counts towards the pause: its wheel starts part run down, not full.)
-    this.nap(player, Math.max(FLIGHT_STEP_MS, reflex ?? think - spent) + page, reflex === null, Math.max(think, FLIGHT_STEP_MS) + page);
+    this.nap(player, Math.max(least, reflex ?? think - spent) + page, reflex === null, Math.max(think, least) + page);
   }
 
   /** The bot's next look is `ms` away: a pause it thinks through (`thinks`, shown to whoever watches the bots; `of` the whole pause, if some of it is gone already), or not. */
@@ -2021,7 +2024,7 @@ export class Room {
     const bot = player.bot!;
     bot.pending = this.choose(player);
     this.cancel(bot.timer);
-    this.nap(player, Math.max(FLIGHT_STEP_MS, Math.min(RETHINK_MS, this.botNow(bot).delayMs) * (0.6 + 0.8 * this.rng())), true);
+    this.nap(player, Math.max(FLIGHT_STEP_MS, Math.min(RETHINK_MS, this.botNow(bot).delayMs)) * (0.6 + 0.8 * this.rng()), true); // (jittered at the least too, as `wake` has it)
   }
 
   private stopBots(): void {

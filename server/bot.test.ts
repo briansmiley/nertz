@@ -675,6 +675,23 @@ describe('Room with bots', () => {
       room.close();
     }
   });
+
+  it('bots that do not pause are not in step with one another: the first seated is not always the first to play', () => {
+    vi.useFakeTimers();
+    const firsts = new Set<number>();
+    for (let seed = 1; seed <= 8; seed++) {
+      const { room, host } = hosted(seed, true);
+      for (let i = 0; i < 4; i++) room.handle(host, { t: 'addBot', level: 'insane' });
+      room.handle(host, { t: 'start' });
+      opening(room, host);
+      const dealt = room.game!.players.map((p) => JSON.stringify(p));
+      const moved = () => room.game!.players.find((p, i) => JSON.stringify(p) !== dealt[i]);
+      while (!moved()) vi.advanceTimersToNextTimer();
+      firsts.add(moved()!.seat);
+      room.close();
+    }
+    expect(firsts.size).toBeGreaterThan(1);
+  });
 });
 
 // ---------------------------------------------------------------- over real sockets
