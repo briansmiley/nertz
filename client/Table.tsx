@@ -15,7 +15,7 @@ import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { useBackColour } from './colours';
-import { clearedAt, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
+import { clearedAt, FAST, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
 import { aloftAt, computeLayout, countBox, inside, countdownTop, dealOrder, dealWait, drawnMini, MOTION, nertzCanWait, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
 import { clockAt, fitting, linesAt, measure, nameAt, pillsAt, skipAt, useFittings } from './fittings';
 import { useWindow } from './viewport';
@@ -41,7 +41,7 @@ import { Follow, YouGuest } from './Profile';
 import { onwardSays } from './Sheet';
 import { usePeople } from './account';
 import { useHotkey } from './hotkey';
-import { calm, lookOf, seenLook, usePrefs, type Prefs } from './prefs';
+import { calm, getPrefs, lookOf, seenLook, usePrefs, type Prefs } from './prefs';
 import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
 import { clamp, smoothstep } from '../shared/numbers';
 import { pastTops } from '../shared/tops';
@@ -51,14 +51,16 @@ const MOVE = () => ({ duration: calm() ? 0 : MOTION.move, ease: 'easeOut' }) as 
 const FLIP = () => ({ duration: calm() ? 0 : MOTION.flip, ease: 'easeInOut' }) as const;
 /** A finished pile turning over into the tray: slow enough to be seen as a stack turned over. The tray waits for it (`opened`). */
 const TURN_OVER = () => ({ duration: calm() ? 0 : 0.45, ease: 'easeInOut' }) as const;
+/** The end of a round's pace here (Finale.tsx `FAST`): its motions below go by it as they start. */
+const paceNow = (): number => (getPrefs().fastFinale ? FAST : 1);
 /** Turning the middle face-down at the end of a round is slower: it is a moment, not a move. */
-const TURN = () => ({ duration: calm() ? 0 : 0.42, ease: 'easeInOut' }) as const;
+const TURN = () => ({ duration: calm() ? 0 : 0.42 / paceNow(), ease: 'easeInOut' }) as const;
 /**
  * The middle's piles loosening at the end of a round ('ruffle'): a beat after the call, then unhurried, the cards
  * easing out from under one another. The stage gives a beat more before they turn over (Finale.tsx `TIMING.ruffle`).
  */
 const RUFFLE = { delay: 0.25, duration: 0.75 };
-const RUFFLED = () => ({ duration: calm() ? 0 : RUFFLE.duration, delay: calm() ? 0 : RUFFLE.delay, ease: 'easeInOut' }) as const;
+const RUFFLED = () => ({ duration: calm() ? 0 : RUFFLE.duration / paceNow(), delay: calm() ? 0 : RUFFLE.delay / paceNow(), ease: 'easeInOut' }) as const;
 /** The tray sliding out or back, and its piles with it (`SLIDE`). */
 const SLID = () => ({ duration: calm() ? 0 : SLIDE.duration, ease: SLIDE.ease });
 /**
@@ -529,9 +531,10 @@ function useDimming(jammed: boolean, round: number): boolean {
 }
 
 /**
- * Walks the table through the end-of-round sequence once the round is scored (see `stageOf`). `skip` jumps to the sheet.
+ * Walks the table through the end-of-round sequence once the round is scored (see `stageOf`), `pace` times as fast as
+ * it is timed (Finale.tsx `FAST`). `skip` jumps to the sheet.
  */
-function useStage(results: boolean, round: number, trayPiles: number, turns: number, clear: boolean): [Stage, () => void] {
+function useStage(results: boolean, round: number, trayPiles: number, turns: number, clear: boolean, pace: number): [Stage, () => void] {
   const [step, setStep] = useState(() => stepAtMount(results, round));
   const stage = stageOf(results, round, step, calm());
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -540,7 +543,7 @@ function useStage(results: boolean, round: number, trayPiles: number, turns: num
     if (!results || step?.round === round) return;
     setStep({ round, stage }); // the first step, as it was drawn: reduced motion switched on now does not cut it short
     if (stage === 'sheet') return;
-    timers.current = finaleSteps(trayPiles, turns, clear).map(([next, at]) => setTimeout(() => setStep({ round, stage: next }), at));
+    timers.current = finaleSteps(trayPiles, turns, clear).map(([next, at]) => setTimeout(() => setStep({ round, stage: next }), at / pace));
     return stop;
   }, [results, round]); // the tray cannot change once the round is scored, so `trayPiles` is not a dependency
   return [
@@ -707,7 +710,9 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const clears = !!plan?.clears;
   /** The table jammed a moment ago: it stands as it was, its hands dimming, before its end is shown (on every window's own clock, from the same snapshot). */
   const dimming = useDimming(results && game.status.at === 'over' && game.status.end.by === 'jam', room.round);
-  const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, turnsOf(gatherTurns(game, room.rounds.at(-1)?.scores ?? [])), clears);
+  /** The pace the round's end plays at here (`FAST`), as it was asked for when the round was scored: one pace from its start to its end. */
+  const finalePace = useMemo(() => (prefs.fastFinale ? FAST : 1), [results, room.round]);
+  const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, turnsOf(gatherTurns(game, room.rounds.at(-1)?.scores ?? [])), clears, finalePace);
   const covered = stage === 'sheet' || seatsOpen;
   useEffect(() => {
     sheetUp.set(covered);
@@ -736,7 +741,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const stageWas = useRef(stage);
   useEffect(() => {
     // The riffle of the wash and each player's cards arriving, on the canvas's schedule; the flourish of the score sheet.
-    stageSound(stageWas.current, stage, sortings(game, room.rounds.at(-1)?.scores ?? [], clears));
+    stageSound(stageWas.current, stage, sortings(game, room.rounds.at(-1)?.scores ?? [], clears, finalePace));
     stageWas.current = stage;
   }, [stage]);
   useEffect(() => hush, []); // (a table left mid-wash, back to the lobby or sent away, takes its sound with it)
@@ -1250,6 +1255,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     <>
     <div
       className={`table${L.shape === 'tall' ? ' tall' : L.shape === 'low' ? ' short' : ''}${cleared ? ' cleared' : ''}${held ? ' dragging' : ''}${frozen ? ' frozen' : ''}${paused ? ' paused' : ''}`}
+      style={finalePace === 1 ? undefined : ({ '--finale-time': 1 / finalePace } as CSSProperties)}
       aria-hidden={paused || undefined}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -1469,7 +1475,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
         </div>
       )}
 
-      {finale && lastRound && plan && <Finale plan={plan} cleared={cleared} game={game} scores={lastRound.scores} name={(seat) => line(seat)?.name ?? name(seat)} stage={stage} looks={dress} />}
+      {finale && lastRound && plan && <Finale plan={plan} cleared={cleared} game={game} scores={lastRound.scores} name={(seat) => line(seat)?.name ?? name(seat)} stage={stage} looks={dress} pace={finalePace} />}
       {/* A button of its own (a tap meant for a card must not throw the end of the round away), in the bar on a phone. */}
       {playingOut && (
         // Level with the menu's button, on every screen (so clear of what the screen keeps at its bottom, as that is). On

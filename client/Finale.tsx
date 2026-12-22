@@ -18,6 +18,12 @@ import { Crown } from './icons';
 /** How long each step of the end-of-round sequence takes (ms). */
 export const TIMING = { ruffle: 1400, flip: 1000, spread: 1100, open: 400, out: 1100, wash: 1400, sortEach: 1700, hold: 3250 };
 /**
+ * How many times its pace the end of a round plays at in a window that asks for it fast (`Prefs.fastFinale`). Every
+ * time in this file is at the one pace: a window plays them all `pace` times as fast (the stages, the canvas's clock,
+ * the sound, and the table's own motions and stylesheet with them: Table.tsx `--finale-time`).
+ */
+export const FAST = 2;
+/**
  * A table that is cleared (`Plan.clears`) is cleared between the wash and the sorting: the hands and the felt fade out,
  * then the places the piles will be gathered at fade in, each with its name, and only then are the cards sorted. This
  * long in all.
@@ -94,15 +100,15 @@ export interface Sorting {
 
 /**
  * The sorting of `game` (its scores `scores`, on a table that is cleared between the wash and the sorting if `clear`): one per player of the
- * round, in the order of `game.players`, as `planFinale` and `frameAt` lay it out.
+ * round, in the order of `game.players`, as `planFinale` and `frameAt` lay it out; played at `pace` (`FAST`), each landing that much sooner.
  */
-export function sortings(game: GameState, scores: readonly RoundScore[], clear: boolean): Sorting[] {
+export function sortings(game: GameState, scores: readonly RoundScore[], clear: boolean, pace = 1): Sorting[] {
   const from = sortAt(game.tray.length, clear);
   const cards = [...game.slots.flatMap((s) => s?.cards ?? []), ...game.tray.flat()];
   const turn = gatherTurns(game, scores);
   return game.players.map((p, i) => {
     const of = cards.filter((c) => c.owner === p.seat).length;
-    return { seat: p.seat, lands: Array.from({ length: of }, (_, k) => setsOut(from, turn[i]!, k, of) + LAND_MS) };
+    return { seat: p.seat, lands: Array.from({ length: of }, (_, k) => (setsOut(from, turn[i]!, k, of) + LAND_MS) / pace) };
   });
 }
 /** The cards of a pile do not all leave at once: the last sets out this long after the first. */
@@ -919,6 +925,8 @@ interface Props {
   stage: Stage;
   /** How each player's cards look. */
   looks: (seat: number) => Look | undefined;
+  /** How many times its pace it plays at (`FAST`). */
+  pace: number;
 }
 
 /** The back `seat`'s cards are drawn with here, and whether without its white edge: a back by lot not drawn yet is the plain one. */
@@ -928,7 +936,7 @@ const backFor = (looks: Props['looks'], seat: number): [back: Back | null, bare:
   return [back, back !== null && look.bare];
 };
 
-export function Finale({ plan, cleared, game, scores, name, stage, looks }: Props) {
+export function Finale({ plan, cleared, game, scores, name, stage, looks, pace }: Props) {
   const backColour = useBackColour();
   const instant = stage === 'sheet';
   // (A back's picture that has not arrived yet: the cards are plain until it has, and then drawn again.)
@@ -942,7 +950,7 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
    */
   const kept = useRef<{ of: string; loose: Shown | null; lying: Shown | null; sprites: Map<number, HTMLCanvasElement> } | null>(null);
   const began = useRef(0);
-  /** When the table let go of the finished piles (ms on this clock): they spread out from then. */
+  /** When the table let go of the finished piles (ms on the finale's clock, which runs `pace` times as fast as the window's): they spread out from then. */
   const trayFrom = useRef(Infinity);
   const [landed, setLanded] = useState<number[]>(() => plan.piles.map((p) => (instant ? p.total : 0)));
   // The round's lowest score is gathered first and its best last, players with the same score together.
@@ -981,13 +989,13 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
     }
     const show = kept.current;
     began.current ||= performance.now();
-    if (onCanvas(stage, 'tray')) trayFrom.current = Math.min(trayFrom.current, performance.now() - began.current);
+    if (onCanvas(stage, 'tray')) trayFrom.current = Math.min(trayFrom.current, (performance.now() - began.current) * pace);
     const end = plan.sortAt + sortMs(turns);
     let raf = 0;
     let shown = '';
     let turnShown = NaN;
     const frame = (now: number) => {
-      const t = instant ? end : now - began.current;
+      const t = instant ? end : (now - began.current) * pace;
       const { cards, landed: counts, sorted: lie } = frameAt(plan, stage, t, trayFrom.current, turn);
       // The sorted piles lie under the wash, on a canvas of their own: a card landing there is one card drawn on it,
       // and nothing a card flies over has to be drawn again for it.
@@ -1004,7 +1012,7 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
     };
     frame(performance.now());
     return () => cancelAnimationFrame(raf);
-  }, [plan, stage, turn, turns, arrived, chosen]);
+  }, [plan, stage, turn, turns, arrived, chosen, pace]);
 
   return (
     <>

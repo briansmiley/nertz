@@ -2,7 +2,7 @@
 // for none), timed by the very schedule the canvas draws the cards' flights to.
 import { describe, expect, it } from 'vitest';
 import type { Card, GameState, RoundScore } from '../shared/types';
-import { frameAt, gatherOrder, LAND_MS, sortAt, sortings, TIMING, turnsOf, type Mover, type Plan } from './Finale';
+import { FAST, frameAt, gatherOrder, LAND_MS, sortAt, sortings, TIMING, turnsOf, type Mover, type Plan } from './Finale';
 
 const card = (owner: number, i: number): Card => ({ id: `${owner}.${i}`, owner, suit: 'S', rank: (i % 13) + 1 });
 const cards = (owner: number, n: number): Card[] => Array.from({ length: n }, (_, i) => card(owner, i));
@@ -58,6 +58,12 @@ describe('the sorting schedule', () => {
     // On a phone the table is cleared first: everything later by just that much.
     const [phone] = sortings(game, scores, true);
     expect(phone!.lands[0]! - a!.lands[0]!).toBe(sortAt(1, true) - from);
+  });
+
+  it('comes twice as soon when the end of the round plays fast, every landing', () => {
+    const slow = sortings(game, scores, true);
+    const fast = sortings(game, scores, true, FAST);
+    expect(fast.map((s) => s.lands)).toEqual(slow.map((s) => s.lands.map((at) => at / FAST)));
   });
 
   it('is when the canvas puts each card down on its pile', () => {
