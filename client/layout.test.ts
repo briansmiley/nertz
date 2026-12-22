@@ -1278,7 +1278,7 @@ describe('table layout', () => {
     });
 
     // Regression (SMI-728): at the round's end a risen pile rose further, then dropped into the row at the wash.
-    it('rises only in play: from the round's first end stage it lies in the row, the same at every stage after', () => {
+    it('rises only in play: from the first end stage of the round it lies in the row, the same at every stage after', () => {
       const game = longPile(5, 2, 12);
       for (const [W, H] of [[1924, 1019], [1280, 800], [852, 393], [393, 852]] as const) {
         const at = (stage: Stage) => rows(computeLayout(W, H, game, 0, { stage }), game).rise;
