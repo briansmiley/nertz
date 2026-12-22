@@ -3,7 +3,7 @@
 import { canDrop } from '../../shared/engine';
 import type { AnyCard, Card, GameState, PileRef } from '../../shared/types';
 import { CARD_H, CARD_W } from '../../client/cards/Face';
-import { decide as real, type Gesture, type Grasp, type Hand, type Scene, type Step } from '../../client/hand';
+import { decide as real, MOUSE_REACH, type Gesture, type Grasp, type Hand, type Scene, type Step } from '../../client/hand';
 import type { Pt } from '../../shared/table';
 import type { Rect } from '../../client/layout';
 
@@ -98,7 +98,7 @@ function note(k: Drop['k'], d: Hand, g: Gesture, scene: Scene, step: Step): void
     run: d.ids.length,
     by: g.k,
     touch: d.touch,
-    window: { ...scene.L.window, dpr: devicePixelRatio, middleCard, reach: d.touch ? Math.max(26, middleCard) : middleCard * 0.25 }, // (as client/hand.ts `reachOf`)
+    window: { ...scene.L.window, dpr: devicePixelRatio, middleCard, reach: d.touch ? Math.max(26, middleCard) : middleCard * MOUSE_REACH }, // (as client/hand.ts `reachOf`)
     from: lies(scene.game, scene.you, id),
     pointer: at,
     lastMove: last && { x: last.x, y: last.y, ago: t - last.t },
@@ -125,7 +125,7 @@ export function decide(was: Grasp, g: Gesture, scene: Scene): Step {
   try {
     const d = was.hand;
     if (g.k === 'down') path = [];
-    if (d && !step.hand && d.phase !== 'pressed') note('drop', d, g, scene, step);
+    if (d && !step.hand && d.phase !== 'pressed' && !(d.phase === 'carried' && !d.moved)) note('drop', d, g, scene, step);
     else if (d?.phase === 'pressed' && !step.hand && g.k === 'move') note('not taken up', d, g, scene, step);
     if (g.k === 'move' && d) path = [...path.slice(-59), { t: performance.now(), x: g.x, y: g.y }];
   } catch (e) {

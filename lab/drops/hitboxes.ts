@@ -3,6 +3,7 @@
 import type { Pt } from '../../shared/table';
 import { clamp } from '../../shared/numbers';
 import { CARD_H, CARD_W } from '../../client/cards/Face';
+import { MOUSE_REACH } from '../../client/hand';
 import { dropTarget, grow, middle, type Rect } from '../../client/layout';
 
 /** A card of the middle, and one in hand, as wide as they were in the window the drops below were made in. */
@@ -29,6 +30,7 @@ const $ = <T extends Element>(of: string): T => document.querySelector<T>(of)!;
 const svg = $<SVGSVGElement>('svg');
 const [drop, hold] = [$<HTMLSelectElement>('[name=drop]'), $<HTMLSelectElement>('[name=hold]')];
 const reach = $<HTMLInputElement>('[name=reach]');
+reach.value = String(MOUSE_REACH);
 for (const k of Object.keys(DROPS)) drop.add(new Option(k));
 for (const k of Object.keys(HOLDS)) hold.add(new Option(k));
 
