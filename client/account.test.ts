@@ -206,8 +206,8 @@ describe('signed out here while offline, and back online', () => {
 });
 
 describe('the record the server says is theirs', () => {
-  const record = { rounds: 42, contested: 41, won: 17, nertz: 9, points: 261, bestPoints: 23, cards: 1010, bestCards: 38, nertzLeft: 210, ahead: 0.62, snipes: 31, sniped: 12 };
-  const none = { rounds: 0, contested: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, bestCards: null, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 };
+  const record = { rounds: 42, contested: 41, won: 17, nertz: 9, points: 261, bestPoints: 23, cards: 1010, nertzLeft: 210, ahead: 0.62, snipes: 31, sniped: 12 };
+  const none = { rounds: 0, contested: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 };
 
   it('is what it says, and nothing else it may have sent along', () => {
     expect(readStats(200, { ...record, extra: 'x' })).toEqual(record);
@@ -232,7 +232,7 @@ describe('the record the server says is theirs', () => {
 });
 
 describe("someone's page, as the server says it", () => {
-  const stats = { rounds: 3, contested: 3, won: 2, nertz: 0, points: 12, bestPoints: 9, cards: 30, bestCards: 14, nertzLeft: 6, ahead: 0.5, snipes: 1, sniped: 2 };
+  const stats = { rounds: 3, contested: 3, won: 2, nertz: 0, points: 12, bestPoints: 9, cards: 30, nertzLeft: 6, ahead: 0.5, snipes: 1, sniped: 2 };
   const versus = { contested: 2, won: 1, tied: 1, edge: 0.5, points: 10, theirs: 4, snipes: 0, sniped: 0 };
 
   it('is their name, their record and yours against them; on your own, nobody to be against', () => {

@@ -10,7 +10,7 @@ import { startServer, type NertzServer } from './index';
 import { openRounds, type Named, type RealSaved, type RoundRecord, type Rounds } from './rounds';
 import { ACCOUNTS, ADA, BOB, Browser, fakeGoogle, rows, type Googler } from './testkit';
 
-const NOUGHTS: Stats = { rounds: 0, contested: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, bestCards: null, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 };
+const NOUGHTS: Stats = { rounds: 0, contested: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 };
 /** Ada, Bob and a guest: Ada first, then Bob with the guest sitting out, then all level. */
 const PLAYERS = [{ name: 'Ada', account: 'ada' }, { name: 'Bob', account: 'bob' }, { name: 'Cy', account: null }];
 const ROUNDS: RealRounds = [[10, 4, -2], [3, 8, null], [5, 5, 5]];

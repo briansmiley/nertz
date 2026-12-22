@@ -237,7 +237,7 @@ const against = (s: typeof playedHere) => `${results('score', 'delta', 'vs_')},
 const figures = (source: string, s: typeof playedHere) => `${source}
   select count(*) as rounds, count(best) as contested, count(*) filter (where delta >= best) as won,
          coalesce(sum(nertz), 0) as nertz, coalesce(sum(delta), 0) as points, max(delta) as bestPoints,
-         coalesce(sum(played), 0) as cards, max(played) as bestCards, coalesce(sum(nertz_left), 0) as nertzLeft,
+         coalesce(sum(played), 0) as cards, coalesce(sum(nertz_left), 0) as nertzLeft,
          avg(ownerPlace / others) as ahead, ${s.made} as snipes, ${s.suffered} as sniped,
          ${against(s)}
     from placed`;
@@ -273,8 +273,8 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
   const record: Rounds['record'] = (account, viewer, among = 'all') => {
     const who = { $account: account, $viewer: viewer === account ? null : viewer };
     const s = (among === 'real' ? written.get(who) : played.get({ ...who, $among: among })) as unknown as Stats & Comparison;
-    const { rounds, contested, won, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped } = s;
-    return { stats: { rounds, contested, won, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped }, versus: viewer === account ? null : comparison(s) };
+    const { rounds, contested, won, nertz, points, bestPoints, cards, nertzLeft, ahead, snipes, sniped } = s;
+    return { stats: { rounds, contested, won, nertz, points, bestPoints, cards, nertzLeft, ahead, snipes, sniped }, versus: viewer === account ? null : comparison(s) };
   };
   const comparisons = db.prepare(`select h.account, ${results('v.delta', 'h.delta')}
     from hand v join hand h on h.round = v.round

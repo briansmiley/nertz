@@ -505,9 +505,8 @@ export interface Stats extends Wins {
   /** Everything they scored, added up; and the most in one round (null with no round played). */
   points: number;
   bestPoints: number | null;
-  /** Their own cards played to the middle, added up; and the most in one round (null with no round played). */
+  /** Their own cards played to the middle, added up. */
   cards: number;
-  bestCards: number | null;
   /** Cards left in their nertz pile at the end of each round, added up. */
   nertzLeft: number;
   /**
