@@ -314,10 +314,11 @@ describe('at a table', () => {
     const a = await open();
     a.setRoom('ABCD');
     let closed = 0;
-    a.layOver(() => closed++);
+    const gone = a.layOver(() => closed++);
     expect(trail()).toBe('/?room=ABCD [/?room=ABCD]');
     step(-1);
     expect(closed).toBe(1);
+    gone(); // (as it is put away)
     expect(trail()).toBe('[/?room=ABCD] /?room=ABCD');
     const away = a.layOver(() => closed++);
     away();
