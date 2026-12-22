@@ -26,6 +26,8 @@ const TOUCH_CLEAR_PX = 10;
 const TOUCH_CARD_PX = 48;
 /** A card carried out of your hand comes to its size over the felt (`feltScale`) over the last few px before it. */
 const SHRINK_PX = 14;
+/** How far off a pile's drop area the middle of a card under a mouse may be let go and still go there, in widths of a card of the middle. */
+export const MOUSE_REACH = 0.3;
 /** A card taken up by a tap stands this much of its height above where it lay. */
 const STAND = 0.16;
 
@@ -225,8 +227,8 @@ interface Aim {
 }
 /** What the hand points with: the pointer, or under a finger (which hides what is beneath it) the middle of the card it carries. */
 const pointOf = (d: Grip, at: Aim): Pt => (d.touch && at.card ? middle(at.card) : at.pointer);
-/** How far from a pile a card may be let go and still be taken to mean it: under a finger about a card of the middle, and never less than a fingertip; under a mouse a quarter of that. */
-const reachOf = (d: Grip, L: Layout): number => (d.touch ? Math.max(26, L.fs * CARD_W) : L.fs * CARD_W * 0.25);
+/** How far from a pile a card may be let go and still be taken to mean it: under a finger about a card of the middle, and never less than a fingertip; under a mouse `MOUSE_REACH` of one. */
+const reachOf = (d: Grip, L: Layout): number => (d.touch ? Math.max(26, L.fs * CARD_W) : L.fs * CARD_W * MOUSE_REACH);
 /**
  * The one pile the hand is over: the drop area under the pointer; only if the pointer is over none, the one under the
  * centre of the grabbed card; failing both, the one that lies mostly under the card; and last, the nearest within

@@ -8,7 +8,7 @@ import { hold, move, onto, pile, slot, table, work } from '../shared/testkit';
 import type { GameState, Sent } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
 import { PICKUP_GRACE } from '../shared/tops';
-import { reporter } from './hand';
+import { MOUSE_REACH, reporter } from './hand';
 import { drawnMini, inside, toScreen, toTable, type Rect } from './layout';
 import { seatAt, type Seated } from './testkit';
 
@@ -640,9 +640,9 @@ describe('a finger', () => {
     expect(mouse.sent).toEqual([hold('0:S2'), release]);
   });
 
-  it('a finger reaches about a card of the middle from a pile, on a tablet as on a phone; a mouse a quarter of that', () => {
+  it('a finger reaches about a card of the middle from a pile, on a tablet as on a phone; a mouse `MOUSE_REACH` of that', () => {
     for (const size of [phone, { W: 820, H: 1180, touch: true }, { W: 1440, H: 900, touch: false }]) {
-      const reach = (t: Seated) => (size.touch ? Math.max(26, t.L.fs * CARD_W) : (t.L.fs * CARD_W) / 4);
+      const reach = (t: Seated) => (size.touch ? Math.max(26, t.L.fs * CARD_W) : t.L.fs * CARD_W * MOUSE_REACH);
       const near = seatAt(game(), size);
       near.down(near.at('0:S2'));
       bring(near, right(near.L.slotHit[0]!, reach(near) * 0.8));
