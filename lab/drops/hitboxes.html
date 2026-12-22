@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Where a dropped card counts</title>
+  <style>
+    body { margin: 0; padding: 28px 36px; background: #1f5c42; color: #fff; font: 16px/1.5 system-ui; }
+    h1 { margin: 0 0 4px; font-size: 24px; }
+    p { margin: 4px 0; max-width: 76ch; }
+    form { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 16px 0; align-items: center; }
+    svg { display: block; background: #286b4e; border-radius: 6px; touch-action: none; }
+    .pointer { color: #8cc8ff; font-weight: 650; }
+    .middle { color: #ff9c92; font-weight: 650; }
+    .held { cursor: grab; }
+    .drag, .drag * { cursor: none !important; user-select: none; }
+  </style>
+  <h1>Where a dropped card counts (mouse)</h1>
+  <p><span class="pointer">Blue dot in the blue border</span> or <span class="middle">red dot in the red border</span>: the card lands.</p>
+  <p><span class="pointer">Blue</span> is the pointer, <span class="middle">red</span> the middle of the card in hand.</p>
+  <form>
+    <label>Drop <select name="drop"></select></label>
+    <label>Held <select name="hold"></select></label>
+    <label>Red border <input name="reach" type="range" min="0" max="1" step="0.05" value="0.25" /> <output></output></label>
+  </form>
+  <svg width="640" height="540" viewBox="-320 -270 640 540"></svg>
+  <p id="says"></p>
+  <script type="module" src="./hitboxes.ts"></script>
+</html>

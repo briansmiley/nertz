@@ -46,6 +46,10 @@ npx vite --config lab/drops/vite.config.ts    # and play at the address it says
 npx tsx lab/drops/show.ts 3C                  # the 3 of clubs; `back`: those put back; nothing: all; then how many
 ```
 
+`/lab/drops/hitboxes.html`, at the same address: a card to drag about one pile, to see where letting go of it counts under
+a mouse. The game's own `dropTarget` decides. How the card is held and how far off it may be can be changed there. It
+leaves out the pile the card came from, which wins if it is nearer.
+
 Status: temporary, until the cause is found.
 
 ## Language-model benchmark
