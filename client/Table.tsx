@@ -41,9 +41,9 @@ import { Follow, YouGuest } from './Profile';
 import { onwardSays } from './Sheet';
 import { usePeople } from './account';
 import { useHotkey } from './hotkey';
-import { calm, lookOf, seenLook, usePrefs, type Prefs } from './prefs';
+import { calm, lookOf, seenLook, setPrefs, usePrefs, type Prefs } from './prefs';
 import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
-import { clamp, smoothstep } from '../shared/numbers';
+import { clamp, smoothstep, written } from '../shared/numbers';
 import { pastTops } from '../shared/tops';
 
 // Durations are asked for at the moment of use: reduced motion (`calm`, see prefs.ts) can be switched while playing.
@@ -597,8 +597,6 @@ interface Flight {
 /** What is said across the middle of the felt while a round is played: a snipe you were in, or the table's stocks turned over because everyone was stuck. */
 type Said = { k: 'snipe'; by: number; of: number } | { k: 'reshuffle' };
 
-/** A running total, with a real minus sign. */
-const points = (n: number) => (n < 0 ? `−${-n}` : `${n}`);
 /** A plain place: just where and how large. */
 const box0 = (r: Rect): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h });
 /** No place at all: what has not been measured yet is kept clear of nowhere. */
@@ -1023,10 +1021,20 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   /** The line the place at `seat` goes by: its hand's, while that is at the table (`hands`); else none, and the place is whoever sits there. */
   const placed = (seat: number) => (hands.some((g) => g.seat === seat) ? line(seat) : undefined);
   const name = (seat: number) => placed(seat)?.name ?? info(seat)?.name ?? `Seat ${seat + 1}`;
-  /** The total beside a name. The round's points are not added until the score sheet is up: the wash and the sort reveal them. */
-  const total = (seat: number) => {
+  /** The score beside a name: their average over the rounds they played or, pressed (any of them, for all), their total. The round just played is not in it until the score sheet is up: the wash and the sort reveal it. */
+  const scoreBy = (seat: number) => {
     const l = placed(seat);
-    return l ? l.total - (stage === 'sheet' ? 0 : l.delta) : (info(seat)?.score ?? 0);
+    const p = info(seat);
+    const unseen = l && stage !== 'sheet';
+    const total = l ? l.total - (unseen ? l.delta : 0) : (p?.score ?? 0);
+    const rounds = l ? l.rounds - (unseen ? 1 : 0) : (p?.rounds ?? 0);
+    const says = prefs.tableTotal ? written(total) : rounds > 0 ? written(total / rounds, 1) : '–';
+    const kind = prefs.tableTotal ? 'Total' : 'Average';
+    return (
+      <button type="button" className="pts" data-tip={kind} aria-label={`${name(seat)}, ${kind.toLowerCase()}: ${says}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => setPrefs({ tableTotal: !prefs.tableTotal })}>
+        {says}
+      </button>
+    );
   };
   /** The finished pile waiting for you to carry it to the tray. */
   const toClear = (slot: number) => slot === must.slot;
@@ -1218,7 +1226,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const vote = ballot(room);
   /** You have stood up from your cards for now (actions.ts `standing`): as good as away, until you sit back down. */
   const up = !!standing(room);
-  /** Your own line, where the layout has room for it. (Cut short, your name gives way, never your total.) */
+  /** Your own line, where the layout has room for it. (Cut short, your name gives way, never your score.) */
   const mineAt = nameAt(L);
   const mineLine = mineAt && (
     <div className={`mine ${mineAt.from}`} style={{ left: mineAt.x, top: mineAt.y, width: mineAt.w }}>
@@ -1226,7 +1234,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
         <PictureBy picture={info(you)?.picture} seat={you} />
         <span className="name">{name(you)}</span>
         <YouGuest who={info(you)} />
-        <b>{points(total(you))}</b>
+        {scoreBy(you)}
       </span>
     </div>
   );
@@ -1307,7 +1315,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
                   {name(o.seat)}
                 </Name>
               )}
-              <span className="pts">{points(total(o.seat))}</span>
+              {scoreBy(o.seat)}
               {grace.includes(o.seat) && room.timerMs !== null && <GraceRing ms={room.timerMs} label={`Waiting for ${name(o.seat)} to put a card down`} />}
               {p?.bot && !((L.shape === 'tall' || L.cols) && o.box.w < 150) && (
                 <em className="bot" data-tip={p.bot} data-tip-tap="">

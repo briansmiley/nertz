@@ -55,6 +55,14 @@ describe('cleanPrefs: fast end of round', () => {
   });
 });
 
+describe('cleanPrefs: the score beside a name at the table', () => {
+  it('is the average unless the total was chosen', () => {
+    expect(cleanPrefs(null).tableTotal).toBe(false);
+    expect(cleanPrefs({ tableTotal: true }).tableTotal).toBe(true);
+    for (const bad of ['true', 1, null]) expect(cleanPrefs({ tableTotal: bad }).tableTotal).toBe(false);
+  });
+});
+
 describe('cleanPrefs: win percentage', () => {
   it('is on only when stored as true', () => {
     expect(cleanPrefs(null).realAverage).toBe(false);

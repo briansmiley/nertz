@@ -217,7 +217,9 @@ What you see around a round:
   score, and the others dim. The labels are placed so that they cover no hand, no name, not the tray, not the NERTZ!
   stamp and not each other. Then the score sheet. The sequence takes about four seconds, a second and a half per
   score, and a pause of three and a quarter seconds to read it; a click skips it, and with "reduce motion" switched on it
-  is skipped altogether. The totals beside the names do not change until the sheet is up.
+  is skipped altogether. The scores beside the names do not change until the sheet is up.
+  Each is that player's average over the rounds they played (– before their first); press any of them and all are totals, and again for
+  averages. The choice is remembered in the browser.
 
 Other scripts:
 

@@ -63,7 +63,8 @@ const LABEL = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 
 const INDEX_FONT = "'Barlow Condensed', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif";
 const COURT_FONT = "'Bowlby One', 'Arial Black', Impact, sans-serif";
 
-// Suit shapes in a box of roughly -50..50 around the origin.
+// Suit shapes in a box of roughly -50..50 around the origin. (The club's square runs round the same way as its stem,
+// so where they overlap is filled, not cut out.)
 const SHAPE: Record<Suit, ReactElement> = {
   H: <path d="M0-17C-7-39-46-38-46-8C-46 17-15 32 0 48C15 32 46 17 46-8C46-38 7-39 0-17Z" />,
   D: <path d="M0-49C10-29 22-13 37 0C22 13 10 29 0 49C-10 29-22 13-37 0C-22-13-10-29 0-49Z" />,
@@ -73,7 +74,7 @@ const SHAPE: Record<Suit, ReactElement> = {
       <circle cx="0" cy="-26" r="20" />
       <circle cx="-24" cy="7" r="20" />
       <circle cx="24" cy="7" r="20" />
-      <path d="M-9-10H9V10H-9ZM-4 8C-5 28-10 41-19 48L19 48C10 41 5 28 4 8Z" />
+      <path d="M-9-10V10H9V-10ZM-4 8C-5 28-10 41-19 48L19 48C10 41 5 28 4 8Z" />
     </>
   ),
 };
