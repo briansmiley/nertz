@@ -747,6 +747,8 @@ input.choosepicture {
 }
 
 .profile .sent {
+  min-width: 0;
+  overflow-wrap: anywhere;
   grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
@@ -1285,6 +1287,13 @@ input.choosepicture {
   .profile .private:hover {
     color: var(--ink);
   }
+}
+
+/* (Easier to press than it is large.) */
+.profile .private .lever::before {
+  content: '';
+  position: absolute;
+  inset: -0.6rem;
 }
 
 .profile .private .lever {

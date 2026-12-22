@@ -604,6 +604,8 @@ function YourHandle({ account, settles }: { account: Account; settles: Settles }
   const [handle, setHandle] = useTyped(account.handle);
   const [claim, setClaim] = useState<Claim>('idle');
   const field = useRef<HTMLInputElement>(null);
+  /** The claim on its way: Done, pressed while it is, waits for it. */
+  const claiming = useRef<Promise<boolean> | null>(null);
   useEffect(() => setClaim('idle'), [account.handle]);
   useEffect(() => {
     if (claim !== 'failed') return;
@@ -611,14 +613,16 @@ function YourHandle({ account, settles }: { account: Account; settles: Settles }
     return () => clearTimeout(t);
   }, [claim]);
   const asked = handleOf(handle.replace(/-+/g, '-').replace(/^-|-$/g, ''));
-  const set = async (): Promise<boolean> => {
+  const set = (): Promise<boolean> => (claiming.current ??= take().finally(() => (claiming.current = null)));
+  const take = async (): Promise<boolean> => {
     if (handle === account.handle) return true;
     if (asked === account.handle) return (setHandle(asked), true);
-    if (asked === null || claim === 'taken' || claim === 'asking') return (field.current?.focus(), false);
+    if (asked === null || claim === 'taken') return (field.current?.focus(), false);
     setHandle(asked);
     setClaim('asking');
     const claimed = await rehandle(asked);
     setClaim(claimed === 'yours' ? 'idle' : claimed);
+    if (claimed !== 'yours') field.current?.focus();
     return claimed === 'yours';
   };
   useSettle(settles, 'page', set);
@@ -630,7 +634,8 @@ function YourHandle({ account, settles }: { account: Account; settles: Settles }
         <input
           ref={field}
           aria-label="Your page's address"
-          aria-invalid={claim === 'taken' || undefined}
+          aria-invalid={claim === 'taken' || asked === null || undefined}
+          readOnly={claim === 'asking'}
           value={handle}
           maxLength={MAX_HANDLE_LENGTH}
           autoCapitalize="none"

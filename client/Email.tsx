@@ -14,7 +14,8 @@ export function YourEmail({ account }: { account: Account }) {
   const email = typed.trim();
   /** Which step this is, of all there have been: an answer to one since left is not heard. */
   const step = useRef(0);
-  const go = (to: typeof at): void => (step.current++, setAt(to), setBusy(false), setTrouble(null));
+  const [steps, setSteps] = useState(0);
+  const go = (to: typeof at): void => (setSteps(++step.current), setAt(to), setBusy(false), setTrouble(null));
   const close = (): void => (go('closed'), setTyped(''));
   /** A code sent to the address you have, or to the new one (`to`). */
   const send = async (to?: string): Promise<void> => {
@@ -55,14 +56,14 @@ export function YourEmail({ account }: { account: Account }) {
         <>
           <span>Email</span>
           <span className="value">{account.email}</span>
-          <button type="button" className="set" aria-label="Change email" disabled={busy} onClick={() => void send()}>
+          <button type="button" className="set" autoFocus={steps > 0} /* (back from changing it) */ aria-label="Change email" disabled={busy} onClick={() => void send()}>
             {busy ? '…' : 'Change'}
           </button>
         </>
       ) : (
         <div className="mail" onKeyDown={(e) => e.key === 'Escape' && (close(), e.stopPropagation())}>
           {at === 'vouching' ? (
-            <Code key="vouching" to={account.email ?? ''} busy={busy} word="Next" enter={(code) => say(vouch(code), () => go('typing'))} typing={() => setTrouble(null)}>
+            <Code key={steps} to={account.email ?? ''} busy={busy} word="Next" enter={(code) => say(vouch(code), () => go('typing'))} typing={() => setTrouble(null)}>
               {again()}
               {cancel}
             </Code>
@@ -75,7 +76,7 @@ export function YourEmail({ account }: { account: Account }) {
               <p className="sent">{cancel}</p>
             </form>
           ) : (
-            <Code key="sent" to={email} busy={busy} word="Save" enter={(code) => say(takeEmail(email, code), close)} typing={() => setTrouble(null)}>
+            <Code key={steps} to={email} busy={busy} word="Save" enter={(code) => say(takeEmail(email, code), close)} typing={() => setTrouble(null)}>
               {again(email)}
               <button type="button" onClick={() => go('typing')}>
                 Change

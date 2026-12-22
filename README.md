@@ -1087,7 +1087,7 @@ Nobody has to sign in. At the top of the first page's pad, someone signed out is
 word), with a **Sign in** button beside it, and writes the name they play under on the line below (one the browser
 remembers goes straight to it). Signing in
 is with Google or with their email (two equal buttons; the email one opens in its place into the address and Send code,
-or, by Use a password under it, the address and the password: the way last used in that browser is the one it opens at).
+or, by Use a password under it, the address and the password: it opens at the password in a browser where one was last signed in with, or set).
 Someone who has just signed in with a code and has no password is offered one, in a highlighted line on their page. They are then known across tables and visits. Signed in, their
 picture (or initial) and name take the Guest's place, and pressing them turns the pad over to their page: the name they go by and, under it, their page's address (`/u/<handle>`), their record over the rounds they played
 signed in, and signing out. The pencil in its corner puts what is theirs to change in the record's place, until Done: their
@@ -1281,8 +1281,8 @@ Accounts are **off unless set up**. With any of the settings below missing, `/ap
 takes that to mean there is no signing in and shows nothing about it. The same with no database, or if accounts cannot
 be opened: the game runs without them, and the log says why (`accounts are off: ...`).
 
-Of someone signed in with Google, the name, email address and picture Google has are kept, taken afresh each time they
-sign in (the picture is put up as theirs the first time only, unless they have put up one of their own, and is theirs to change or take down); of someone signed in by email, the address. Nothing else: not the address or browser they signed in from, and not Google's tokens for their account
+Of someone signed in with Google, the name, email address and picture Google has are kept, the name and picture taken afresh
+each time they sign in, the address only the first (it is theirs to change) (the picture is put up as theirs the first time only, unless they have put up one of their own, and is theirs to change or take down); of someone signed in by email, the address. Nothing else: not the address or browser they signed in from, and not Google's tokens for their account
 (`public/privacy.html` says so, to them).
 
 To turn them on (names as in `.env.example`; on Fly, `fly secrets set NAME=value -a <app>`, once per app):

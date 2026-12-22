@@ -12,7 +12,7 @@ const SAID_PASSWORD: Partial<Record<Opened, string>> = { ...SAID, wrong: 'Wrong 
 
 const CODE_LENGTH = 6;
 
-/** The code sent to `to`, typed back: entered as its last digit is, and wiped if it is not the one (`enter` says). Under it where it went, and what else there is to do about it. */
+/** The code sent to `to`, typed back (a new one for each sent, to start again empty): entered as its last digit is, and wiped if it is not the one (`enter` says). Under it where it went, and what else there is to do about it. */
 export function Code({ to, busy, word, enter, typing, children }: { to: string; busy: boolean; word: string; enter: (code: string) => Promise<boolean>; typing: () => void; children: ReactNode }) {
   const [code, setCode] = useState('');
   const go = async (typed: string): Promise<void> => {
@@ -30,6 +30,7 @@ export function Code({ to, busy, word, enter, typing, children }: { to: string; 
         maxLength={CODE_LENGTH}
         autoFocus
         onChange={(e) => {
+          if (busy) return; // (one is being tried)
           const typed = e.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH);
           setCode(typed);
           typing();
@@ -80,6 +81,7 @@ export function SignIn({ ways, head }: { ways: Way[]; head: ReactNode }) {
   const [password, setPassword] = useState('');
   /** The address a code went to, once one has. */
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [sends, setSends] = useState(0);
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState<string | null>(null);
 
@@ -88,7 +90,7 @@ export function SignIn({ ways, head }: { ways: Way[]; head: ReactNode }) {
     const got = await sendCode(to);
     setBusy(false);
     setTrouble(SAID[got] ?? null);
-    if (got === 'sent') setSentTo(to);
+    if (got === 'sent') (setSentTo(to), setSends((n) => n + 1));
   };
   const enter = async (to: string, code: string): Promise<boolean> => {
     setBusy(true);
@@ -135,7 +137,7 @@ export function SignIn({ ways, head }: { ways: Way[]; head: ReactNode }) {
       {open && (
         <div className="mail">
           {!sentTo ? (
-            <form className={withPassword ? 'withpassword' : undefined} onSubmit={submitEmail}>
+            <form key={String(withPassword)} /* (turned to the other way, the field to fill next is the one to type in) */ className={withPassword ? 'withpassword' : undefined} onSubmit={submitEmail}>
               <input type="email" aria-label="Email" placeholder="Email" value={email} onChange={(e) => (setEmail(e.target.value), setTrouble(null))} autoComplete={withPassword ? 'username' : 'email'} autoCapitalize="off" spellCheck={false} autoFocus required />
               {withPassword && <input type="password" aria-label="Password" placeholder="Password" value={password} onChange={(e) => (setPassword(e.target.value), setTrouble(null))} autoComplete="current-password" autoFocus={!!email} required />}
               <button type="submit" className="go" disabled={busy || !email.trim() || (withPassword && !password)}>
@@ -150,11 +152,11 @@ export function SignIn({ ways, head }: { ways: Way[]; head: ReactNode }) {
               )}
             </form>
           ) : (
-            <Code to={sentTo} busy={busy} word="Sign in" enter={(code) => enter(sentTo, code)} typing={() => setTrouble(null)}>
+            <Code key={sends} to={sentTo} busy={busy} word="Sign in" enter={(code) => enter(sentTo, code)} typing={() => setTrouble(null)}>
               <button type="button" disabled={busy} onClick={() => void ask(sentTo)}>
                 Send again
               </button>
-              <button type="button" onClick={() => (setSentTo(null), setTrouble(null))}>
+              <button type="button" disabled={busy} onClick={() => (setSentTo(null), setTrouble(null))}>
                 Change
               </button>
             </Code>
