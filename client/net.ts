@@ -456,7 +456,7 @@ function end(): void {
   sync = freshSync;
   dealing = freshDealing;
   timed(null);
-  unanswered.set(null);
+  unanswered.set([]);
 }
 
 /** The build this page is (shared/build.ts), or null: not built (the dev server's), and never taken for another's. */
@@ -661,7 +661,7 @@ function dropped(why: Down['why'] = 'lost'): void {
   sync = { ...sync, pending: [] };
   unqueue();
   timed(null);
-  unanswered.set(null);
+  unanswered.set([]);
   call = void clearTimeout(call?.wait);
   // (Not yet at its table, a session is not at one it replaced either: that goes with the line.)
   show({ status: 'reconnecting', down: { since: was?.since ?? Date.now(), why: was?.why === 'update' ? 'update' : why }, error: null });
@@ -886,8 +886,8 @@ export const useConnected = linked.use;
 const rtt = store<number | null>(null);
 const timed = (ms: number | null): void => rtt.set(ms);
 
-/** When (by `performance.now`) the oldest ping not yet answered went out; null when none waits. Cleared by its pong, a newer one's, or the line dropping. */
-const unanswered = store<number | null>(null);
+/** When (by `performance.now`) each ping still unanswered went out, oldest first: pongs come back in the order their pings went. Forgotten with the line. */
+const unanswered = store<readonly number[]>([]);
 
 /**
  * What the time shown should say: the last reading, unless a ping has been out longer than that, in which case it is "at
@@ -911,8 +911,7 @@ const MINUTE_MS = 60_000;
 function ping(): void {
   if (!session || session.local) return;
   const at = performance.now();
-  if (unanswered.get() === null) unanswered.set(at);
-  post({ t: 'ping', at });
+  if (post({ t: 'ping', at })) unanswered.set([...unanswered.get(), at]);
 }
 
 /** A pong came back with the `at` of its ping. */
@@ -920,8 +919,7 @@ function heardBack(at: number): void {
   const now = performance.now();
   const ms = now - at;
   if (ms < 0) return;
-  const waiting = unanswered.get();
-  if (waiting !== null && at >= waiting) unanswered.set(null);
+  unanswered.set(unanswered.get().filter((t) => t > at));
   timed(ms);
   known.pings = [...known.pings.filter((p) => now - p.at < MINUTE_MS), { at: now, ms }];
 }
@@ -949,5 +947,5 @@ watchPrefs(() => {
 export const rttNow = rtt.get;
 export const useRtt = rtt.use;
 /** When the oldest ping still unanswered went out (`performance.now`), or null (what the time shown counts up from). */
-export const unansweredNow = unanswered.get;
-export const useUnanswered = unanswered.use;
+export const unansweredNow = (): number | null => unanswered.get()[0] ?? null;
+export const useUnanswered = (): number | null => unanswered.use()[0] ?? null;

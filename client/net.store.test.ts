@@ -790,9 +790,13 @@ describe('a line that dies without a word', () => {
     expect(net.rttShown(80, 450, 500)).toEqual({ ms: 80, late: false }); // (out 50: not yet longer than the last)
     expect(net.rttShown(80, 100, 500)).toEqual({ ms: 400, late: true });
     net.pingNow();
-    expect(net.unansweredNow()).not.toBeNull();
-    const ping = last().sent.filter((m) => m.t === 'ping').at(-1)!;
-    last().deliver({ t: 'pong', at: ping.at as number });
+    vi.advanceTimersByTime(1000);
+    net.pingNow();
+    const [first, second] = last().sent.filter((m) => m.t === 'ping').map((m) => m.at as number);
+    expect(net.unansweredNow()).toBe(first);
+    last().deliver({ t: 'pong', at: first! });
+    expect(net.unansweredNow()).toBe(second); // (the next still out counts on)
+    last().deliver({ t: 'pong', at: second! });
     expect(net.unansweredNow()).toBeNull();
     net.pingNow();
     expect(net.unansweredNow()).not.toBeNull();

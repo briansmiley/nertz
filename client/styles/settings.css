@@ -99,9 +99,12 @@
 }
 
 /* A ping out longer than the last reading: the time counts up, "at least this long". */
-.ping.late {
-  color: var(--red);
+.ping:has(.late) {
   opacity: 0.9;
+}
+
+.ping .late {
+  color: var(--red);
 }
 
 .clock.stopped {

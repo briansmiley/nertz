@@ -83,10 +83,10 @@ function Ping({ others }: { others: boolean }) {
   const left = feedback?.x ?? (tall && knobs ? (clock && clock.x + clock.w > 0 ? clock.x : knobs.x) : null); // (a clock not yet placed is drawn out of sight, left of the window)
   const row: CSSProperties = left !== null && knobs ? { right: W - left + 8, bottom: H - knobs.y - knobs.h / 2, translate: '0 50%' } : { right: PING_IN, bottom: 8 };
   return (
-    <span className={shown?.late && ms ? 'ping late' : 'ping'} style={row}>
+    <span className="ping" style={row}>
       {fps !== null && `${fps} fps`}
       {fps !== null && ms && ' · '}
-      {ms && `${Math.round(shown.ms)} ms`}
+      {ms && <span className={shown.late ? 'late' : undefined}>{Math.round(shown.ms)} ms</span>}
     </span>
   );
 }
