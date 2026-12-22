@@ -112,7 +112,7 @@ Controls:
 
 | Do this | To |
 | --- | --- |
-| Drag a card (or a run from a work pile) onto the exact pile it fits | move it there. Anywhere else, it goes back |
+| Drag a card (or a run from a work pile) onto the exact pile it fits | move it there. Anywhere else, it goes back. A mouse has the card as soon as it is pressed, by a point low down the middle of it, wherever it was grabbed (`HELD_AT` in `client/hand.ts`; `TAKE_MS`: how long it takes to come there) |
 | ...or tap or click it, then the pile (with **Tap to play** on in your settings) | the same, without carrying it |
 | Let an Ace go anywhere over the felt in the middle | start a centre pile at the nearest free place (its outline shows where) |
 | Drag a finished pile (one you put the King on) to the tray, bottom right (or tap or click it, then the tray, with **Tap to play** on) | clear it and free its place. Until you have, you can do nothing else but call Nertz |

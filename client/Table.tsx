@@ -20,7 +20,7 @@ import { aloftAt, computeLayout, countBox, inside, countdownTop, dealOrder, deal
 import { clockAt, fitting, linesAt, measure, nameAt, pillsAt, skipAt, useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
-import { decide, drawnAt, EMPTY, reporter, sight, type Gesture, type Grasp, type Hand, type Held, type InHand, type Scene } from './hand';
+import { decide, drawnAt, EMPTY, reporter, sight, TAKE_MS, type Gesture, type Grasp, type Hand, type Held, type InHand, type Scene } from './hand';
 import { inHand, levelOf, mover, moving, whoseOf, IN_PILE, type Doing, type Whose } from './level';
 import { Opening, Resuming } from './Opening';
 import { dealt, onItsWay } from './glide';
@@ -124,8 +124,8 @@ interface Handle {
   o: MotionValue<number>;
   /** Tilt, degrees. */
   r: MotionValue<number>;
-  /** Into a hand, yours ('held') or someone else's ('carried'), as the `i`th card in it: from here on whoever has it says where it is, not the layout. */
-  take(k: 'held' | 'carried', i: number): void;
+  /** Into a hand, yours ('held') or someone else's ('carried'), as the `i`th card in it: from here on whoever has it says where it is, not the layout. (`from`: where it lay, to be seen coming from there.) */
+  take(k: 'held' | 'carried', i: number, from?: Pt): void;
   /** Out of the hand: animate to wherever the layout currently wants this card. */
   settle(): void;
 }
@@ -385,9 +385,11 @@ const CardView = memo(function CardView(p: CardProps) {
   }, [fly, be, leaves, seen, o]);
 
   useEffect(() => {
-    const take = (k: 'held' | 'carried', i: number) => {
+    const take = (k: 'held' | 'carried', i: number, from?: Pt) => {
       flight.current++; // whatever flight it was on is over
       be({ k, i });
+      // (Drawn on its way, and only drawn: it is where the hand has it at once, and is aimed from there.)
+      if (from && !calm()) el.current?.animate([{ translate: `${from.x - x.get()}px ${from.y - y.get()}px` }, { translate: '0 0' }], { duration: TAKE_MS, easing: 'ease-out' });
     };
     const settle = () => {
       // Out of your hand or someone else's: that hand's, on its way to its place.
@@ -1098,16 +1100,18 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     const d = next.hand;
     if (d === was) return d;
     if (d && d.phase !== 'pressed') {
-      if (!was || was.phase === 'pressed') {
+      const anew = !was || was.phase === 'pressed';
+      if (anew) {
         stopPeek();
         setHeld(d.held);
       }
       d.ids.forEach((id, i) => {
         const h = handles.get(id);
         const at = drawnAt(d, i);
+        const from = anew && d.phase === 'carried' && d.low && h ? { x: h.x.get(), y: h.y.get() } : undefined;
         h?.x.set(at.x);
         h?.y.set(at.y);
-        h?.take('held', i);
+        h?.take('held', i, from);
         if (d.held.k === 'card') h?.s.set(d.s);
       });
       if (d.phase === 'carried') aim(d);
@@ -1156,7 +1160,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     const el = (e.target as Element).closest('[data-id],[data-stock]');
     const id = el?.getAttribute('data-id');
     const d = act({ k: 'down', pointer: e.pointerId, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', main: e.button === 0, on: !el ? null : id ? { card: id } : 'stock' });
-    if (d?.phase === 'pressed' && d.pointer === e.pointerId) e.currentTarget.setPointerCapture(e.pointerId);
+    if (d && d.phase !== 'tapped' && d.pointer === e.pointerId) e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   /** Which of your work piles is at (x, y): its column, and while it is fanned out in full, all of it. */
