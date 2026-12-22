@@ -1,7 +1,8 @@
 // The opening of a round, after the deal (GameState.status): the dealer's Start
-// button while the table waits, "1, 2, 3" while the server counts, and the word
-// as play opens. It decides nothing: the button sends `go`, the numbers are
-// read off `timerMs`, and the word appears when the snapshot that opens play does.
+// button while the table waits, a pile of cards (3, 2, Ace) coming off one a beat
+// while the server counts, and the word as play opens. It decides nothing: the
+// button sends `go`, the beats are read off `timerMs`, and the word appears when
+// the snapshot that opens play does.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { hasSay, plays } from '../shared/engine';
 import { MIN_PLAYERS, START_BEAT_MS, START_BEATS, START_MS } from '../shared/protocol';
@@ -12,6 +13,8 @@ import { Unplugged } from './icons';
 import { Name } from './Host';
 import type { Rect } from './layout';
 import { go, ready } from './net';
+import { Face } from './cards/Face';
+import { usePrefs } from './prefs';
 
 /** How long the word stays up once play is open. It lets every click through. */
 const WORD_MS = 650;
@@ -82,6 +85,24 @@ function useBeat(startMs: number | null): number {
     return () => clearInterval(tick);
   }, [startMs]);
   return beat;
+}
+
+/**
+ * The count as a pile of spades, a 3 on a 2 on an Ace: `top` is the card on top, and the one over it (just come off)
+ * is still there, peeling away; 0, the Ace too, as play opens. Cards only ever come off the top, so each child keeps
+ * its place (the stylesheet tells them apart by it).
+ */
+function Pile({ top }: { top: number }) {
+  const { deck, night, fourColour } = usePrefs(); // a card shown for its own sake is one of yours
+  return (
+    <span className="pile" {...(top ? { role: 'img', 'aria-label': String(top) } : { 'aria-hidden': true })}>
+      {Array.from({ length: Math.min(START_BEATS, top + 1) }, (_, i) => (
+        <span key={i} className={`front${i + 1 > top ? ' off' : ''}`}>
+          <Face suit="S" rank={i + 1} mini={false} deck={deck} night={night} four={fourColour} />
+        </span>
+      ))}
+    </span>
+  );
 }
 
 /**
@@ -228,12 +249,11 @@ export function Opening({ room, at, chat, onSeats }: { room: RoomView; at: { x: 
           )}
         </div>
       </>
-    ) : stage === 'countdown' && beat ? (
-      <b key={beat} className="beat">
-        {START_BEATS + 1 - beat}
-      </b>
-    ) : word ? (
-      <b className="beat word">Nertz!</b>
+    ) : (stage === 'countdown' && beat) || word ? (
+      <>
+        <Pile top={word ? 0 : START_BEATS + 1 - beat} />
+        {word && <b className="beat word">Nertz!</b>}
+      </>
     ) : null;
   return inner ? (
     <div className="opening" role="status" style={{ left: at.x, top: at.y + drop }}>

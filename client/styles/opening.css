@@ -1,6 +1,6 @@
 /* The opening (Opening.tsx): Ready, the count, who is ready, and who the table waits on. */
 
-/* In the middle of the table once the cards are dealt: the dealer's Start, then "1, 2, 3", then the word. */
+/* In the middle of the table once the cards are dealt: the dealer's Start, then the pile that counts, then the word. */
 .opening {
   position: absolute;
   z-index: var(--z-opening); /* over the cards, under a card in hand */
@@ -115,9 +115,87 @@
   }
 }
 
+/* The count (Opening.tsx, `Pile`): a 3 on a 2 on an Ace, about as tall as the number it stands for would be, squared a
+   little untidily, as a pile is. It lands; each beat the top card lifts and is tossed away, and the Ace goes up under the word. */
+.opening .pile {
+  --h: clamp(96px, min(24vh, 42vw), 220px);
+  grid-area: 1 / 1;
+  position: relative;
+  width: calc(var(--h) * 90 / 126);
+  height: var(--h);
+  animation: land 0.3s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+
+.opening .pile ~ .word {
+  grid-area: 1 / 1;
+}
+
+.opening .pile .front {
+  border-radius: calc(var(--h) * 7 / 126);
+  rotate: var(--r);
+  translate: var(--at);
+  box-shadow:
+    0 0 0 0.6px rgba(20, 30, 40, 0.5),
+    0 calc(var(--h) * 0.02) calc(var(--h) * 0.06) rgba(0, 0, 0, 0.4);
+}
+
+/* (Each child is always the same card: cards come off only the top.) Where each lies, and which way it goes. */
+.opening .pile .front:nth-child(1) {
+  --r: -5deg;
+  --at: -3% 3%;
+  --x: 0%;
+  --spin: -8deg;
+}
+
+.opening .pile .front:nth-child(2) {
+  --r: 4deg;
+  --at: 3% 1%;
+  --x: -130%;
+  --spin: -34deg;
+}
+
+.opening .pile .front:nth-child(3) {
+  --r: -1deg;
+  --at: 0 0;
+  --x: 130%;
+  --spin: 30deg;
+}
+
+.opening .pile .off {
+  animation: peel 0.45s cubic-bezier(0.4, 0, 0.7, 1) both;
+}
+
+@keyframes land {
+  from {
+    scale: 1.4;
+    opacity: 0;
+  }
+}
+
+@keyframes peel {
+  25% {
+    translate: 0 -10%;
+    scale: 1.07;
+    opacity: 1;
+  }
+  100% {
+    translate: var(--x) -80%;
+    rotate: var(--spin);
+    scale: 0.95;
+    opacity: 0;
+  }
+}
+
 .calm .opening .kickoff,
-.calm .opening .beat {
+.calm .opening .beat,
+.calm .opening .pile,
+.calm .opening .pile .off {
   animation: none;
+}
+
+/* Still, a card that has come off is simply gone. */
+.calm .opening .pile .off {
+  visibility: hidden;
 }
 
 /* Ready, in the middle where the dealer has Start: smaller than Start, and still once pressed. */
