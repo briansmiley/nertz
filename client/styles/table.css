@@ -949,6 +949,18 @@
   user-select: none;
 }
 
+/* Counting back in from a pause (Opening.tsx `Resuming`): the opening's count, smaller, where the card was. */
+.opening.resuming {
+  position: fixed;
+  z-index: var(--z-sheet);
+  left: 50%;
+  top: 50%;
+}
+
+.opening.resuming .beat {
+  font-size: clamp(56px, min(14vh, 30vw), 128px);
+}
+
 .paper-card {
   position: fixed;
   z-index: var(--z-sheet);
