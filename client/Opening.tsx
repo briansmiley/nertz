@@ -126,18 +126,19 @@ export function Opening({ room, at, chat, onSeats }: { room: RoomView; at: { x: 
   const tally = readyCount(waiting);
   const beat = useBeat(stage === 'countdown' ? room.timerMs : null);
 
-  // The word, only in a window that watched the count: a reload into a round that is already on shows nothing.
-  const was = useRef(stage);
+  // The word, only in a window that watched the count: a reload into a round that is already on shows nothing. Set in
+  // the render that opens play, so the pile stays up through it and its Ace goes up under the word.
+  const [was, setWas] = useState(stage);
   const [word, setWord] = useState(false);
+  if (stage !== was) {
+    setWas(stage);
+    setWord(stage === 'play' && was === 'countdown');
+  }
   useEffect(() => {
-    const from = was.current;
-    was.current = stage;
-    if (stage !== 'play') return setWord(false);
-    if (from !== 'countdown') return;
-    setWord(true);
+    if (!word) return;
     const done = setTimeout(() => setWord(false), WORD_MS);
     return () => clearTimeout(done);
-  }, [stage]);
+  }, [word]);
 
   // Start goes at once when everyone is ready. If not, the first press only asks (`warned`), and the next one goes
   // ahead: never a block. So does the last of them saying ready; anyone taking a ready back ends it, and so does the
