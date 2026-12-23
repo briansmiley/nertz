@@ -47,7 +47,7 @@ describe('the score sheet', () => {
     expect([false, true].map((brief) => onwardSays({ ready: false, go: () => {} }, brief))).toEqual(['Next round', 'Next']);
   });
 
-  it('offers the queue when every seat is spoken for, and skips anyone away when counting who is next', () => {
+  it('offers the queue when every seat is spoken for, skips anyone away when counting who is next, and offers no one away a place', () => {
     const waiting = (id: number): PlayerView => ({ id, seat: null, queued: true, name: 'Bo', connected: true, score: 0, rounds: 0, calls: 0, isHost: false, look: PLAIN_LOOK });
     const away = { ...waiting(0), connected: false };
     const [a, b, c, watching] = [waiting(1), waiting(2), waiting(3), { ...waiting(4), queued: false }] as const;
@@ -57,5 +57,7 @@ describe('the score sheet', () => {
     expect(players.map((p) => seatless(table, p).action)).toEqual([null, 'watch', 'watch', 'watch', 'queue']);
     expect(seatless({ ...table, players: [away, watching] }, watching).action).toBe('seat');
     expect(seatless({ players, seats: { of: 4, taken: 4 } }, a).status).toBe('next');
+    const gone = { ...watching, connected: false };
+    expect(seatless({ players: [gone], seats: { of: 4, taken: 4 } }, gone)).toEqual({ status: 'away', action: null });
   });
 });

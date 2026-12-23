@@ -271,9 +271,9 @@ interface Place {
   full?: boolean;
 }
 
-/** The room lists the queue first asked first. Someone away keeps their place but takes no seat until they are back. */
+/** The room lists the queue first asked first. Someone away keeps their place but takes no seat, and is not offered one, until they are back. */
 export function seatless(room: Pick<RoomView, 'players' | 'seats'>, who: PlayerView): Place {
-  if (!who.connected) return { status: 'away', action: who.queued ? null : 'queue' };
+  if (!who.connected) return { status: 'away', action: null };
   const free = freeSeats(room.seats);
   const waiting = room.players.filter((p) => p.queued && p.connected);
   if (!who.queued) {
@@ -298,7 +298,7 @@ export function SitControl(props: { place: Place; other?: PlayerView; strip?: bo
         value={null}
         options={choices.map(({ who }) => String(who.id))}
         choose={(id) => sit(true, Number(id))}
-        label="Queue"
+        label="Add to queue"
         said={(id) => choices.find(({ who }) => String(who.id) === id)!.who.name}
       />
     );
