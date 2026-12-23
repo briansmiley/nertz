@@ -835,12 +835,12 @@ label.check {
   margin-left: 6px;
 }
 
-/* Install: the app's icon as it will be on the home screen, and the word. */
-.whole .install {
+/* Install: the app's icon as it will be on the home screen, and the word. Here at the end of the row; with a mouse,
+   beside Play offline (menu.css). */
+.install {
   display: inline-flex;
   align-items: center;
   gap: 0.55rem;
-  min-height: 2.9rem;
   padding: 0;
   border: 0;
   background: none;
@@ -849,14 +849,18 @@ label.check {
   cursor: pointer;
 }
 
-.whole .icon ~ .install {
-  margin-left: auto;
-}
-
-.whole .install img {
+.install img {
   width: 2.2rem;
   height: 2.2rem;
   border-radius: 22%;
+}
+
+.whole .install {
+  min-height: 2.9rem;
+}
+
+.whole .icon ~ .install {
+  margin-left: auto;
 }
 
 /* (The narrowest screens: smaller, so that it stays on the one line.) */

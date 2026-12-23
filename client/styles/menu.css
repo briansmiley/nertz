@@ -65,7 +65,6 @@
    at the far right. */
 .acts {
   flex: none;
-  padding: 0 0.9rem;
   border-top: 1px solid var(--rule);
 }
 
@@ -73,7 +72,7 @@
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  padding: 0.75rem 0 0.85rem;
+  padding: 0.75rem 0.9rem 0.85rem;
 }
 
 .acts .line + .line {
@@ -102,7 +101,7 @@
   }
 
   .acts .line {
-    padding: 0.5rem 0 0.55rem;
+    padding: 0.5rem 0.9rem 0.55rem;
   }
 }
 
@@ -119,7 +118,7 @@
   }
 
   .acts .line {
-    padding: 0.4rem 0 0.45rem;
+    padding: 0.4rem 0.9rem 0.45rem;
   }
 
   /* (Here the fade is the slip's: paper laid over its foot, as a mask on it would take its shadow too.) */
@@ -182,6 +181,18 @@
   font: inherit;
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* Install beside it, with a mouse (settings.css has the button's own look), and a rule between: one is where you play, the other is not. */
+.acts .install {
+  font: inherit;
+  font-weight: 600;
+}
+
+.acts .icon + .install {
+  margin-left: 0.45rem;
+  padding-left: 1rem;
+  border-left: 1px solid var(--rule);
 }
 
 /* For trying things out, where testing is on (Menu.tsx `Aids`): the keys' aids as buttons, one row across the foot of

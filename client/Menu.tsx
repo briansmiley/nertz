@@ -1,7 +1,7 @@
 // The one button in the corner (☰, Settings.tsx `Corner`) and the slip it opens: your settings at the top, under their
 // own head, and across the bottom what there is to do, a button each (its name a tooltip), a line for each kind: the
 // table's actions; Play offline or online, at a table or at none, which has its name on it (which are there, open or
-// not, and what each does, is actions.ts); and under them sound on or off, for an
+// not, and what each does, is actions.ts), and beside it, with a mouse, Install (install.ts); and under them sound on or off, for an
 // admin how much the game is played (Usage.tsx), which opens in the same place, where feedback has no button of its own
 // the way to it, likewise (and to the score sheet, while a round is on), and at the far end leaving the table.
 import { useState, type CSSProperties, type ReactNode } from 'react';
@@ -13,6 +13,7 @@ import { answer, press, useAsked, type ActionId, type TableAction } from './acti
 import { aid, speedOf, testing, useSight, type Aid } from './aids';
 import { post } from './net';
 import { useEscape } from './dismiss';
+import { install, useInstallable } from './install';
 import { store } from './store';
 import { useAboveKeyboard } from './viewport';
 import { Again, BotOut, Bug, Chair, Chart, DealAgain, Door, Flag, Freeze, Globe, GlobeOff, PauseIcon, Play, Redeal, ScorePad, SeeBots, Slower, Speaker } from './icons';
@@ -52,6 +53,20 @@ export function Back({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** Played by touch: a phone or a tablet. Install is then in the settings, beside full screen (Settings.tsx `WholeScreen`). */
+export const byTouch = (): boolean => window.matchMedia('(pointer: coarse)').matches;
+
+/** Installs the game: the very icon it will have (the page's own, with the wrench anywhere but production), and the word. */
+export function Install() {
+  const [icon] = useState(() => document.querySelector<HTMLLinkElement>('#touch-icon')?.href);
+  return (
+    <button type="button" className="install" onClick={() => void install()}>
+      <img src={icon} alt="" />
+      Install
+    </button>
+  );
+}
+
 /**
  * Your settings (`children`) over the lines of what to do. Muting and the vote leave the slip up (what they did is on
  * it); anything else puts it away (`onDone`) or opens feedback (`onFeedback`) or the score sheet (`onScores`), or for an admin how much the game is
@@ -86,12 +101,18 @@ export function Menu({ room, actions, muted, onMute, onScores, onFeedback, onUsa
   const table = actions.filter((a) => a.id !== 'leave' && !SAID.has(a.id));
   const where = actions.filter((a) => SAID.has(a.id));
   const leave = actions.find((a) => a.id === 'leave');
+  const installs = useInstallable() && !byTouch();
   return (
     <section className="slip menu" id="menu" aria-label="Menu">
       {children}
       <div className="acts">
         {table.length > 0 && <div className="line">{table.map(act)}</div>}
-        {where.length > 0 && <div className="line">{where.map(act)}</div>}
+        {(where.length > 0 || installs) && (
+          <div className="line">
+            {where.map(act)}
+            {installs && <Install />}
+          </div>
+        )}
         <div className="line">
           <button type="button" className="icon" aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} data-tip={muted ? 'Unmute' : 'Mute'} onClick={(e) => (e.currentTarget.blur(), onMute())}>
             <Speaker off={muted} />

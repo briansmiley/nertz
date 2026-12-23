@@ -18,7 +18,7 @@ import { DECKS, fewestSeats, MAX_PLAYERS } from '../shared/protocol';
 import { BEACONS, PING_GAPS, type Account, type Beacon, type PingGap, type RoomView } from '../shared/types';
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt } from './actions';
-import { Menu, openCorner, useCorner } from './Menu';
+import { byTouch, Install, Menu, openCorner, useCorner } from './Menu';
 import { BellIcon, Bug, Gear, Incognito, MenuIcon, TimerIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
 import { OwnBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
@@ -28,7 +28,7 @@ import { Dropdown } from './Dropdown';
 import { UsageSlip } from './Usage';
 import { setBeacon, setGap, signedIn, useAccount } from './account';
 import { useChoice } from './choice';
-import { install, useInstallable } from './install';
+import { useInstallable } from './install';
 import { usePush } from './push';
 import { useRemembered } from './who';
 import { fitting } from './fittings';
@@ -267,8 +267,8 @@ async function lockTo(way: Way): Promise<void> {
  * Beside it, where the screen can be held one way (Android, which allows it only while the game has the whole screen), two drawn buttons (a phone, an arrow turning it) hold it
  * upright or on its side, taking the whole screen first if need be; the one lit is let go of when pressed again. For a phone whose own turning is
  * switched off, or that turns when it shouldn't.
- * Neither is shown with a mouse, nor full screen once the game already has the screen to itself.
- * Last in the row, wherever the browser offers it (install.ts), phone or not: Install.
+ * Last in the row, where the browser offers it (install.ts): Install.
+ * Nothing is shown with a mouse (Install is then in the lines of what to do: Menu.tsx), nor full screen once the game already has the screen to itself.
  */
 function WholeScreen() {
   const installable = useInstallable();
@@ -280,11 +280,10 @@ function WholeScreen() {
     return () => document.removeEventListener('fullscreenchange', on);
   }, []);
   const alone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone === true;
-  const touch = window.matchMedia('(pointer: coarse)').matches;
-  if (!touch && !installable) return null;
+  if (!byTouch()) return null;
   const able = document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === 'function';
-  const lockable = touch && typeof screen.orientation?.lock === 'function' && (able || alone);
-  const ask = touch && able && (full || !alone);
+  const lockable = typeof screen.orientation?.lock === 'function' && (able || alone);
+  const ask = able && (full || !alone);
   if (!ask && !lockable && !installable)
     return alone ? null : (
       <div className="whole note">
@@ -316,17 +315,6 @@ function WholeScreen() {
         })}
       {installable && <Install />}
     </div>
-  );
-}
-
-/** Installs the game: the very icon it will have (the page's own, with the wrench anywhere but production), and the word. */
-function Install() {
-  const [icon] = useState(() => document.querySelector<HTMLLinkElement>('#touch-icon')?.href);
-  return (
-    <button type="button" className="install" onClick={() => void install()}>
-      <img src={icon} alt="" />
-      Install
-    </button>
   );
 }
 
