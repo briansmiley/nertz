@@ -80,8 +80,11 @@ export function rowEnd(fit: Fittings, skip = true): number {
   return Math.max(right(k), ...[fit.clock, skip ? fit.skip : null].flatMap((r) => (r && level(r, k) ? [right(r)] : [])));
 }
 
-/** Your own line has this much room under your nertz pile, or it stands level with the menu's button instead; and less than `least` of it is not worth writing. */
-const NAME = { room: 120, least: 48 } as const;
+/** Your own line is left this much room by the clock, wherever that has another place; and less than `least` of it is not worth writing. */
+const NAME = { room: 120, least: 54 } as const;
+
+/** Your line ends at `nameEnd` if that leaves it this much room; with less it runs on under your cards. A phone on its side has no height under them to give: any room worth writing in will do. */
+const leastUnder = (L: Layout): number => (L.shape === 'low' ? NAME.least : NAME.room);
 
 /** The count on your nertz pile, as it is drawn. */
 const badgeOf = (L: Layout): Rect | null => (L.me ? countBox(L.me.count, L.window.w, L.window.h, { ...L.keep, b: 0 }) : null);
@@ -112,10 +115,11 @@ export interface NameAt {
  * The place of your own line: how wide it may be written, and from where.
  * - Upright: across the top of the gap in your second row (`gapOf`).
  * - Otherwise lower than your nertz pile and the count on it (and than the clock, where it would run into that), ending at
- *   `nameEnd`, while that leaves it room right of the menu's button (and the clock or Skip in line after it) and above
- *   the foot of the window.
- * - Failing that, level with the menu's button, from just after it (or what is in line after it) as far as the first
- *   thing in that row: a pill, or the count on the pile. (Too little room for a name: none.)
+ *   `nameEnd`, while that leaves it room (`leastUnder`) right of the menu's button (and the clock or Skip in line after
+ *   it) and above the foot of the window.
+ * - Failing that, on a phone on its side: none, as your work piles fan down there. On anything larger, level with the
+ *   menu's button, from just after it (or what is in line after it) as far as the first thing in that row: a pill, or
+ *   the count on the pile. (Too little room for a name: none.)
  */
 export function nameAt(L: Layout): NameAt | null {
   const { me, fit } = L;
@@ -124,17 +128,19 @@ export function nameAt(L: Layout): NameAt | null {
   if (L.shape === 'tall') return { ...gapOf(L), y: me.nertz.y + 2, from: 'centre' };
   const base = me.nertz.y + me.nertz.h;
   const badge = badgeOf(L)!;
-  const end = rowEnd(fit, L.shape !== 'wide');
-  const wall = end + 4;
+  const { name, clock } = fit;
   const foot = L.window.h - 4 - h;
+  const end = rowEnd(fit, L.shape !== 'wide');
+  // (A clock at the button's top, `clockAt`'s last place, has the line under it, from the same left edge, not after it.)
+  const over = clock && fit.knobs && level(clock, fit.knobs) && clock.y < fit.knobs.y ? clock : null;
+  const wall = over ? Math.max(over.x, rowEnd({ ...fit, clock: null }) + 4) : end + 4;
   const stopAt = nameEnd(me);
   const below = Math.max(badge.y > me.nertz.y ? badge.y + badge.h + 2 : 0, base + Math.max(4, Math.min(14, foot - base)));
   // The clock where it stands above the menu's button (in line after it, `wall` is past it): if the line as it is
   // written, back from its end and no further than the wall, would run into it, the line goes under it.
-  const { name, clock } = fit;
-  const under = name && clock && meets({ ...name, x: Math.max(wall, stopAt - name.w), y: below }, clock) ? clock.y + clock.h + 2 : below;
-  if (stopAt - wall >= NAME.room && under <= foot) return { x: wall, y: under, w: stopAt - wall, from: 'end' };
-  if (!fit.knobs) return null;
+  const under = over ? Math.max(below, foot) : name && clock && meets({ ...name, x: Math.max(wall, stopAt - name.w), y: below }, clock) ? clock.y + clock.h + 2 : below;
+  if (stopAt - wall >= leastUnder(L) && under <= foot) return { x: wall, y: under, w: stopAt - wall, from: 'end' };
+  if (!fit.knobs || L.shape === 'low') return null;
   const x = end + 10;
   const row: Rect = { x, y: fit.knobs.y + (fit.knobs.h - h) / 2, w: L.window.w - x, h };
   const stop = Math.min(L.window.w - L.keep.r - 8, ...[fit.stuck, fit.vote, badge].flatMap((p) => (p && p.x > x && meets(row, p, 8) ? [p.x - 8] : [])));
@@ -172,8 +178,9 @@ export interface ClockAt {
  * Where the round's clock stands, once it has been measured (till then it is drawn out of sight): the first of its
  * places with nothing of the table there (the felt, someone's hand and name, your own cards). Upright, in the bar just
  * left of the menu's button, where that is clear of the chat's buttons. Otherwise in line after the menu's button, or
- * else above it, or else after the chat's buttons, in small figures. In line after the button it must leave your own
- * line its room (`nameEnd`): the clock gives way, not your name. Null: nowhere.
+ * else above it, or else, in small figures, after the chat's buttons, or after the menu's button at the height of its
+ * top, with your own line under it. In line after the button it must leave your own line its room (`nameEnd`): the
+ * clock gives way, not your name. Null: nowhere.
  */
 export function clockAt(L: Layout): ClockAt | null {
   const { knobs, chat, clock } = L.fit;
@@ -183,12 +190,12 @@ export function clockAt(L: Layout): ClockAt | null {
   const places: ClockAt[] =
     L.shape === 'tall'
       ? [{ x: knobs.x - 10 - clock.w, y: beside(knobs), small: false }]
-      : [after, { x: knobs.x, y: knobs.y - 8 - clock.h, small: false }, ...(chat ? [{ x: right(chat) + 8, y: beside(chat), small: true }] : [])];
+      : [after, { x: knobs.x, y: knobs.y - 8 - clock.h, small: false }, ...(chat ? [{ x: right(chat) + 8, y: beside(chat), small: true }] : []), { x: after.x, y: knobs.y - 2, small: true }];
   const taken: Rect[] = [...L.opponents.map(tagged), L.middle];
   if (L.shape === 'tall' && chat) taken.push({ ...chat, w: chat.w + 4 });
   else if (L.me) taken.push({ x: L.me.box.x, y: L.me.box.y - 6, w: L.me.box.w, h: L.window.h });
   const end = L.me && L.shape !== 'tall' ? nameEnd(L.me) : null;
-  const squeezes = (p: ClockAt): boolean => p === after && end !== null && end - right(knobs) - 4 >= NAME.room && end - (p.x + clock.w) - 4 < NAME.room;
+  const squeezes = (p: ClockAt): boolean => p === after && end !== null && end - right(knobs) - 4 >= leastUnder(L) && end - (p.x + clock.w) - 4 < NAME.room;
   return places.find((p) => !squeezes(p) && !taken.some((r) => meets(r, { ...p, w: clock.w, h: clock.h }, 4))) ?? null;
 }
 
