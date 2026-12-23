@@ -1271,7 +1271,8 @@ waits until then, and says how things stand by then, like any other, so one that
 What it says is kept true. While someone has been pinged, the server looks again every thirty seconds
 (`PING_CHECK_MS`) at how things stand for them, and once that has been otherwise than their notification says for two
 minutes (`PING_GONE_MS`: a window that dropped and came back is nothing to say) it is written over, with who is
-playing now, or "No one's at a table now", after which nothing more is sent until the next ping. These are `quiet`:
+playing now, or "No one's at a table now", after which nothing more is sent until the next ping; but that is never
+said to someone at a table themselves, any table (theirs is no news), who is just sent nothing more. These are `quiet`:
 they make no sound, count against nobody's hour, and where the notification is no longer showing (tapped, put away,
 or the game opened, which clears it: `client/push.ts` `seen`) none is left showing. A phone shows something for every
 push it is sent, so even then one is shown, and closed at once. None goes to an iPhone (a browser reached through
