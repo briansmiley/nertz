@@ -261,8 +261,8 @@ async function lockTo(way: Way): Promise<void> {
 
 /**
  * On a phone, how to be rid of the browser's bars. Where the browser can take the whole screen when asked (Android),
- * a drawn button does it (four corners, arrows out; in, to leave), unlabelled but for its tooltip. Elsewhere (an iPhone) it cannot be asked: there the game has to be put on the home screen and opened from
- * it, said in one line after the label.
+ * a drawn button does it (four corners, arrows out; in, to leave), unlabelled but for its tooltip. Elsewhere (an iPhone) it cannot be asked, and nothing is
+ * shown: there the game has to be installed (Menu.tsx `Install`) and opened from the home screen.
  * Beside it, where the screen can be held one way (Android, which allows it only while the game has the whole screen), two drawn buttons (a phone, an arrow turning it) hold it
  * upright or on its side, taking the whole screen first if need be; the one lit is let go of when pressed again. For a phone whose own turning is
  * switched off, or that turns when it shouldn't.
@@ -281,13 +281,7 @@ function WholeScreen() {
   const able = document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === 'function';
   const lockable = typeof screen.orientation?.lock === 'function' && (able || alone);
   const ask = able && (full || !alone);
-  if (!ask && !lockable)
-    return alone ? null : (
-      <div className="whole note">
-        <b>Full screen</b>
-        <small>add page to Home Screen</small>
-      </div>
-    );
+  if (!ask && !lockable) return null;
   return (
     <div className="whole">
       {ask && (

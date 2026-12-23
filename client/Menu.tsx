@@ -15,7 +15,7 @@ import { answer, press, useAsked, type ActionId, type TableAction } from './acti
 import { aid, speedOf, testing, useSight, type Aid } from './aids';
 import { post } from './net';
 import { useEscape } from './dismiss';
-import { install, useInstallable } from './install';
+import { howTo, install, useInstallable } from './install';
 import { store } from './store';
 import { useAboveKeyboard } from './viewport';
 import { Again, BotOut, Bug, Chair, Chart, DealAgain, Door, Flag, Freeze, Globe, GlobeOff, PauseIcon, Play, Redeal, ScorePad, SeeBots, Slower } from './icons';
@@ -55,11 +55,11 @@ export function Back({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** Installs the game: the very icon it will have (the page's own, with the wrench anywhere but production), and the word. */
-function Install() {
+/** Installs the game: the very icon it will have (the page's own, with the wrench anywhere but production), and the word. Where the browser cannot be asked to, pressed it says how (`how`: whether it does now), and again puts that away. */
+function Install({ how, setHow }: { how: boolean; setHow: (how: boolean) => void }) {
   const [icon] = useState(() => document.querySelector<HTMLLinkElement>('#touch-icon')?.href);
   return (
-    <button type="button" className="install" onClick={() => void install()}>
+    <button type="button" className="install" aria-expanded={how} onClick={(e) => (e.currentTarget.blur(), setHow(!install() && !how))}>
       <img src={icon} alt="" />
       Install
     </button>
@@ -101,6 +101,13 @@ export function Menu({ room, actions, onScores, onFeedback, onUsage, onDone, chi
   const where = actions.filter((a) => SAID.has(a.id));
   const leave = actions.find((a) => a.id === 'leave');
   const installs = useInstallable();
+  const [how, setHow] = useState(false);
+  const button = installs && <Install how={how} setHow={setHow} />;
+  const told = installs && how && (
+    <p className="how" role="status">
+      {howTo()}
+    </p>
+  );
   return (
     <section className="slip menu" id="menu" aria-label="Menu">
       {children}
@@ -110,16 +117,17 @@ export function Menu({ room, actions, onScores, onFeedback, onUsage, onDone, chi
           <div className="line">
             {installs && (
               <>
-                <Install />
+                {button}
                 <i className="rule" />
               </>
             )}
             {where.map(act)}
+            {told}
           </div>
         )}
         {(!!onScores || !!onUsage || !!onFeedback || !!leave || (installs && !where.length)) && (
           <div className="line">
-            {installs && !where.length && <Install />}
+            {!where.length && button}
             {onScores && (
               <button type="button" className="icon" aria-label="Score sheet" data-tip="Score sheet" onClick={onScores}>
                 <ScorePad />
@@ -138,6 +146,7 @@ export function Menu({ room, actions, onScores, onFeedback, onUsage, onDone, chi
               )}
               {leave && act(leave)}
             </span>
+            {!where.length && told}
           </div>
         )}
       </div>

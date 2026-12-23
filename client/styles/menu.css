@@ -70,6 +70,7 @@
 
 .acts .line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.55rem;
   padding: 0.75rem 0.9rem 0.85rem;
@@ -209,6 +210,15 @@
   width: 1px;
   margin: 0 auto;
   background: var(--rule);
+}
+
+/* How to, where the browser cannot be asked: under the line's buttons. */
+.acts .how {
+  flex-basis: 100%;
+  margin: 0;
+  font-weight: 500;
+  font-size: 0.95rem;
+  line-height: 1.35;
 }
 
 /* (The narrowest screens: smaller, so that both stay on the line.) */

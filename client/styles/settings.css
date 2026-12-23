@@ -763,24 +763,6 @@ label.check {
   font-size: 14px;
 }
 
-.whole small {
-  font-size: 12.5px;
-  line-height: 1.35;
-  opacity: 0.8;
-}
-
-/* (Where the browser cannot be asked, the label and what to do instead are one line: "Full screen: add page to Home Screen".) */
-.whole.note {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 0.35em;
-}
-
-.whole.note b::after {
-  content: ':';
-}
-
 /* (All drawn icons, a little bigger than the menu's and close together: one control in three.) */
 .whole .icon {
   width: auto;

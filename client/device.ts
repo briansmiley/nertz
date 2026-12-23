@@ -68,3 +68,6 @@ export function thisNetwork(): string | undefined {
   const c = (navigator as Navigator & { connection?: { type?: string; effectiveType?: string } }).connection;
   return [c?.type, c?.effectiveType].filter(Boolean).join(' ') || undefined;
 }
+
+/** Whether this is an iPhone or an iPad, whichever browser: an iPad says it is a Mac, but no Mac has a touchscreen. */
+export const iPhone = (): boolean => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
