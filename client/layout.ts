@@ -67,6 +67,8 @@ export interface Placed {
   y: number;
   /** Scale relative to the CARD_W x CARD_H drawing size. */
   s: number;
+  /** The scale its drawing is picked by (`drawnMini`), if not `s`: a tray's pile come out smaller at the round's end keeps a felt card's, as the finale's canvas draws it. */
+  as?: number;
   z: number;
   /** Which side shows: see `Showing`. */
   face: Showing;
@@ -175,7 +177,7 @@ export interface Layout {
   trayPad: number;
   /** The width of the tray's rail (table.css draws its border this wide). */
   trayRail: number;
-  /** Where each tray pile stands once it has come out onto the table at the end of a round. */
+  /** Where each tray pile stands once it has come out onto the table at the end of a round, as a card of the felt: it is drawn there `outScale` as large (`outAt`). */
   out: Rect[];
   /** The box around the felt. */
   middle: Rect;
@@ -284,6 +286,9 @@ export function trayStack(k: number, j: number, w: number): { x: number; y: numb
  * (The game keeps each pile in the order it was played, Ace first.) Every reader of the tray's piles goes through this.
  */
 export const turnedOver = <T>(pile: readonly T[]): T[] => [...pile].reverse();
+
+/** A tray pile come out at the round's end (`Layout.out`), drawn `k` times as large about the same middle. */
+export const outAt = (r: Rect, k: number): Rect => ({ x: r.x + (r.w * (1 - k)) / 2, y: r.y + (r.h * (1 - k)) / 2, w: r.w * k, h: r.h * k });
 
 /** Height of the name line above an opponent's hand. */
 export const TAG_H = 26;
@@ -818,6 +823,8 @@ export interface LayoutOptions {
   onLeft?: readonly number[];
   /** The cards are being dealt, one after another, and every one is seen to be: every card of everyone's nertz pile is there. */
   dealt?: boolean;
+  /** How large the tray's piles come out at the round's end, of a card of the felt: a sorted pile's (`Plan.scale`) where the piles are gathered on the felt, so they keep their size into the wash. */
+  outScale?: number;
 }
 
 /**
@@ -828,7 +835,7 @@ export interface LayoutOptions {
  * left and right edges for your neighbours. The felt is as large as fits
  * between all the hands.
  */
-export function computeLayout(W: number, fullH: number, game: GameState, you: number, { stage = 'live', peek = null, keep = NO_INSETS, sitting = [], fit = NO_FITTINGS, hands = game.players, tray: trayIs = trayOf(stage, false), onLeft = [], dealt = false }: LayoutOptions = {}): Layout {
+export function computeLayout(W: number, fullH: number, game: GameState, you: number, { stage = 'live', peek = null, keep = NO_INSETS, sitting = [], fit = NO_FITTINGS, hands = game.players, tray: trayIs = trayOf(stage, false), onLeft = [], dealt = false, outScale = 1 }: LayoutOptions = {}): Layout {
   const H = fullH - keep.b; // the strip at the bottom that the screen keeps is simply not used
   const cards: Placed[] = [];
   const n = game.players.length; // (the felt and its cards are sized for those in the round)
@@ -1174,12 +1181,12 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       // and solid like any other card. It lies squared up in the tray, so in play only two of its cards are drawn: the
       // Ace, whose back is all that shows, and the King, which was seen flying in. From the round's end every card is,
       // so that when the pile comes out on the table it is a stack you can see the size of: each card a little off the last.
-      const r = trayIs === 'out' ? out[k]! : home;
+      const r = trayIs === 'out' ? outAt(out[k]!, outScale) : home;
       turnedOver(pile).forEach((card, j, all) => {
         if (stage === 'live' && j > 0 && j < all.length - 1) return;
         const o = trayIs === 'out' ? trayStack(k, j, r.w) : { x: 0, y: 0, rot: slid ? sc.rot : 0 };
         // (Out on the table they lie on the spread cards, which are on the finale's canvas: above it.)
-        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: (trayIs === 'out' ? LAYERS.washTray : slid ? LAYERS.trayOut : LAYERS.tray) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
+        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, ...(trayIs === 'out' && { as: fw / CARD_W }), z: (trayIs === 'out' ? LAYERS.washTray : slid ? LAYERS.trayOut : LAYERS.tray) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
       });
     });
   }

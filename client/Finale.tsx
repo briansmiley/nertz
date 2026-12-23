@@ -11,7 +11,7 @@ import { feltHw, offFelt } from '../shared/table';
 import type { GameState, RoundScore } from '../shared/types';
 import { backArt, CARD_H, CARD_W } from './cards/Face';
 import { useBackColour } from './colours';
-import { drawnMini, grow, LOW, onCanvas, overlap, reached, revealed, seatDir, slotStack, tagged, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
+import { drawnMini, grow, LOW, onCanvas, outAt, overlap, reached, revealed, seatDir, slotStack, tagged, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
 import { clamp, signed } from '../shared/numbers';
 import { Crown } from './icons';
 
@@ -257,7 +257,7 @@ export interface Plan {
   sortAt: number;
   /** One per player of the round, in the order of `game.players`. */
   piles: SortedPile[];
-  /** A card in the wash. */
+  /** A card of the middle as the felt has it: the size the wash's cards leave their piles at. */
   w: number;
   h: number;
   /**
@@ -268,7 +268,11 @@ export interface Plan {
    * are gathered on the felt.)
    */
   clears: { at: number; cx: number; cy: number; rx: number; ry: number } | null;
-  /** A card in a sorted pile, as a share of that (smaller where the felt is low for its cards: a table for two). */
+  /**
+   * A card in a sorted pile, as a share of that (smaller where the felt is low for its cards: a table for two). A card
+   * of the wash is this size too from where the piles are gathered (`frameAt`) until it lies on its pile: on the felt,
+   * a middle pile's from as it spreads out, a tray's from as it comes out of the tray (`LayoutOptions.outScale`).
+   */
   scale: number;
   /** The label of a pile as it is laid out (LABEL, or LABEL_SHORT in fewer words), and how much smaller than that it is shown: `SortedPile.label` is the box it then fills. */
   label: { w: number; h: number; short: boolean; tile?: boolean; k: number };
@@ -294,13 +298,18 @@ export function planFinale(L: Layout, game: GameState): Plan {
   const { piles } = table;
   const pileOf = new Map(piles.map((p, i) => [p.seat, i]));
 
-  const lying = [...game.slots.map((pile, i) => ({ pile: pile?.cards ?? [], at: L.slots[i], tray: -1, slot: i })), ...game.tray.map((pile, i) => ({ pile: turnedOver(pile), at: L.out[i], tray: i, slot: -1 }))];
+  // (A tray's pile comes out already the size it keeps in the wash: `outScale`, as the table draws it.)
+  const outScale = table.clears ? 1 : table.scale;
+  const lying = [...game.slots.map((pile, i) => ({ pile: pile?.cards ?? [], at: L.slots[i], tray: -1, slot: i })), ...game.tray.map((pile, i) => ({ pile: turnedOver(pile), at: L.out[i] && outAt(L.out[i], outScale), tray: i, slot: -1 }))];
   const stacks = lying.map(({ pile, at, tray, slot }) =>
     pile.flatMap((card, j): Mover[] => {
       const to = pileOf.get(card.owner);
       if (!at || to === undefined) return [];
       // Every pile starts the wash as the loose stack it was turned over or came out of the tray as (see `stackOffset`).
       const o = tray < 0 ? slotStack(slot, j, at.w) : trayStack(tray, j, at.w);
+      // (Where a card of the felt would lie with the same middle: `frameAt` draws it from its middle, `size` times as large.)
+      o.x += (at.w - table.w) / 2;
+      o.y += (at.h - table.h) / 2;
       return [{ id: card.id, owner: card.owner, x: at.x + o.x, y: at.y + o.y, angle: 0, radius: 0, spin: 0, delay: 0, tray: tray >= 0, pile: to, k: 0, of: 0, tilt: 0, rot0: ((o.rot + ('rot' in at ? (at as { rot: number }).rot : 0)) * Math.PI) / 180 }];
     }),
   );
@@ -753,7 +762,7 @@ function backSprite(colour: string, w: number, h: number, dpr: number, art?: { i
   return sprite;
 }
 
-/** A card as the canvas draws it: the card, its centre, its turn (radians), and its size in cards of the wash. */
+/** A card as the canvas draws it: the card, its centre, its turn (radians), and its size as a share of `Plan.w`. */
 export type Stamp = [Mover, number, number, number, number];
 
 /**
@@ -789,7 +798,10 @@ export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, o
     let x = lerp(mv.x + w / 2, plan.cx + Math.cos(a) * r * rx, spread);
     let y = lerp(mv.y + h / 2, plan.cy + Math.sin(a) * r * ry, spread);
     let rot = lerp(mv.rot0, mv.spin * 0.5, spread);
-    let size = 1;
+    // It takes its pile's size where the piles are gathered: spreading out of its middle pile on the felt (a tray's pile
+    // came out already that size, `outScale`), or drawn in to a cleared table (among the hands, a pile's card can be
+    // larger than the felt's, which the wash has no room for).
+    let size = plan.clears ? 1 : mv.tray ? plan.scale : lerp(1, plan.scale, spread);
     if (plan.clears) {
       const g = glideEase(clamp((t - plan.clears.at - mv.delay * (GATHER_MS * 0.3)) / (GATHER_MS * 0.7), 0, 1));
       x = lerp(x, plan.clears.cx + Math.cos(a) * r * plan.clears.rx, g);
@@ -888,7 +900,7 @@ function paint(c: CanvasRenderingContext2D, plan: Plan, sprites: Map<number, HTM
   const pad = Math.ceil(w * 0.08);
   const shown = { cards, boxes: cards.map((s) => boxOf(plan, s, k)) };
   const plot = redraw(was, shown);
-  // Each with its centre at (x, y), turned by `rot`, `size` times as large as a card in the wash.
+  // Each with its centre at (x, y), turned by `rot`, `size` times as large as `Plan.w`.
   const stamp = ([mv, x, y, rot, size]: Stamp) => {
     const cos = Math.cos(rot) * k * size;
     const sin = Math.sin(rot) * k * size;

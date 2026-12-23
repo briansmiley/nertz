@@ -160,6 +160,8 @@ interface CardProps {
   x: number;
   y: number;
   s: number;
+  /** What its size is times to pick its drawing by (`Placed.as`): 1 but for a tray's pile that has come out. */
+  as: number;
   z: number;
   /** Tilt, degrees. */
   rot: number;
@@ -217,8 +219,8 @@ const CardView = memo(function CardView(p: CardProps) {
    * Drawn in large print: by the size it is drawn at right now (`s`), not the size the layout gives it or whose hand it
    * is in (`drawnMini`). React hears of it only when that changes, not on every frame.
    */
-  const [mini, setMini] = useState(() => drawnMini(p.s * CARD_W));
-  useMotionValueEvent(s, 'change', (v) => setMini((was) => drawnMini(v * CARD_W, was)));
+  const [mini, setMini] = useState(() => drawnMini(p.s * p.as * CARD_W));
+  useMotionValueEvent(s, 'change', (v) => setMini((was) => drawnMini(v * p.as * CARD_W, was)));
   const el = useRef<HTMLDivElement>(null);
   const first = useRef(true);
   /**
@@ -302,11 +304,11 @@ const CardView = memo(function CardView(p: CardProps) {
     setTimeout(() => {
       if (flight.current !== n) return;
       be(IN_PILE);
-      setMini(drawnMini(s.get() * CARD_W)); // at rest, just what its size says
+      setMini(drawnMini(s.get() * p.as * CARD_W)); // at rest, just what its size says
       o.set(1); // landed: solid again, whatever it was in the air
       el.current?.removeAttribute('data-passing');
     }, ((move.delay ?? 0) + move.duration) * 1000 + 30);
-  }, [x, y, s, r, o, be, p.slow, p.ruffle, p.pace]);
+  }, [x, y, s, r, o, be, p.slow, p.ruffle, p.pace, p.as]);
 
   /**
    * To wherever the layout wants it. Your own cards snap to it. Anyone else's card that has some way to go (a
@@ -333,7 +335,7 @@ const CardView = memo(function CardView(p: CardProps) {
     if (doing.current.k === 'deck') {
       // If the window was resized it stays with the deck, and is dealt to its new place in its turn.
       if (p.deal) [x, y, s].forEach((v, i) => v.set([p.deal!.x, p.deal!.y, p.s][i]!));
-      setMini(drawnMini(s.get() * CARD_W));
+      setMini(drawnMini(s.get() * p.as * CARD_W));
       return;
     }
     if (p.rebury && (arrived || from !== p.pile)) {
@@ -489,6 +491,7 @@ const Cards = memo(function Cards({ cards, game, byId, before, reburied, deck, l
         x={c.x}
         y={c.y}
         s={c.s}
+        as={(c.as ?? c.s) / c.s}
         z={c.z}
         rot={c.rot}
         whose={whose}
@@ -791,7 +794,8 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
    */
   const after = useDeferredValue(stream, false);
   const all = stream && (after || dealMs === null || !nertzCanWait(dealMs));
-  const L = useMemo(() => computeLayout(W, H, game, you, { stage, peek, keep: pad, sitting, fit, hands, tray, onLeft, dealt: all }), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, onLeft, all]);
+  const outScale = plan && !plan.clears ? plan.scale : 1;
+  const L = useMemo(() => computeLayout(W, H, game, you, { stage, peek, keep: pad, sitting, fit, hands, tray, onLeft, dealt: all, outScale }), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, onLeft, all, outScale]);
   // What stands round the cards is measured again once it is drawn: a piece that has moved without changing size (its
   // place follows your hand) tells nobody. Before the browser paints, so the cards are never seen round the old places.
   useLayoutEffect(measure);
