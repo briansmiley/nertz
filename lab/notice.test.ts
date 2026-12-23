@@ -144,7 +144,7 @@ describe('noticing', () => {
 
 describe('summary', () => {
   const none = { made: [], drew: [], elsewhere: [], gone: [] };
-  const hand = (run: Notice['moves']['run'], gaps: number[] = [], waiting: Notice['waiting'] = { nertz: 0, middle: 0, optional: 0, watched: 0, cards: { nertz: 0, middle: 0, optional: 0 } }): Notice => ({ moves: { 'nertz-middle': none, 'nertz-work': none, 'top-middle': none, run, 'waste-work': none }, gaps, idle: [], waiting });
+  const hand = (run: Notice['moves']['run'], gaps: number[] = [], waiting: Notice['waiting'] = { nertz: 0, middle: 0, optional: 0, watched: 0, cards: { nertz: 0, middle: 0, optional: 0 } }): Notice => ({ moves: { 'nertz-middle': none, 'nertz-work': none, 'top-middle': none, run, 'waste-work': none , split: none }, gaps, idle: [], waiting });
 
   it('times the moves made apart by whether it went straight to them or made others first, and the rest by how they went', () => {
     const s = summary(

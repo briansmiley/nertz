@@ -123,6 +123,9 @@ export function stacksOn(card: Card, onto: AnyCard | undefined): boolean {
 /** Does this centre pile take `card`? It needs the same suit one rank below on top (so never an Ace: that starts a pile of its own). */
 const slotAccepts = ({ cards }: CentrePile, card: Card): boolean => cards.length === card.rank - 1 && cards[0].suit === card.suit;
 
+/** Would the middle take `card`, were it free to go: an Ace, or the next on some pile there? */
+export const goesToMiddle = (slots: GameState['slots'], card: Card): boolean => card.rank === 1 || slots.some((pile) => pile !== null && slotAccepts(pile, card));
+
 /** The places of the piles lying in these slots. */
 export const piled = (slots: GameState['slots']): Pt[] => slots.flatMap((pile) => (pile ? [pile.at] : []));
 
@@ -622,7 +625,7 @@ export function canProgress(state: GameState, seat: number): boolean {
   const p = state.players.find((q) => q.seat === seat);
   if (!p) return false;
   const known = (c: AnyCard | undefined): c is Card => c !== undefined && !isHidden(c);
-  const toMiddle = (c: Card): boolean => c.rank === 1 || state.slots.some((pile) => pile !== null && slotAccepts(pile, c));
+  const toMiddle = (c: Card): boolean => goesToMiddle(state.slots, c);
   const nertzTop = top(p.nertz);
   const loose = [...p.stock, ...p.waste].filter(known);
   if ([nertzTop, ...loose].some((c) => known(c) && toMiddle(c))) return true;

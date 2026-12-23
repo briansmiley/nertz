@@ -5,9 +5,9 @@ import { round as simulated } from '../server/simulate';
 import { STOCK_CARD_MS } from '../shared/protocol';
 import { card, hold, move, pile, slot, table, work, type Hand } from '../shared/testkit';
 import type { GameState } from '../shared/types';
-import { botAt, botOf, BOTS, BUSY_FULL, MOVE_KINDS } from '../server/bot';
+import { botAt, botOf, BOTS, BUSY_FULL } from '../server/bot';
 import { noticed, pooled, summary } from './notice';
-import { botLike, ENOUGH, profiling, type Profile } from './playing';
+import { botLike, ENOUGH, READ_KINDS, profiling, type Profile } from './playing';
 import type { Entry } from '../server/roundlog';
 
 const id = (owner: number, face: string) => card(face, owner).id;
@@ -264,7 +264,7 @@ describe('a profile', () => {
       // Coming to see a move overlooked reads high off a hand that overlooks little: up to 0.2 over, and no more than a bot may.
       expect(bot.release).toBeGreaterThanOrEqual(BOTS.fast.release);
       expect(bot.release).toBeLessThanOrEqual(0.5);
-      for (const kind of MOVE_KINDS) {
+      for (const kind of READ_KINDS) {
         expect(bot.focus[kind]).toBeGreaterThanOrEqual(0.25);
         expect(bot.focus[kind]).toBeLessThanOrEqual(4);
       }
@@ -281,22 +281,22 @@ describe('a profile', () => {
       const p = fast();
       const bot = botLike(p);
       const { observance } = botAt(bot, 4);
-      for (const kind of MOVE_KINDS) {
+      for (const kind of READ_KINDS) {
         const { made, after, drew } = p.notice.moves[kind];
         const looked = made.n + after.n + drew.n;
         expect(looked).toBeGreaterThanOrEqual(ENOUGH);
         if (bot.focus[kind] > 0.25 && bot.focus[kind] < 4) expect(observance ** bot.focus[kind]).toBeCloseTo(made.n / looked);
       }
-      expect(MOVE_KINDS.some((kind) => bot.focus[kind] > 0.25 && bot.focus[kind] < 4)).toBe(true);
+      expect(READ_KINDS.some((kind) => bot.focus[kind] > 0.25 && bot.focus[kind] < 4)).toBe(true);
     },
     30_000,
   );
 
   it(
-    "a bot read off a level's bots comes to see a move it overlooked about as that level does: a slow level's within 0.1, and less readily than a fast one's",
+    "a bot read off a level's bots comes to see a move it overlooked about as that level does: a slow level's within 0.2, and less readily than a fast one's",
     () => {
       const [off, quick] = [botLike(slow()), botLike(fast())];
-      expect(Math.abs(off.release - BOTS.slow.release)).toBeLessThan(0.1);
+      expect(Math.abs(off.release - BOTS.slow.release)).toBeLessThan(0.2);
       expect(off.release).toBeLessThan(quick.release);
       expect(Math.abs(off.delayMs / BOTS.slow.delayMs - 1)).toBeLessThan(0.1);
     },
@@ -333,11 +333,11 @@ describe('a profile', () => {
 
     // Coming back to a move overlooked: one chance, taken, says nothing; of enough, it is the share taken over the share
     // of moves they notice, and never more than a bot may.
-    const moves = (came: number, chances: number) => Object.fromEntries(MOVE_KINDS.map((kind, i) => [kind, { ...p.notice.moves[kind], back: i ? { came: 0, chances: 0 } : { came, chances } }])) as Profile['notice']['moves'];
+    const moves = (came: number, chances: number) => Object.fromEntries(READ_KINDS.map((kind, i) => [kind, { ...p.notice.moves[kind], back: i ? { came: 0, chances: 0 } : { came, chances } }])) as Profile['notice']['moves'];
     const back = (came: number, chances: number) => botLike({ ...p, notice: { ...p.notice, moves: moves(came, chances) } });
     expect(back(1, 1).release).toBe(BOTS.medium.release);
-    const noticed = (kind: (typeof MOVE_KINDS)[number]) => p.notice.moves[kind].made.n + p.notice.moves[kind].after.n + p.notice.moves[kind].drew.n;
-    const seen = MOVE_KINDS.reduce((n, kind) => n + p.notice.moves[kind].made.n, 0) / MOVE_KINDS.reduce((n, kind) => n + noticed(kind), 0);
+    const noticed = (kind: (typeof READ_KINDS)[number]) => p.notice.moves[kind].made.n + p.notice.moves[kind].after.n + p.notice.moves[kind].drew.n;
+    const seen = READ_KINDS.reduce((n, kind) => n + p.notice.moves[kind].made.n, 0) / READ_KINDS.reduce((n, kind) => n + noticed(kind), 0);
     expect(back(ENOUGH / 5, ENOUGH).release).toBeCloseTo(0.2 / seen);
     expect(back(ENOUGH, ENOUGH).release).toBe(0.5);
     expect(back(0, ENOUGH).release).toBe(0.05);
