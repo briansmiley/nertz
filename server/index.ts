@@ -257,7 +257,9 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const pings = options.pings ?? (options.push ? byPush(options.push) : null);
   /** The tables followers may be called to just now (server/beacon.ts): on the home page's list, each with whoever they may be called by. */
   const calling = (): Calling[] => [...rooms.values()].flatMap((room) => (listed(room) ? [{ code: room.code, callers: room.callers(), present: (id: string) => !!room.present(id) }] : []));
-  const beacon = accounts && home && pings ? openBeacon({ accounts, push: pings, tables: calling, wait: options.pingWaitMs }) : null;
+  /** Whether someone is at any table just now (server/beacon.ts sets nothing right for them). */
+  const here = (account: string): boolean => [...rooms.values()].some((room) => !!room.present(account));
+  const beacon = accounts && home && pings ? openBeacon({ accounts, push: pings, tables: calling, here, wait: options.pingWaitMs }) : null;
   /**
    * Someone signed in has come to a table: their followers are pinged if they may be called to it (`Room.calls`), and
    * for a table just opened only once it would be on the home page's list, its host's time to make it private first.

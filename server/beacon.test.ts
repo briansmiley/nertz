@@ -253,6 +253,22 @@ describe('pings, counted', () => {
       expect(push).toHaveBeenCalledTimes(3);
     });
 
+    // SMI-741: someone pinged who went to that table was told, a few minutes into the game, that nobody was at one.
+    it('sets nothing right for someone at a table themselves: theirs is no news, and nobody is not true', async () => {
+      const push = vi.fn<Push>(async () => {});
+      let [tables, seated]: [Calling[], boolean] = [[table('ABCD', 'ada', 'cyd')], false];
+      openBeacon({ accounts: bob, push, tables: () => tables, here: (id) => id === 'bob' && seated }).ping('ada');
+      await vi.advanceTimersByTimeAsync(PING_WAIT_MS);
+      expect(push).toHaveBeenCalledTimes(1);
+      // Bob sits down with them, and the table is full by then: there is no table left he may be called to, yet he is at one.
+      [tables, seated] = [[], true];
+      await vi.advanceTimersByTimeAsync(PING_GONE_MS * 3);
+      expect(push).toHaveBeenCalledTimes(1);
+      seated = false; // (and once he has left, nothing more until the next ping)
+      await vi.advanceTimersByTimeAsync(PING_GONE_MS * 3);
+      expect(push).toHaveBeenCalledTimes(1);
+    });
+
     it('sends no two pings closer together than whoever gets them asked: the next waits until then, and says how things stand by then', async () => {
       const push = vi.fn<Push>(async () => {});
       let tables: Calling[] = [table('ABCD', 'ada')];
