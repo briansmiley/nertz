@@ -101,7 +101,7 @@ svg.host text {
   display: flex;
   gap: 2px;
   padding: 0 3px;
-  border-radius: 99px;
+  border-radius: 3px;
   background: var(--felt-dark);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
