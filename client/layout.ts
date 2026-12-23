@@ -67,6 +67,8 @@ export interface Placed {
   y: number;
   /** Scale relative to the CARD_W x CARD_H drawing size. */
   s: number;
+  /** The scale its drawing is picked by (`drawnMini`), if not `s`: a tray's pile come out smaller at the round's end keeps a felt card's, as the finale's canvas draws it. */
+  as?: number;
   z: number;
   /** Which side shows: see `Showing`. */
   face: Showing;
@@ -1184,7 +1186,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
         if (stage === 'live' && j > 0 && j < all.length - 1) return;
         const o = trayIs === 'out' ? trayStack(k, j, r.w) : { x: 0, y: 0, rot: slid ? sc.rot : 0 };
         // (Out on the table they lie on the spread cards, which are on the finale's canvas: above it.)
-        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: (trayIs === 'out' ? LAYERS.washTray : slid ? LAYERS.trayOut : LAYERS.tray) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
+        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, ...(trayIs === 'out' && { as: fw / CARD_W }), z: (trayIs === 'out' ? LAYERS.washTray : slid ? LAYERS.trayOut : LAYERS.tray) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
       });
     });
   }

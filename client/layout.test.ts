@@ -850,7 +850,10 @@ describe('table layout', () => {
       if (!plan.clears) {
         const out = computeLayout(W, H, game, 0, { stage: 'out', outScale: plan.scale }).cards.filter((c) => c.pile === 'tray');
         expect(out).toHaveLength(game.tray.flat().length);
-        for (const c of out) expect(c.s * CARD_W, `${W}x${H} ${n}: card ${c.card.id} out of the tray`).toBeCloseTo(plan.w * plan.scale, 9);
+        for (const c of out) {
+          expect(c.s * CARD_W, `${W}x${H} ${n}: card ${c.card.id} out of the tray`).toBeCloseTo(plan.w * plan.scale, 9);
+          expect(c.as! * CARD_W, 'its back drawn as the canvas draws it').toBeCloseTo(plan.w, 9);
+        }
       }
       for (let t = trayAt; t < end; t += 97) {
         for (const [mv, , , , size] of frameAt(plan, 'sort', t, trayAt).cards) {
