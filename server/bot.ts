@@ -3,7 +3,7 @@
 // intent, or nothing. The Room owns the timers and submits the intent through
 // the same path as a human's, so the engine may still refuse it (a lost race):
 // the bot then simply looks again later.
-import { completedBy, DRAW_COUNT, faceUp, inFlight, isHidden, isLive, legalDrops, piled, type Rng } from '../shared/engine';
+import { completedBy, DRAW_COUNT, faceUp, goesToMiddle, inFlight, isHidden, isLive, legalDrops, piled, type Rng } from '../shared/engine';
 import { SLOTS_PER_PLAYER } from '../shared/protocol';
 import { feltHw, placeNear } from '../shared/table';
 import { plan } from './plan';
@@ -90,11 +90,13 @@ const NERTZ_FOCUS = 0.5;
 /** ...and plays to the middle from the waste or a work pile a bit less, and a run between work piles less again. All are exponents on the observance. */
 const CENTRE_FOCUS = 1.25;
 const RUN_FOCUS = 1.5;
+/** Part of a run, moved to get at the card under it, is much the hardest to see: people seldom do. (0.72 of the time at the `faster` level, 0.43 at `fast`, 0.1 at `medium`.) */
+const SPLIT_FOCUS = 8;
 
-/** The kinds of move a hand has to make, in the order a bot looks for them: rules c to g of `chooseIntent`. */
-export const MOVE_KINDS = ['nertz-middle', 'nertz-work', 'top-middle', 'run', 'waste-work'] as const;
+/** The kinds of move a hand has to make, in the order a bot looks for them: rules c to h of `chooseIntent`. */
+export const MOVE_KINDS = ['nertz-middle', 'nertz-work', 'top-middle', 'run', 'waste-work', 'split'] as const;
 export type MoveKind = (typeof MOVE_KINDS)[number];
-export const FOCUS: Record<MoveKind, number> = { 'nertz-middle': NERTZ_FOCUS, 'nertz-work': NERTZ_FOCUS, 'top-middle': CENTRE_FOCUS, run: RUN_FOCUS, 'waste-work': 1 };
+export const FOCUS: Record<MoveKind, number> = { 'nertz-middle': NERTZ_FOCUS, 'nertz-work': NERTZ_FOCUS, 'top-middle': CENTRE_FOCUS, run: RUN_FOCUS, 'waste-work': 1, split: SPLIT_FOCUS };
 
 /** What a bot carries from one look to the next. */
 export interface BotMemory {
@@ -135,7 +137,7 @@ export interface Candidate {
 }
 
 /**
- * Every move of rules c to g (see `chooseIntent`) that `seat` could make in `view`, in that order, going purely by the
+ * Every move of rules c to h (see `chooseIntent`) that `seat` could make in `view`, in that order, going purely by the
  * cards (as `legalDrops` does). The one list of what there is to notice: a bot looks it over, and a hand is measured
  * against it (lab/notice.ts). `now`, here and below: the round's clock, which says whether its draw is down.
  */
@@ -170,7 +172,7 @@ export function candidates(view: GameState, seat: number, now: number): Candidat
   if (home) found.push({ kind: 'nertz-work', key: workKey(nertz, home), card: nertz, count: 1, to: home });
   // e
   for (const card of [waste, ...me.work.map((w) => top(w.cards))]) if (card) toMiddle('top-middle', card);
-  // f: only a whole face-up run can uncover or empty anything. Uncovering first.
+  // f: a whole face-up run, which uncovers or empties. Uncovering first.
   const runs = me.work.map((pile, i) => ({ i, down: pile.down, cards: faceUp(pile) })).filter((r) => r.cards.length > 0);
   for (const { i, cards } of runs.sort((a, b) => b.down - a.down)) {
     const first = cards[0]!;
@@ -181,6 +183,15 @@ export function candidates(view: GameState, seat: number, now: number): Candidat
   // g: only where it builds down. Empty piles are kept for the nertz card.
   const shelf = waste && drops(waste).find((to): to is Extract<PileRef, { k: 'work' }> => to.k === 'work' && me.work[to.i]!.cards.length > 0);
   if (shelf) found.push({ kind: 'waste-work', key: workKey(waste, shelf), card: waste, count: 1, to: shelf });
+  // h: only where it builds down, as g; and only for a card the middle takes now, so that cards are not moved to and fro for nothing.
+  for (const { i, cards } of runs) {
+    for (let j = cards.length - 1; j > 0; j--) {
+      const [under, first] = [cards[j - 1]!, cards[j]!];
+      if (isHidden(under) || !goesToMiddle(view.slots, under)) continue;
+      const to = workFor(first);
+      if (to && me.work[to.i]!.cards.length > 0) found.push({ kind: 'split', key: workKey(first, to, cards.length - j), card: first, count: cards.length - j, to, from: i });
+    }
+  }
   return found;
 }
 
@@ -210,7 +221,7 @@ function candidateIntent(view: GameState, seat: number, c: Candidate, now: numbe
 }
 
 /**
- * Rule h of `chooseIntent`, for a hand with no move to make (or none it noticed): draw off the stock, or, once it has
+ * Rule i of `chooseIntent`, for a hand with no move to make (or none it noticed): draw off the stock, or, once it has
  * drawn all the way round without a move, say "stuck". With the memory to keep if the intent is accepted; null when
  * it is stuck with nothing left to draw.
  */
@@ -236,9 +247,11 @@ export function drawOn(me: PlayerState, memory: BotMemory): { intent: Intent; me
  *      (an Ace, in c or e, is always noticed: nobody deals past an Ace)
  *   f. a work pile's whole face-up run onto another pile, if that turns over a face-down card or empties the pile
  *   g. waste top onto a work pile it builds down on
- *   h. draw off the stock (always noticed); after a whole fruitless cycle, say "stuck" instead
+ *   h. part of a work pile's run onto another pile, if the middle takes the card that was under it (seldom noticed)
+ *   i. draw off the stock (always noticed); after a whole fruitless cycle, look once more and miss nothing, then say
+ *      "stuck" instead
  *
- * A bot that `plans` (its level says: `BotLevelOf`) notices everything and has no such list for c to g: it makes the
+ * A bot that `plans` (its level says: `BotLevelOf`) notices everything and has no such list for c to h: it makes the
  * first move of the best few it can see ahead (server/plan.ts), and g when nothing gains.
  *
  * Returns the intent and the memory to keep IF the intent is accepted, or null
@@ -265,7 +278,7 @@ export function chooseIntent(
   // Cards that are face-up in play but hidden in this view: the table is not open yet. Look again later.
   if ([nertz, ...(flying ? [] : [waste]), ...me.work.map((w) => top(w.cards))].some((c) => c && isHidden(c))) return null;
 
-  const noticed = (by: number): boolean => rng() < observance ** by;
+  const noticed = (by: number): boolean => fresh || rng() < observance ** by;
   /** Nobody overlooks an Ace: it always goes out to the middle. */
   const ace = (card: AnyCard): boolean => !isHidden(card) && card.rank === 1;
   const acted = (intent: Intent, last: BotMemory['last'] = null) => ({ intent, memory: { draws: 0, last, blind: memory.blind } });
@@ -278,7 +291,7 @@ export function chooseIntent(
   if (finished) return acted({ k: 'clear', ace: finished.cards[0].id });
   if (flying) return null;
   if (plans) {
-    // In place of c to g: the first move of the best few it can see ahead (server/plan.ts), never its own last run undone.
+    // In place of c to h: the first move of the best few it can see ahead (server/plan.ts), never its own last run undone.
     const step = plan(view, seat, view.slots.includes(null), (s) => s.from !== undefined && memory.last?.cardId === s.card.id && memory.last.from === s.to);
     const to: PileRef | undefined = step ? (step.to === undefined ? slotFor(view, seat, step.card, now, rng) : { k: 'work', i: step.to }) : undefined;
     if (step && to) return acted({ k: 'move', cardId: step.card.id, count: step.count, to }, step.from === undefined ? null : { cardId: step.card.id, from: step.from });
@@ -286,12 +299,12 @@ export function chooseIntent(
     const dig = candidates(view, seat, now).find((c) => c.kind === 'waste-work');
     if (dig) return acted(candidateIntent(view, seat, dig, now, rng));
   }
-  // c to g: every move it could make, in priority order. Each is looked at in turn until one is noticed and taken;
+  // c to h: every move it could make, in priority order. Each is looked at in turn until one is noticed and taken;
   // the ones below it are not looked at, so not overlooked either. One it overlooked before stays overlooked unless it
   // comes to see it now (`release`); one it looks at and does not notice is overlooked from now on.
   type Option = { key: string; always: boolean; focus: number; take: () => { intent: Intent; memory: BotMemory } };
   const options = (plans ? [] : candidates(view, seat, now))
-    .filter((c) => !(c.kind === 'run' && memory.last?.cardId === c.card.id && memory.last.from === c.to!.i)) // never undo its own last move
+    .filter((c) => !(c.from !== undefined && memory.last?.cardId === c.card.id && memory.last.from === c.to!.i)) // never undo its own last move
     .map(
       (c): Option => ({
         key: c.key,
@@ -317,9 +330,9 @@ export function chooseIntent(
     blind.add(option.key);
   }
   memory = { ...memory, blind: keep() };
-  // h
+  // i
   const pass = drawOn(me, memory);
-  // Before saying stuck, it looks the whole table over properly: nothing it overlooked stays overlooked.
+  // Before saying stuck, it looks the whole table over properly (`fresh`): nothing it overlooked stays overlooked, and nothing is missed.
   if (pass?.intent.k === 'stuck' && !fresh && memory.blind.length > 0) return chooseIntent(view, seat, now, { ...memory, blind: [] }, rng, observance, release, focus, plans, true);
   return pass;
 }

@@ -229,7 +229,8 @@ describe('chooseIntent', () => {
     // Before saying stuck it looks the table over properly, and sees what it had overlooked.
     const cycle = Math.ceil(state.players[0]!.stock.length / DRAW_COUNT) + 2;
     expect(lookAt(state, { ...memory, draws: cycle }, 1, 0)!.intent).toEqual(move('H4', onto(id(1, 'H1'))));
-    expect(lookAt(state, { ...memory, draws: cycle }, 0, 0)!.intent).toEqual({ k: 'stuck', on: true });
+    // However dull its eye: that look misses nothing.
+    expect(lookAt(state, { ...memory, draws: cycle }, 0, 0)!.intent).toEqual(move('H4', onto(id(1, 'H1'))));
   });
 
   it('only a move it looked at and missed is overlooked, not those below the one it took', () => {
@@ -244,6 +245,21 @@ describe('chooseIntent', () => {
     expect(passed.memory.blind).toHaveLength(1);
   });
 
+  it('moves part of a run to free a card the middle takes: seldom noticed, but never missed before saying stuck', () => {
+    // The Spade 8 goes on the pile in the middle once the 7 on it is out of the way, and the Club 8 takes that.
+    const work = [['H9', 'S8', 'D7'], ['C8'], ['S13'], ['C13']];
+    const buried = table({ nertz: ['D13'], work }, [{ owner: 1, suit: 'S', upTo: 7 }]);
+    expect(look(buried)?.intent).toEqual(move('D7', { k: 'work', i: 1 }));
+    const after = applyIntent(buried, 0, look(buried)!.intent);
+    expect(after.ok && look(after.state)?.intent).toEqual(move('S8', onto(id(1, 'S1'))));
+    // Not for a card the middle does not take.
+    expect(look(table({ nertz: ['D13'], work }, [{ owner: 1, suit: 'S', upTo: 6 }]))?.intent).toEqual({ k: 'draw' });
+    const rng = seeded(7);
+    const found = Array.from({ length: 2000 }, () => look(buried, freshMemory(), BOTS.fast.observance, rng)!.intent.k).filter((k) => k === 'move').length;
+    expect(found / 2000).toBeCloseTo(0.9 ** 8, 1);
+    expect(look(buried, { ...freshMemory(), draws: 99 }, 0)!.intent).toEqual(move('D7', { k: 'work', i: 1 }));
+  });
+
   it('says which card an overlooked move is of (`blindCard`), whatever letters and digits its id has', () => {
     const state = table({ nertz: ['S5'], work: [['H6'], ['C9'], ['H13'], ['D13']], waste: ['H4'] }, [{ owner: 1, suit: 'H', upTo: 3 }]);
     const missed = chooseIntent(viewFor(state, 0), 0, 0, freshMemory(), always, 0, 0)!;
@@ -255,7 +271,6 @@ describe('chooseIntent', () => {
     const plans = (state: GameState) => chooseIntent(viewFor(state, 0), 0, 0, freshMemory(), always, 1, 1, undefined, true)?.intent;
     // The Spade 8 goes on the pile in the middle once the 7 on it is out of the way, and the Club 8 takes that.
     const buried = table({ nertz: ['D13'], work: [['H9', 'S8', 'D7'], ['C8'], ['S13'], ['C13']] }, [{ owner: 1, suit: 'S', upTo: 7 }]);
-    expect(look(buried)?.intent).toEqual({ k: 'draw' }); // (the list has no such move)
     expect(plans(buried)).toEqual(move('D7', work(1)));
     const after = applyIntent(buried, 0, plans(buried)!);
     expect(after.ok && plans(after.state)).toEqual(move('S8', onto(id(1, 'S1'))));
@@ -757,7 +772,7 @@ describe('a bot at a crowded table', () => {
 
   it('a level plays from the numbers it always has, through what any bot plays from', async () => {
     const { botAt, botOf } = await import('./bot');
-    const focus = { 'nertz-middle': 0.5, 'nertz-work': 0.5, 'top-middle': 1.25, run: 1.5, 'waste-work': 1 };
+    const focus = { 'nertz-middle': 0.5, 'nertz-work': 0.5, 'top-middle': 1.25, run: 1.5, 'waste-work': 1, split: 8 };
     const human = { hand: 1, pageMs: 0, plans: false };
     const rest = { ...human, focus, crowd: { delay: 0.05, miss: 0.07 }, busyFull: 1.5 };
     expect(botOf('slow')).toEqual({ delayMs: 3200, observance: 0.6, release: 0.2, ...rest });

@@ -64,6 +64,7 @@ const KINDS: Record<MoveKind, string> = {
   'top-middle': 'waste or work top to the middle',
   run: 'a run between work piles',
   'waste-work': 'waste to a work pile',
+  split: 'part of a run, for the middle',
 };
 const wide = Math.max(...table.map((t) => t.name.length));
 const s = (ms: number | null) => (ms === null ? '—' : `${(ms / 1000).toFixed(1)} s`).padStart(7);

@@ -392,6 +392,9 @@ export function profiling(): { saw(log: Pick<RoundLog, 'dealt' | 'events'>, seat
  */
 export const ENOUGH = 20;
 
+/** The kinds of move a bot's eye is read off (`botLike`). Not splits: hardly anyone sees one, so they would say little but how many came up. */
+export const READ_KINDS = MOVE_KINDS.filter((k) => k !== 'split');
+
 /**
  * What a bot read off a profile is kept within, however the profile reads: a pause no shorter than a person can
  * react in nor longer than a few of a slow bot's, a full middle that slows it from not at all to four times as much
@@ -422,14 +425,15 @@ const within = (x: number, [least, most]: readonly [number, number]): number => 
  *   a look every d ms and overlooked moves made after a middle T ms, it is about 1 - 0.5^(d/T), over the same.)
  *   An approximation, of every kind of move together: a move made late because likelier ones were made first was not
  *   overlooked, and reads as one come back to at once, so a hand that seldom overlooks anything reads high (read off
- *   the levels' own bots, a few rounds of four: slow and medium within 0.1, fast and faster up to 0.2 over).
+ *   the levels' own bots, a few rounds of four: slow and medium within 0.2, for the look that misses nothing before they say stuck, fast and faster up to 0.2 over).
+ * How often it sees a split is a level's, not read off the profile, and splits count for nothing in the rest.
  * Whatever `p` has too little of to say (`ENOUGH`) is a medium bot's, and every number is kept within `SANE`.
  */
 export function botLike(p: Profile): BotPlay {
   const share = (n: number, of: number): number | null => (of >= ENOUGH ? Math.min(0.99, Math.max(0.01, n / of)) : null);
   const moves = p.notice.moves;
   const looked = (k: MoveKind): number => moves[k].made.n + moves[k].after.n + moves[k].drew.n;
-  const sum = (of: (k: MoveKind) => number): number => MOVE_KINDS.reduce((n, k) => n + of(k), 0);
+  const sum = (of: (k: MoveKind) => number): number => READ_KINDS.reduce((n, k) => n + of(k), 0);
   // The tables they played at, by how many players beyond two; and how many beyond two they sat with, on average over their actions.
   const tables = Object.entries(p.seats).map(([seats, table]) => ({ more: Math.max(0, Number(seats) - 2), table }));
   const acted = tables.reduce((n, { table }) => n + table.gap.n, 0);
@@ -456,7 +460,7 @@ export function botLike(p: Profile): BotPlay {
     delayMs: within(paused((table) => table.full.low, 1 / 6) ?? paused((table) => table, 1 / 2) ?? BOTS.medium.delayMs, SANE.delayMs),
     observance: seen === null ? BOTS.medium.observance : seen ** (1 / (1 + CROWD.miss * extra)),
     release: seen === null || chances < ENOUGH ? BOTS.medium.release : within(came / chances / seen, SANE.release),
-    focus: Object.fromEntries(MOVE_KINDS.map((k) => [k, focus(k)])) as Record<MoveKind, number>,
+    focus: { ...FOCUS, ...Object.fromEntries(READ_KINDS.map((k) => [k, focus(k)])) },
     crowd: CROWD,
     busyFull,
   };
