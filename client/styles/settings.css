@@ -831,8 +831,45 @@ label.check {
 }
 
 /* (A little more room between the two phones than beside full screen: they are one choice.) */
-.whole .icon + .icon:last-child {
+.whole .icon + .icon:nth-last-child(1 of .icon) {
   margin-left: 6px;
+}
+
+/* Install: the app's icon as it will be on the home screen, and the word. */
+.whole .install {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 2.9rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 600 0.95rem/1.2 var(--ui);
+  cursor: pointer;
+}
+
+.whole .icon ~ .install {
+  margin-left: auto;
+}
+
+.whole .install img {
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 22%;
+}
+
+/* (The narrowest screens: smaller, so that it stays on the one line.) */
+@media (max-width: 320px) {
+  .whole .install {
+    gap: 0.35rem;
+    font-size: 0.85rem;
+  }
+
+  .whole .install img {
+    width: 1.6rem;
+    height: 1.6rem;
+  }
 }
 
 .slip a.decks {
