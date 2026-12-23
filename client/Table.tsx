@@ -9,10 +9,10 @@
 // reports until the snapshot that ends the hold lets it land or go home.
 import { animate, m, useMotionValue, useMotionValueEvent, type MotionValue } from 'motion/react';
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
-import { beforeStart, calledBy, completedBy, DEAL, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, plays, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
+import { beforeStart, calledBy, completedBy, DEAL, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
 import { offFelt, TABLE, type Pt } from '../shared/table';
-import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
+import type { GameState, RoomView, Suit } from '../shared/types';
 import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { useBackColour } from './colours';
 import { clearedAt, FAST, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
@@ -32,12 +32,12 @@ import { BotWait } from './BotSight';
 import { onDrag, onSnipe, pause, playable, post, pressStock, useNet, useReach } from './net';
 import { openCorner, sheetUp, useCorner } from './Menu';
 import { Clock, usePlayedPast } from './Clock';
-import { Chair, FastForward } from './icons';
+import { FastForward } from './icons';
 import { ballot, canResume, pauseKeyAction, perform, standing } from './actions';
-import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
-import { AskKick, AskStandUp, Name } from './Host';
-import { Follow, YouGuest } from './Profile';
+import { Name } from './Host';
+import { YouGuest } from './Profile';
+import { Named } from './Seats';
 import { onwardSays } from './Sheet';
 import { usePeople } from './account';
 import { useHotkey } from './hotkey';
@@ -614,46 +614,6 @@ function PictureBy({ picture, seat }: { picture: string | undefined; seat: numbe
   const shown = usePicture(picture);
   if (shown.src) return <img className="face" src={shown.src} alt="" style={{ borderColor: backColour(seat) }} onError={shown.onError} />;
   return <i className="chip" style={{ background: backColour(seat) }} />;
-}
-
-/**
- * Someone else's name at the table, in the middle of a round too, when there is something to do about them: pressed,
- * what there is, in a row just under it (beside it, the name would have no room left on a phone). Following them
- * (`Follow`), for you signed in and their page anyone's. And for whoever deals (`hosts`), the eye and the ×, as on the
- * score sheet, each asked once more. The eye stands them up (their cards lie there for the round, and they watch): not
- * someone already up from them for good, for whom there is only the ×, which sends them away.
- */
-function Deeds({ who, hosts, children }: { who: PlayerView; hosts: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  /** Which of the two is being asked about. */
-  const [asking, setAsking] = useState<'up' | 'away' | null>(null);
-  const root = useRef<HTMLSpanElement>(null);
-  const shut = () => (setOpen(false), setAsking(null));
-  useDismiss(root, open, shut);
-  return (
-    <span className="deeds" ref={root} onPointerDown={(e) => e.stopPropagation()}>
-      <button type="button" className="who" aria-expanded={open} onClick={() => (open ? shut() : setOpen(true))}>
-        {children}
-      </button>
-      {open && (
-        <span className="acts">
-          {who.handle && <Follow handle={who.handle} name={who.name} small />}
-          {hosts && plays(who) && (
-            <button type="button" className="standup" aria-label={`Stand ${who.name} up`} data-tip={`Stand ${who.name} up`} onClick={() => setAsking('up')}>
-              <Chair />
-            </button>
-          )}
-          {hosts && (
-            <button type="button" className="unseat" aria-label={`Kick ${who.name}`} data-tip={`Kick ${who.name}`} onClick={() => setAsking('away')}>
-              ×
-            </button>
-          )}
-        </span>
-      )}
-      {asking === 'up' && <AskStandUp who={who} done={shut} no={() => setAsking(null)} />}
-      {asking === 'away' && <AskKick who={who} done={shut} no={() => setAsking(null)} />}
-    </span>
-  );
 }
 
 /**
@@ -1316,11 +1276,11 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
             >
               <PictureBy picture={p?.picture} seat={o.seat} />
               {p && (hosts || follows) ? (
-                <Deeds key={p.id} who={p} hosts={hosts}>
+                <Named key={p.id} handle={follows ? p.handle : undefined} name={p.name} hosts={hosts ? p : undefined}>
                   <Name host={p.isHost} className="name">
                     {name(o.seat)}
                   </Name>
-                </Deeds>
+                </Named>
               ) : (
                 <Name host={p?.isHost} className="name">
                   {name(o.seat)}

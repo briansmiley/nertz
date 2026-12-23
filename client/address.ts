@@ -175,6 +175,22 @@ export function setRoom(code: string | null): void {
   changed();
 }
 
+/** Marks an entry of the same address, for the browser's back to put away what is laid over the table (`layOver`). */
+const LAID = 'nertz.laid-over';
+
+/**
+ * Something laid over the table, which the browser's back puts away (`close`) as it would leave a page: an entry of
+ * this same address for back to take. Put away any other way (what this returns), that entry is taken back with it.
+ */
+export function layOver(close: () => void): () => void {
+  history.pushState(LAID, '', here());
+  window.addEventListener('popstate', close);
+  return () => {
+    window.removeEventListener('popstate', close);
+    if (history.state === LAID) history.back();
+  };
+}
+
 /** How many things there are in this window that would be lost with it. */
 let holds = 0;
 const askFirst = (e: BeforeUnloadEvent): void => e.preventDefault();

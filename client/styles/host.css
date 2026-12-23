@@ -72,22 +72,84 @@ svg.host text {
   margin-left: -0.35rem;
 }
 
-/* A name that is someone's page (Seats.tsx, `Named`): written as any name is, underlined only under the pointer. */
-a.page {
-  color: inherit;
-  text-decoration: none;
+/* A name with a row of icons to open (Seats.tsx, `Named`): written as any name is, underlined only under the pointer
+   or while its row is open. */
+.named {
+  cursor: pointer;
 }
 
-a.page:focus-visible {
+.named:focus-visible,
+.named[aria-expanded='true'] {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
   text-underline-offset: 0.2em;
 }
 
 @media (hover: hover) {
-  a.page:hover {
+  .named:hover {
     text-decoration: underline;
     text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
     text-underline-offset: 0.2em;
   }
+}
+
+/* Its row, put by it in the page (where, measured), on felt wherever it is: follow them (and the bell), their page,
+   and for whoever deals in a round, the chair and the door. */
+.namerow {
+  position: fixed;
+  z-index: var(--z-slip);
+  display: flex;
+  gap: 2px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--felt-dark);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+.namerow .follow.small,
+.namerow .pageof,
+.namerow .standup,
+.namerow .unseat {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--chalk);
+  opacity: 0.9;
+  cursor: pointer;
+}
+
+.namerow .pageof svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.namerow .unseat .art {
+  width: 20px;
+  height: 20px;
+}
+
+@media (hover: hover) {
+  .namerow .follow.small:hover,
+  .namerow .pageof:hover,
+  .namerow .standup:hover,
+  .namerow .unseat:hover {
+    opacity: 1;
+    color: var(--marigold);
+  }
+}
+
+/* Their page laid over the table (Seats.tsx `PageOver`): over the corners and the chat, as the backs are. */
+.solo.over.pageover {
+  z-index: var(--z-picker);
 }

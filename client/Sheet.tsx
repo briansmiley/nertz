@@ -6,7 +6,7 @@ import type { PlayerView, RoomView, RoundLine, RoundResult } from '../shared/typ
 import { useBackColour, useColourOf } from './colours';
 import { setPrefs, usePrefs, type Column, type Sort } from './prefs';
 import { signed, written } from '../shared/numbers';
-import { Follow, FollowOrGuest } from './Profile';
+import { GuestMark } from './Profile';
 import { hostNamed, Name } from './Host';
 import { start } from './net';
 import { clockText } from './Clock';
@@ -120,11 +120,11 @@ export function Results({ room, onward, onClose, returnTo }: { room: RoomView; o
                   {between && p && !p.bot && p.seat !== null && (p.id === room.me || deals) && <StandUp room={room} who={p} />}
                   <Name host={p?.isHost} room={between ? room : undefined} className="nm">
                     <span style={up ? undefined : { color: colourOf(s) }} data-tip={up && up !== 'Away' ? up : undefined}>
-                      {deals && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{s.name}</Named>}
+                      {deals && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named handle={handle} name={s.name} />}
                     </span>
                   </Name>
                   {up === 'Away' && <AwayMark />}
-                  {p ? <FollowOrGuest who={p} you={p.id === room.me} /> : handle && <Follow handle={handle} name={s.name} small />}
+                  {p && <GuestMark who={p} you={p.id === room.me} />}
                   {p && deals && p.id !== room.me && <Unseat who={p} />}
                 </>
               ),
@@ -143,11 +143,11 @@ export function Results({ room, onward, onClose, returnTo }: { room: RoomView; o
                     {between && !p.bot && (p.id === room.me || deals) && <StandUp room={room} who={p} />}
                     <Name host={p.isHost} room={between ? room : undefined} className="nm">
                       <span style={p.connected ? { color: colourOf(p) } : undefined}>
-                        {deals && p.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{p.name}</Named>}
+                        {deals && p.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named handle={p.handle} name={p.name} />}
                       </span>
                     </Name>
                     {!p.connected && <AwayMark />}
-                    <FollowOrGuest who={p} you={p.id === room.me} />
+                    <GuestMark who={p} you={p.id === room.me} />
                     {deals && p.id !== room.me && <Unseat who={p} />}
                     </span>
                   </th>
