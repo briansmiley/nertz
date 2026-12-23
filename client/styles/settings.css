@@ -13,6 +13,11 @@
   align-items: center;
 }
 
+/* (Open, the slip may reach the top of the screen: it lies over the chat's buttons there.) */
+.corner:has(.slip) {
+  z-index: var(--z-slip);
+}
+
 /* (The menu's corner and feedback's are one thing to a press: a box of its own for neither.) */
 .corners {
   display: contents;
@@ -747,11 +752,6 @@ label.check {
     max-height: calc(100dvh - 64px);
     overflow-y: auto;
   }
-
-  /* (Open, the slip reaches the top of the screen: it lies over the chat button.) */
-  .corner:has(.slip) {
-    z-index: var(--z-slip);
-  }
 }
 
 /* In your settings, on a phone: how to be rid of the browser's bars, and to hold the screen upright or on its side. One row. */
@@ -846,49 +846,8 @@ label.check {
 }
 
 /* (A little more room between the two phones than beside full screen: they are one choice.) */
-.whole .icon + .icon:nth-last-child(1 of .icon) {
+.whole .icon + .icon:last-child {
   margin-left: 6px;
-}
-
-/* Install: the app's icon as it will be on the home screen, and the word. Here at the end of the row; with a mouse,
-   beside Play offline (menu.css). */
-.install {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.55rem;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: 600 0.95rem/1.2 var(--ui);
-  cursor: pointer;
-}
-
-.install img {
-  width: 2.2rem;
-  height: 2.2rem;
-  border-radius: 22%;
-}
-
-.whole .install {
-  min-height: 2.9rem;
-}
-
-.whole .icon ~ .install {
-  margin-left: auto;
-}
-
-/* (The narrowest screens: smaller, so that it stays on the one line.) */
-@media (max-width: 320px) {
-  .whole .install {
-    gap: 0.35rem;
-    font-size: 0.85rem;
-  }
-
-  .whole .install img {
-    width: 1.6rem;
-    height: 1.6rem;
-  }
 }
 
 .slip a.decks {

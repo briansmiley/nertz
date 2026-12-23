@@ -18,7 +18,7 @@ import { DECKS, fewestSeats, MAX_PLAYERS } from '../shared/protocol';
 import { BEACONS, PING_GAPS, type Account, type Beacon, type PingGap, type RoomView } from '../shared/types';
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt } from './actions';
-import { byTouch, Install, Menu, openCorner, useCorner } from './Menu';
+import { Menu, openCorner, useCorner } from './Menu';
 import { BellIcon, Bug, Gear, Incognito, MenuIcon, Speaker, TimerIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
 import { OwnBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
@@ -28,7 +28,6 @@ import { Dropdown } from './Dropdown';
 import { UsageSlip } from './Usage';
 import { setBeacon, setGap, signedIn, useAccount } from './account';
 import { useChoice } from './choice';
-import { useInstallable } from './install';
 import { usePush } from './push';
 import { useRemembered } from './who';
 import { fitting } from './fittings';
@@ -267,11 +266,9 @@ async function lockTo(way: Way): Promise<void> {
  * Beside it, where the screen can be held one way (Android, which allows it only while the game has the whole screen), two drawn buttons (a phone, an arrow turning it) hold it
  * upright or on its side, taking the whole screen first if need be; the one lit is let go of when pressed again. For a phone whose own turning is
  * switched off, or that turns when it shouldn't.
- * Last in the row, where the browser offers it (install.ts): Install.
- * Nothing is shown with a mouse (Install is then in the lines of what to do: Menu.tsx), nor full screen once the game already has the screen to itself.
+ * Nothing is shown with a mouse, nor once the game already has the screen to itself, but for the two.
  */
 function WholeScreen() {
-  const installable = useInstallable();
   const [full, setFull] = useState(() => !!document.fullscreenElement);
   const way = held.use();
   useEffect(() => {
@@ -280,11 +277,11 @@ function WholeScreen() {
     return () => document.removeEventListener('fullscreenchange', on);
   }, []);
   const alone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone === true;
-  if (!byTouch()) return null;
+  if (!window.matchMedia('(pointer: coarse)').matches) return null;
   const able = document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === 'function';
   const lockable = typeof screen.orientation?.lock === 'function' && (able || alone);
   const ask = able && (full || !alone);
-  if (!ask && !lockable && !installable)
+  if (!ask && !lockable)
     return alone ? null : (
       <div className="whole note">
         <b>Full screen</b>
@@ -313,7 +310,6 @@ function WholeScreen() {
             </button>
           );
         })}
-      {installable && <Install />}
     </div>
   );
 }

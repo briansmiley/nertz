@@ -183,14 +183,45 @@
   white-space: nowrap;
 }
 
-/* Install, with a mouse (settings.css has the button's own look): on the left, and where you play then on the right. */
+/* Install: the app's icon as it will be on the home screen, and the word. On the left, and where you play then on the
+   right, with an upright rule midway between the two. */
 .acts .install {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
   font: inherit;
   font-weight: 600;
+  cursor: pointer;
 }
 
-.acts .install + .worded {
-  margin-left: auto;
+.acts .install img {
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 22%;
+}
+
+.acts .rule {
+  align-self: stretch;
+  width: 1px;
+  margin: 0 auto;
+  background: var(--rule);
+}
+
+/* (The narrowest screens: smaller, so that both stay on the line.) */
+@media (max-width: 320px) {
+  .acts .install {
+    gap: 0.35rem;
+    font-size: 0.85rem;
+  }
+
+  .acts .install img {
+    width: 1.7rem;
+    height: 1.7rem;
+  }
 }
 
 /* For trying things out, where testing is on (Menu.tsx `Aids`): the keys' aids as buttons, one row across the foot of

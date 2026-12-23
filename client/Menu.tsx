@@ -3,8 +3,8 @@
 // table's actions; Play offline or online, at a table or at none, which has its name on it (which are there, open or
 // not, and what each does, is actions.ts); and under them for an
 // admin how much the game is played (Usage.tsx), which opens in the same place, where feedback has no button of its own
-// the way to it, likewise (and to the score sheet, while a round is on), and at the far end leaving the table. With a mouse, Install
-// (install.ts) is at the left of where you play, which is then at the right; with no such line, it is first in the last.
+// the way to it, likewise (and to the score sheet, while a round is on), and at the far end leaving the table. Install
+// (install.ts) is at the left of where you play, which is then at the right, a rule between; with no such line, it is first in the last.
 // Sound on or off is beside its heading in the settings (Settings.tsx).
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -55,11 +55,8 @@ export function Back({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** Played by touch: a phone or a tablet. Install is then in the settings, beside full screen (Settings.tsx `WholeScreen`). */
-export const byTouch = (): boolean => window.matchMedia('(pointer: coarse)').matches;
-
 /** Installs the game: the very icon it will have (the page's own, with the wrench anywhere but production), and the word. */
-export function Install() {
+function Install() {
   const [icon] = useState(() => document.querySelector<HTMLLinkElement>('#touch-icon')?.href);
   return (
     <button type="button" className="install" onClick={() => void install()}>
@@ -103,7 +100,7 @@ export function Menu({ room, actions, onScores, onFeedback, onUsage, onDone, chi
   const table = actions.filter((a) => a.id !== 'leave' && !SAID.has(a.id));
   const where = actions.filter((a) => SAID.has(a.id));
   const leave = actions.find((a) => a.id === 'leave');
-  const installs = useInstallable() && !byTouch();
+  const installs = useInstallable();
   return (
     <section className="slip menu" id="menu" aria-label="Menu">
       {children}
@@ -111,7 +108,12 @@ export function Menu({ room, actions, onScores, onFeedback, onUsage, onDone, chi
         {table.length > 0 && <div className="line">{table.map(act)}</div>}
         {where.length > 0 && (
           <div className="line">
-            {installs && <Install />}
+            {installs && (
+              <>
+                <Install />
+                <i className="rule" />
+              </>
+            )}
             {where.map(act)}
           </div>
         )}
