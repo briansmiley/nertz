@@ -275,9 +275,11 @@
   white-space: nowrap;
 }
 
+/* (Its line is taller than its letters: what runs past it is cut off, and a g or y hangs below a line of 1.) */
 .tag .name {
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 20px;
   font-weight: 600;
 }
 
