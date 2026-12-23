@@ -276,7 +276,9 @@ label.check {
 
 /* Sound: its heading as Hotkeys' is, then what you hear (Output) and your microphone (Input), each named small, Input
    set off by a light rule, and the whole closed by one before the rest of your settings. */
+/* (Sound on or off stands at the end of its heading's line, over it: no part of what opens it.) */
 .sound {
+  position: relative;
   padding-bottom: 0.6rem;
   border-bottom: 1px solid var(--rule);
 }
@@ -310,8 +312,21 @@ label.check {
   transition: transform 0.12s;
 }
 
-.sound[open] summary::before {
+.sound details[open] summary::before {
   transform: rotate(45deg);
+}
+
+.sound .mute {
+  position: absolute;
+  top: -0.66rem;
+  right: -0.45rem;
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.sound .mute > img.art {
+  width: 1.8rem;
+  height: 1.8rem;
 }
 
 .sound h4 {

@@ -61,7 +61,7 @@
 }
 
 /* What to do, across the foot under a rule, a button each, its name a tooltip: the table's on a line of their own,
-   Play offline or online on the next, and under them, ruled off, sound and the rest of yours from the left and leaving
+   Play offline or online on the next, and under them, ruled off, the rest of yours from the left and leaving
    at the far right. */
 .acts {
   flex: none;
@@ -183,16 +183,14 @@
   white-space: nowrap;
 }
 
-/* Install beside it, with a mouse (settings.css has the button's own look), and a rule between: one is where you play, the other is not. */
+/* Install, with a mouse (settings.css has the button's own look): on the left, and where you play then on the right. */
 .acts .install {
   font: inherit;
   font-weight: 600;
 }
 
-.acts .icon + .install {
-  margin-left: 0.45rem;
-  padding-left: 1rem;
-  border-left: 1px solid var(--rule);
+.acts .install + .worded {
+  margin-left: auto;
 }
 
 /* For trying things out, where testing is on (Menu.tsx `Aids`): the keys' aids as buttons, one row across the foot of
