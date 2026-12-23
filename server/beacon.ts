@@ -12,8 +12,8 @@
 //
 // And what a browser shows is kept true: while someone has been pinged, how things stand for them is looked at again
 // every so often, and once it has been otherwise for a while (`PING_GONE_MS`: not for a window that dropped and came
-// back) the notification is written over, quietly: with who is playing now, or that nobody is. Not once they are at a
-// table themselves, wherever it is: their own table is no news, and "nobody" would be untrue. Only while the server
+// back) the notification is written over, quietly: with who is playing now, or that nobody is, but not to someone at a
+// table themselves, wherever it is: that would be untrue, and their own table is no news. Only while the server
 // is up to see it: with nobody connected at all it sleeps (fly.toml), so the last to leave is often not told of. And
 // never to an iPhone, which makes a sound for every push: a sound should mean someone is playing.
 //
@@ -164,7 +164,7 @@ export function openBeacon({
   /** When each was last pinged (not quietly), for as long as any gap they could ask for. */
   const last = new Map<string, number>();
   const LONGEST = Math.max(...PING_GAPS) * 60_000;
-  /** What the browsers of each of those pinged say now (`key`), which browsers, and since when things have stood otherwise: null while they stand so. Until it says nobody is at a table, or they are at one. */
+  /** What the browsers of each of those pinged say now (`key`), which browsers, and since when things have stood otherwise: null while they stand so. Until it says nobody is at a table, or would while they are at one. */
   const shown = new Map<string, { says: string; devices: Device[]; since: number | null }>();
   const key = ({ names, codes }: Ping): string => JSON.stringify([names, codes]);
   /** Sends `ping` to a browser of `to`'s, if it takes theirs still, and says in the log how it went, by its push service alone (a ping taken there and not seen was hidden by the device): whether it went. */
@@ -242,8 +242,8 @@ export function openBeacon({
     const stands = standing();
     go(
       [...shown].flatMap(([id, was]) => {
-        if (here(id)) return (shown.delete(id), []); // (at a table themselves: theirs is no news, nor is it true that nobody is at one)
         const { ping, devices } = stands(id);
+        if (ping.codes.length === 0 && here(id)) return (shown.delete(id), []); // (at a table themselves: it is not true that nobody is at one, and theirs is no news)
         if (key(ping) === was.says) return ((was.since = null), []);
         was.since ??= now();
         if (now() - was.since < gone) return [];
