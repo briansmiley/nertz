@@ -8,7 +8,7 @@ import { hold, move, onto, pile, slot, table, work } from '../shared/testkit';
 import type { GameState, Sent } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
 import { PICKUP_GRACE } from '../shared/tops';
-import { reporter } from './hand';
+import { MOUSE_REACH, reporter, type InHand } from './hand';
 import { drawnMini, inside, toScreen, toTable, type Rect } from './layout';
 import { seatAt, type Seated } from './testkit';
 
@@ -33,6 +33,8 @@ const centre = (t: Seated): Pt => {
   if (!d || d.phase === 'pressed') throw new Error('nothing in hand');
   return { x: d.at.x + (d.s * CARD_W) / 2, y: d.at.y + (d.s * CARD_H) / 2 };
 };
+/** The place on the card in hand that a mouse has it by, where it is drawn: the middle of its width, a quarter of the way up. */
+const held = (t: Seated): Pt => ({ x: expect.closeTo(centre(t).x), y: expect.closeTo(centre(t).y + ((t.hand as InHand).s * CARD_H) / 4) });
 /** Carries what is in hand until its middle is at `c`. (Under a finger the card is not where the finger is.) */
 const bring = (t: Seated, c: Pt) => {
   t.move(c);
@@ -60,13 +62,14 @@ describe('carrying a card (a mouse)', () => {
     expect(t.sent).toEqual([hold('0:H4')]); // (the click took it up: see "tap to move")
   });
 
-  it('past the slop the card is taken up, the server is told, and it goes exactly as the pointer goes; let go on a pile that takes it, it is moved there', () => {
+  it('past the slop the card is taken up, the server is told, and it goes as the pointer goes, held low by the middle of its width wherever it was grabbed; let go on a pile that takes it, it is moved there', () => {
     const t = seatAt(game());
     const lay = t.card('0:H4');
     t.down(t.at('0:H4'));
     t.move(by(t.at('0:H4'), 50, -80));
     expect(t.sent).toEqual([hold('0:H4')]);
-    expect(t.hand).toMatchObject({ phase: 'carried', pointer: 1, held: { k: 'card', id: '0:H4', ace: false }, ids: ['0:H4'], at: { x: lay.x + 50, y: lay.y - 80 }, s: lay.s });
+    expect(t.hand).toMatchObject({ phase: 'carried', pointer: 1, held: { k: 'card', id: '0:H4', ace: false }, ids: ['0:H4'], s: lay.s });
+    expect(held(t)).toEqual(by(t.at('0:H4'), 50, -80));
     t.move(t.work(0));
     t.up(t.work(0));
     expect(t.sent).toEqual([hold('0:H4'), move('0:H4', work(0))]);
@@ -88,7 +91,8 @@ describe('carrying a card (a mouse)', () => {
     const grip = { x: under.x + 20, y: under.y + 4 }; // the strip of the Eight that shows above the Seven
     t.down(grip);
     t.move(by(grip, 30, -40));
-    expect(t.hand).toMatchObject({ ids: ['0:C8', '0:H7'], lead: '0:C8', at: { x: under.x + 30, y: under.y - 40 } });
+    expect(t.hand).toMatchObject({ ids: ['0:C8', '0:H7'], lead: '0:C8' });
+    expect(held(t)).toEqual(by(grip, 30, -40));
     t.move(t.work(1));
     t.up(t.work(1));
     expect(t.sent).toEqual([hold('0:C8'), move('0:C8', work(1), 2)]);
@@ -108,8 +112,8 @@ describe('carrying a card (a mouse)', () => {
     const lay = t.card('0:S2');
     const [w, h] = [lay.s * CARD_W, lay.s * CARD_H];
     const hit = t.L.slotHit[0]!;
-    const grip = { x: lay.x + 5, y: lay.y + 5 }; // by its corner
-    const p = { x: hit.x - w / 2, y: hit.y + hit.h / 2 - h / 2 + 5 }; // its middle just left of the pile, which lies under its right half
+    const grip = { x: lay.x + 5, y: lay.y + 5 };
+    const p = { x: hit.x - 5, y: hit.y + hit.h / 2 + h / 4 }; // its middle just left of the pile, which lies under its right half
     t.down(grip);
     t.move(by(grip, 30, -40));
     t.move(p);
@@ -124,15 +128,15 @@ describe('carrying a card (a mouse)', () => {
     const t = seatAt(game());
     const at = room(t, '0:DA');
     t.down(t.at('0:DA'));
-    t.move(by(t.at('0:DA'), 0, -20));
+    t.move(by(t.at('0:DA'), 0, 20));
     expect(t.hand).toMatchObject({ held: { ace: true }, s: t.card('0:DA').s });
     expect(t.sight).toMatchObject({ over: false, felt: undefined });
     t.move(at);
     expect(t.hand?.phase === 'carried' && t.hand.s).toBeCloseTo(t.L.fs);
     expect(centre(t).x).toBeCloseTo(at.x);
     expect(t.sight).toMatchObject({ over: true, felt: { w: t.L.fs * CARD_W } });
+    const to = toTable(t.L.felt, centre(t).x, centre(t).y); // (where the card is, not the pointer)
     t.up(at);
-    const to = toTable(t.L.felt, at.x, at.y);
     expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: expect.closeTo(to.x), y: expect.closeTo(to.y) })]);
   });
 
@@ -524,13 +528,41 @@ describe('tap to move', () => {
     expect(t.sent).toEqual([hold('0:H4'), move('0:H4', work(0))]);
   });
 
-  it('where the table rule is off a click takes nothing up, and a card is still carried', () => {
+  it('where it is off a card is in hand from the press, held low; let go before it is dragged it is put back, and nobody is asked if it was sniped', () => {
     const t = seatAt(game(), { scene: { tapToMove: false } });
-    t.tap(t.at('0:H4'));
+    const lay = t.card('0:H4');
+    const grip = { x: lay.x + 5, y: lay.y + 5 };
+    t.down(grip);
+    expect(t.hand).toMatchObject({ phase: 'carried', ids: ['0:H4'] });
+    expect(held(t)).toEqual(grip);
+    t.move(by(grip, 3, 3));
+    t.up(by(grip, 3, 3));
     expect(t.hand).toBeNull();
-    expect(t.sent).toEqual([]);
+    expect(t.sent).toEqual([hold('0:H4'), release]);
+    expect(t.did).toEqual([]);
     t.drag(t.at('0:H4'), t.work(0));
-    expect(t.sent).toEqual([hold('0:H4'), move('0:H4', work(0))]);
+    expect(t.sent.slice(2)).toEqual([hold('0:H4'), move('0:H4', work(0))]);
+  });
+
+  it('where it is off a click on an Ace beside the felt, or on a card over a pile that takes it, plays nothing', () => {
+    const t = seatAt(game(), { scene: { tapToMove: false } });
+    for (const id of ['0:DA', '0:H4', '0:S2', '0:DQ']) {
+      const lay = t.card(id);
+      const top = { x: lay.x + 5, y: lay.y + 2 };
+      t.down(top);
+      expect(t.sight).toMatchObject({ felt: undefined, pile: undefined });
+      t.up(top);
+    }
+    expect(t.sent.filter((i) => i.k === 'move')).toEqual([]);
+  });
+
+  it('where it is off a finger, or a mouse on a finished pile, still takes nothing up until it moves off', () => {
+    const t = seatAt(game(), { ...phone, scene: { tapToMove: false } });
+    t.down(t.at('0:H4'));
+    expect(t.hand?.phase).toBe('pressed');
+    const u = seatAt(finished(), { scene: { tapToMove: false } });
+    u.down(u.slot(0));
+    expect(u.hand?.phase).toBe('pressed');
   });
 });
 
@@ -640,9 +672,9 @@ describe('a finger', () => {
     expect(mouse.sent).toEqual([hold('0:S2'), release]);
   });
 
-  it('a finger reaches about a card of the middle from a pile, on a tablet as on a phone; a mouse a quarter of that', () => {
+  it('a finger reaches about a card of the middle from a pile, on a tablet as on a phone; a mouse `MOUSE_REACH` of that', () => {
     for (const size of [phone, { W: 820, H: 1180, touch: true }, { W: 1440, H: 900, touch: false }]) {
-      const reach = (t: Seated) => (size.touch ? Math.max(26, t.L.fs * CARD_W) : (t.L.fs * CARD_W) / 4);
+      const reach = (t: Seated) => (size.touch ? Math.max(26, t.L.fs * CARD_W) : t.L.fs * CARD_W * MOUSE_REACH);
       const near = seatAt(game(), size);
       near.down(near.at('0:S2'));
       bring(near, right(near.L.slotHit[0]!, reach(near) * 0.8));
@@ -979,14 +1011,15 @@ describe('telling the others where the card is', () => {
     const t = seatAt(game());
     const from = t.at('0:S2');
     const w = t.card('0:S2').s * CARD_W;
+    const low = (t.card('0:S2').s * CARD_H) / 4; // how far under the card's middle the mouse has it
     t.down(from);
-    t.move(by(from, w, -2 * w));
+    t.move(by(from, w, low - 2 * w));
     expect(t.reports).toHaveLength(1);
     expect(t.reports[0]).toMatchObject({ id: '0:S2', h: [1, 2] });
     expect(t.reports[0]!.w).toBeGreaterThan(0);
     expect(t.reports[0]!.w).toBeLessThan(2); // (1 is the felt's edge, 2 the pile)
     t.move(by(t.slot(0), 0, 40));
-    t.move(t.slot(0));
+    t.move(by(t.slot(0), 0, low));
     expect(t.reports).toHaveLength(1); // not yet: too soon after the last
     vi.advanceTimersByTime(1000 / DRAG_HZ + 1);
     expect(t.reports).toHaveLength(2);

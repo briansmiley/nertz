@@ -17,7 +17,7 @@ import { seatAt } from './seat';
 import { testing } from './aids';
 import { HOLD_LAG_MS, HOST_AWAY_MS, KEPT, KEPT_SHAPES, QUIET_MS, Room, upgradesFrom, type Conn, type Kept } from './room';
 import type { RoundRecord } from './rounds';
-import { Client, FakeConn, opening, roomWith, rows, send, signedAs, startOver, startRound, type StateMsg } from './testkit';
+import { Client, FakeConn, opening, roomWith, rows, send, signedAs, startOver, startRound, unpause, type StateMsg } from './testkit';
 
 // ---------------------------------------------------------------- helpers
 
@@ -832,7 +832,7 @@ describe('Room', () => {
     room.disconnect(a);
     sitDown(room, c); // mid-round: waits
     room.join(b, 'P1', 'tok-0001');
-    room.handle(b, { t: 'pause', on: false }); // (with nobody of the round here, it waited)
+    unpause(room, b); // (with nobody of the round here, it waited)
     sendIntent(room, b, 0, { k: 'nertz' });
     room.handle(b, { t: 'start' });
     // Away before Start, their hands are put aside for them; whoever sits down meanwhile is dealt in beside what is left.
@@ -1561,12 +1561,62 @@ describe('Room', () => {
     expect(paused()).toEqual({ by: 'player', id: 1 });
     room.handle(w, { t: 'pause', on: false });
     expect(paused()).toEqual({ by: 'player', id: 1 });
-    room.handle(c, { t: 'pause', on: false });
+    unpause(room, c);
     expect(paused()).toBeNull();
 
     room.handle(c, { t: 'pause', on: true });
-    room.handle(a, { t: 'pause', on: false });
+    unpause(room, a);
     expect(paused()).toBeNull();
+  });
+
+  it('unpaused, the round counts back in, still paused, then play goes on; paused again, stopped for an update or left by everyone of it as it counts, it stays paused', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(2);
+    const [a, b] = conns as [FakeConn, FakeConn];
+    room.handle(a, { t: 'addBot', level: 'fast' });
+    startRound(room, a);
+    const w = new FakeConn();
+    room.join(w, 'W', 'tok-wwww'); // watching: not of the round
+    const view = () => (room.flush(), w.last.room);
+    room.handle(a, { t: 'pause', on: true });
+    const lying = JSON.stringify(room.game);
+    room.handle(b, { t: 'pause', on: false });
+    expect(view()).toMatchObject({ paused: { by: 'player', id: 0, resuming: true }, timerMs: START_MS, clock: { running: false } });
+    room.handle(a, { t: 'pause', on: false }); // (counting already: nothing changes)
+    vi.advanceTimersByTime(START_MS - 1);
+    sendIntent(room, b, 0, { k: 'draw' }); // nobody moves as it counts, and no bot plays
+    expect(JSON.stringify(room.game)).toBe(lying);
+    room.flush();
+    expect(b.last.room).toMatchObject({ paused: { resuming: true }, timerMs: 1, clock: { running: false } }); // (as told B, whose draw was refused: nothing changed for W)
+    vi.advanceTimersByTime(1);
+    expect(view()).toMatchObject({ paused: null, timerMs: null, clock: { running: true } });
+    sendIntent(room, b, 1, { k: 'draw' });
+    expect(JSON.stringify(room.game)).not.toBe(lying);
+
+    // Paused again as it counts: the count is called off.
+    room.handle(a, { t: 'pause', on: true });
+    room.handle(a, { t: 'pause', on: false });
+    vi.advanceTimersByTime(START_BEAT_MS);
+    room.handle(b, { t: 'pause', on: true });
+    expect(view()).toMatchObject({ paused: { by: 'player', id: 1 }, timerMs: null });
+    vi.advanceTimersByTime(START_MS);
+    expect(view().paused).toEqual({ by: 'player', id: 1 });
+
+    // Stopped for an update as it counts: paused by the update, and unpaused as ever.
+    room.handle(a, { t: 'pause', on: false });
+    room.halt();
+    vi.advanceTimersByTime(START_MS);
+    expect(view()).toMatchObject({ paused: { by: 'update', done: false }, timerMs: null });
+    unpause(room, a);
+    expect(view().paused).toBeNull();
+
+    // Everyone of it gone as it counts: it waits for them.
+    room.handle(a, { t: 'pause', on: true });
+    room.handle(a, { t: 'pause', on: false });
+    room.disconnect(a);
+    room.disconnect(b);
+    vi.advanceTimersByTime(START_MS);
+    expect(view().paused).toEqual({ by: 'player', id: 0 });
   });
 
   it('a round nobody plays any more is over; and one paused by someone who then got up from it is anyone\'s to unpause', () => {
@@ -1579,7 +1629,7 @@ describe('Room', () => {
     expect(paused()).toEqual({ by: 'player', id: 1 });
     room.handle(b, { t: 'pause', on: false }); // not theirs any more: they play none of it
     expect(paused()).toEqual({ by: 'player', id: 1 });
-    room.handle(c, { t: 'pause', on: false });
+    unpause(room, c);
     expect(paused()).toBeNull();
     standUp(room, a, 2);
     expect(room.phase).toBe('playing'); // A plays on
@@ -1613,7 +1663,7 @@ describe('Room', () => {
       room.handle(b, { t: 'pause', on: true }); // a pause calls it off
       vi.advanceTimersByTime(QUIET_MS * 3);
       expect(room.phase).toBe('playing');
-      room.handle(b, { t: 'pause', on: false }); // and play going on starts it again
+      unpause(room, b); // and play going on starts it again
       vi.advanceTimersByTime(QUIET_MS - 100);
       sendIntent(room, a, 2, { k: 'draw' });
       expect(room.phase).toBe('playing');
@@ -1680,7 +1730,7 @@ describe('Room', () => {
     expect(room.join(back, 'P0', 'tok-0000')).toBeNull();
     room.flush();
     expect(back.room).toMatchObject({ seat: 0, paused: { by: 'player', id: 0 }, clock: { running: false } });
-    room.handle(back, { t: 'pause', on: false });
+    unpause(room, back);
     room.flush();
     expect(back.room.paused).toBeNull();
     vi.advanceTimersByTime(60_000);
@@ -1701,7 +1751,7 @@ describe('Room', () => {
     room.disconnect(a);
     expect(paused()).toEqual({ by: 'player', id: 0 });
     room.join(b, 'P1', 'tok-0001');
-    room.handle(b, { t: 'pause', on: false }); // anyone in it unpauses it
+    unpause(room, b); // anyone in it unpauses it
     expect(paused()).toBeNull();
 
     // Gone during "1, 2, 3": the round is paused as soon as it is played.
@@ -2289,7 +2339,7 @@ describe('Room', () => {
     room.handle(b, { t: 'pause', on: true });
     room.flush();
     expect(c.room.paused).toEqual({ by: 'player', id: 1 });
-    room.handle(c, { t: 'pause', on: false });
+    unpause(room, c);
     room.flush();
     expect(c.room.paused).toBeNull();
     sendIntent(room, b, 0, { k: 'nertz' });
@@ -2378,8 +2428,8 @@ describe('Room', () => {
     room.handle(b, { t: 'pause', on: true });
     expect(clock()).toEqual({ ms: 4000, running: false });
     vi.advanceTimersByTime(60_000);
-    room.handle(b, { t: 'pause', on: false });
-    expect(clock()).toEqual({ ms: 4000, running: true });
+    unpause(room, b);
+    expect(clock()).toEqual({ ms: 4000, running: true }); // (not running through the count back in)
     vi.advanceTimersByTime(1000);
     sendIntent(room, a, 0, { k: 'nertz' });
     expect(room.phase).toBe('results');
@@ -4013,7 +4063,7 @@ describe('a draw is one intent and one step, and the server holds it to its time
     vi.advanceTimersByTime(STOCK_CARD_MS);
     room.handle(a, { t: 'pause', on: true });
     vi.advanceTimersByTime(10 * STOCK_CARD_MS);
-    room.handle(a, { t: 'pause', on: false });
+    unpause(room, a);
     vi.advanceTimersByTime(2 * STOCK_CARD_MS - 1);
     sendIntent(room, b, 1, { k: 'draw' });
     expect(me()).toMatchObject({ draw: { n: 3 }, waste: { length: 3 } }); // still in flight
@@ -4183,7 +4233,7 @@ describe('a table kept over a restart of the server', () => {
     vi.advanceTimersByTime(30_000);
     expect(cards(back.game!)).toEqual(cards(was));
 
-    back.handle(b2, { t: 'pause', on: false });
+    unpause(back, b2);
     back.flush();
     expect(b2.room.paused).toBeNull();
     expect(b2.room.clock).toMatchObject({ running: true });
@@ -4361,7 +4411,7 @@ describe('a table kept over a restart of the server', () => {
     expect(JSON.stringify(back.kept())).not.toContain('"drew"');
     const b2 = new FakeConn();
     back.join(b2, 'P1', 'tok-0001');
-    back.handle(b2, { t: 'pause', on: false });
+    unpause(back, b2);
     sendIntent(back, b2, 0, hold(under));
     expect(back.game!.players[1]).toMatchObject({ holding: under, draw: null, waste: { length: 3 } });
     expect(checkInvariants(back.game!)).toBeNull();
@@ -4489,7 +4539,7 @@ describe('a table kept over a restart of the server', () => {
       await vi.waitFor(() => expect(back.states.length).toBeGreaterThan(0));
       expect(back.last.room).toMatchObject({ me: b.last.room.me, seat: b.seat, phase: 'playing', paused: { by: 'update', done: true } }); // (back: the update over)
       back.send({ t: 'pause', on: false });
-      await vi.waitFor(() => expect(back.last.room.paused).toBeNull());
+      await vi.waitFor(() => expect(back.last.room.paused).toBeNull(), { timeout: START_MS + 2000 }); // (once it has counted back in)
       await back.did({ k: 'draw' });
       expect(room.game!.players).not.toEqual(hands);
       await back.close();

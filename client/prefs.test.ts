@@ -46,6 +46,23 @@ describe('cleanPrefs: four-colour suits', () => {
   });
 });
 
+describe('cleanPrefs: fast end of round', () => {
+  it('is off unless you ticked it', () => {
+    expect(DEFAULT_PREFS.fastFinale).toBe(false);
+    expect(cleanPrefs({ muted: true }).fastFinale).toBe(false);
+    expect(cleanPrefs({ fastFinale: true }).fastFinale).toBe(true);
+    for (const bad of ['true', 1, null]) expect(cleanPrefs({ fastFinale: bad }).fastFinale).toBe(false);
+  });
+});
+
+describe('cleanPrefs: the score beside a name at the table', () => {
+  it('is the average unless the total was chosen', () => {
+    expect(cleanPrefs(null).tableTotal).toBe(false);
+    expect(cleanPrefs({ tableTotal: true }).tableTotal).toBe(true);
+    for (const bad of ['true', 1, null]) expect(cleanPrefs({ tableTotal: bad }).tableTotal).toBe(false);
+  });
+});
+
 describe('cleanPrefs: win percentage', () => {
   it('is on only when stored as true', () => {
     expect(cleanPrefs(null).realAverage).toBe(false);

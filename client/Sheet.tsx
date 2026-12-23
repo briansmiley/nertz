@@ -84,8 +84,8 @@ export const onwardSays = (onward: Onward, brief: boolean): string => (onward.re
 
 /**
  * The score sheet of the table's rounds. Between rounds, with what there is to do then: the deal, for whoever deals,
- * who is seated and who is not, the table's reset; or, the next round dealt already, the way to it (`onward`). Opened
- * while a round is on (`onClose` puts it away, as Done and a press beside it do), it is only to read.
+ * who is seated and who is not, the table's reset, leaving it; or, the next round dealt already, the way to it
+ * (`onward`). Opened while a round is on (`onClose` puts it away, as Done and a press beside it do), it is only to read.
  */
 export function Results({ room, onward, onClose, returnTo }: { room: RoomView; onward?: Onward | null; onClose?: () => void; returnTo?: RefObject<HTMLElement | null> }) {
   const colourOf = useColourOf();
@@ -180,6 +180,7 @@ export function Results({ room, onward, onClose, returnTo }: { room: RoomView; o
           <div className="tools">
             {deals && <AddBot room={room} />}
             <Act id="reset" room={room} />
+            <Act id="leave" room={room} />
           </div>
         )}
       </Pad>

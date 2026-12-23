@@ -2,7 +2,7 @@
 // a reload makes of it afterwards, and the page put up anew.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyIntent, isHidden } from '../shared/engine';
-import { CLOSE_OVER, CLOSE_UPDATE, GRAB_MS, STOCK_CARD_MS } from '../shared/protocol';
+import { CLOSE_OVER, CLOSE_UPDATE, GRAB_MS, START_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { hold, inPlay, lcg, move, roomOf, table, work } from '../shared/testkit';
 import type { Health, Intent, RoomView } from '../shared/types';
 import { MOTION } from './layout';
@@ -782,6 +782,28 @@ describe('a line that dies without a word', () => {
     expect(rtt()).toBeNull();
   });
 
+  it('the time shown counts up while a ping is out longer than the last reading, and is the real time again once it is answered', async () => {
+    vi.useFakeTimers();
+    const net = await seated();
+    expect(net.rttShown(null, 100, 500)).toBeNull();
+    expect(net.rttShown(80, null, 500)).toEqual({ ms: 80, late: false });
+    expect(net.rttShown(80, 450, 500)).toEqual({ ms: 80, late: false }); // (out 50: not yet longer than the last)
+    expect(net.rttShown(80, 100, 500)).toEqual({ ms: 400, late: true });
+    net.pingNow();
+    vi.advanceTimersByTime(1000);
+    net.pingNow();
+    const [first, second] = last().sent.filter((m) => m.t === 'ping').map((m) => m.at as number);
+    expect(net.unansweredNow()).toBe(first);
+    last().deliver({ t: 'pong', at: first! });
+    expect(net.unansweredNow()).toBe(second); // (the next still out counts on)
+    last().deliver({ t: 'pong', at: second! });
+    expect(net.unansweredNow()).toBeNull();
+    net.pingNow();
+    expect(net.unansweredNow()).not.toBeNull();
+    last().closed();
+    expect(net.unansweredNow()).toBeNull();
+  });
+
   it('for a report: one ping when asked, the pings of the last minute, and each time the line went down, however many tries it took to get back', async () => {
     vi.useFakeTimers();
     const net = await seated();
@@ -1185,7 +1207,7 @@ describe('a window that plays offline', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(JSON.stringify(net.current().room!.game)).toBe(stood); // (no bot played a card meanwhile)
     net.pause(false);
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(START_MS); // (the count back in)
     expect(net.current().room!.paused).toBeNull();
     net.leave();
 

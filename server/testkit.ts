@@ -103,6 +103,15 @@ export function startRound(room: Room, dealer: Conn): void {
   expect(room.game!.status.at).toBe('play');
 }
 
+/** `by` unpauses the round, and its count back in runs out (fake timers, as `startRound`): play goes on. */
+export function unpause(room: Room, by: Conn): void {
+  const faked = vi.isFakeTimers();
+  if (!faked) vi.useFakeTimers();
+  room.handle(by, { t: 'pause', on: false });
+  vi.advanceTimersByTime(START_MS);
+  if (!faked) vi.useRealTimers();
+}
+
 /**
  * A round at a table of two people and a bot, played to its end (fake timers, put back after): Ada (seat 0) has only to
  * call; the guest (seat 1) draws, has a move refused, tries a card and puts it back, lags, pauses and never says it
@@ -148,6 +157,7 @@ export function aRoundAtATable(see: (room: Room) => void = () => {}): { room: Ro
   room.handle(b, { t: 'pause', on: true });
   see(room);
   room.handle(b, { t: 'pause', on: false });
+  vi.advanceTimersByTime(START_MS); // (the count back in)
   see(room);
   wait(40);
   does(a, { k: 'stuck', on: true });

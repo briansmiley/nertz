@@ -13,15 +13,15 @@ import { connected, leave, pause, playOffline, playOnline, reach, redeal, resetT
 
 const meOf = (room: RoomView) => room.players.find((p) => p.id === room.me);
 
-/** Can you pause the round right now? While it is live, if you are in it. */
+/** Can you pause the round right now? While it is live, if you are in it: as it counts back in from a pause, too. */
 export function canPause(room: RoomView | null | undefined): boolean {
   const g = room?.game;
-  return !!room && !room.paused && !!g && isLive(g) && inRound(g, room.seat);
+  return !!room && (!room.paused || !!room.paused.resuming) && !!g && isLive(g) && inRound(g, room.seat);
 }
 
-/** Can you unpause it? If you are in it, or deal (watching or not). */
+/** Can you unpause it? If you are in it, or deal (watching or not), and it is not counting back in already. */
 export function canResume(room: RoomView): boolean {
-  return !!room.paused && !!room.game && (inRound(room.game, room.seat) || !!meOf(room)?.isHost);
+  return !!room.paused && !room.paused.resuming && !!room.game && (inRound(room.game, room.seat) || !!meOf(room)?.isHost);
 }
 
 /**

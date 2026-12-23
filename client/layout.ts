@@ -1138,11 +1138,11 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
     peek,
   };
   // A pile rises as far as the cloth over it is clear: up to the felt, or to the bottom of a hand above it (a column
-  // of hands that stops above yours). (Not once the wash begins: the labels of the sorted piles are placed clear of
-  // the hand's box.)
+  // of hands that stops above yours). Only in play: once the round ends each pile settles straight into the row, in one
+  // move, and stays there (the labels of the sorted piles are placed clear of the hand's box).
   own.workRise = pilesOf(own).workXs.map((x) => {
     const over = opponents.filter((o) => o.box.x < x + ow && x < o.box.x + o.box.w).map((o) => o.box.y + o.box.h);
-    return onCanvas(stage, 'tray') ? 0 : Math.max(0, ownTop - 6 - Math.max(cy + u, ...over));
+    return stage !== 'live' ? 0 : Math.max(0, ownTop - 6 - Math.max(cy + u, ...over));
   });
   // What stands by it is on the page already (`fit`): the work piles fan down as far as that leaves them room.
   const me = mine ? placeHand(mine, { ...own, ...roomRound(W, H, keep, fit, own) }, cards) : null;

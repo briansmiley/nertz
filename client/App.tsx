@@ -7,7 +7,7 @@ import { Colours, shownAt, type Shown } from './colours';
 import { usePrefs } from './prefs';
 import { Chat } from './Chat';
 import { Sure } from './Menu';
-import { reachOf, ready, useNet, useRtt } from './net';
+import { reachOf, ready, rttShown, useNet, useRtt, useUnanswered } from './net';
 import { useRoundHere, type Onward } from './stage';
 import { Corner } from './Settings';
 import { useFittings } from './fittings';
@@ -64,10 +64,20 @@ const PING_IN = 44;
 function Ping({ others }: { others: boolean }) {
   const prefs = usePrefs();
   const rtt = useRtt();
+  const waiting = useUnanswered();
+  const [now, setNow] = useState(() => performance.now());
+  const counting = prefs.ping && waiting !== null;
+  useEffect(() => {
+    if (!counting) return;
+    setNow(performance.now());
+    const id = setInterval(() => setNow(performance.now()), 80);
+    return () => clearInterval(id);
+  }, [counting]);
+  const shown = rttShown(rtt, waiting, now);
   const fps = useFps(prefs.fps);
   const { W, H, pad } = useWindow();
   const { knobs, feedback, clock } = useFittings();
-  const ms = prefs.ping && others && rtt !== null;
+  const ms = prefs.ping && others && shown !== null;
   if (fps === null && !ms) return null;
   const tall = shapeOf(W, H - pad.b) === 'tall';
   const left = feedback?.x ?? (tall && knobs ? (clock && clock.x + clock.w > 0 ? clock.x : knobs.x) : null); // (a clock not yet placed is drawn out of sight, left of the window)
@@ -76,7 +86,7 @@ function Ping({ others }: { others: boolean }) {
     <span className="ping" style={row}>
       {fps !== null && `${fps} fps`}
       {fps !== null && ms && ' · '}
-      {ms && `${Math.round(rtt)} ms`}
+      {ms && <span className={shown.late ? 'late' : undefined}>{Math.round(shown.ms)} ms</span>}
     </span>
   );
 }

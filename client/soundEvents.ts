@@ -11,7 +11,7 @@
 // - nothing is compared across a reconnect, a reload or a change of table, so
 //   whatever happened meanwhile is not replayed.
 import { dealt, type Glides } from './glide';
-import { calledBy, hasOpened, inGrace, reburiedSince, reshuffledSince } from '../shared/engine';
+import { calledBy, hasOpened, inGrace, isLive, reburiedSince, reshuffledSince } from '../shared/engine';
 import { DEAL_MS, START_BEAT_MS, START_BEATS, START_MS } from '../shared/protocol';
 import type { GameState, RoomView } from '../shared/types';
 
@@ -51,7 +51,9 @@ export type Cue =
   | { k: 'nertz'; bot?: boolean }
   /** The dealer said go: one tick per number of "1, 2, 3" still to come, each `at` that many seconds from now. */
   | { k: 'count'; at: number[] }
-  /** The count was called off before play opened (someone got up from the table, or a deploy): its ticks still to come are not heard. */
+  /** Unpaused: one light card set down per number of the count back in (`Pause.resuming`), each `at` that many seconds from now. */
+  | { k: 'resume'; at: number[] }
+  /** The count, or the count back in, was called off before play opened or went on (someone got up from the table, paused again, or a deploy): its ticks still to come are not heard. */
   | { k: 'uncount' }
   /** The word at the start, "NERTZ!": play is open. (Not the call that ends a round: that is `nertz`.) */
   | { k: 'open' }
@@ -148,6 +150,9 @@ export function soundCues(prev: Frame | null, next: Frame): Cue[] {
   if (b.game.status.at === 'countdown' && a.game.status.at !== 'countdown') add(countCue(b));
   if (a.game.status.at === 'countdown' && b.game.status.at !== 'countdown' && !hasOpened(b.game)) add({ k: 'uncount' });
   if (hasOpened(b.game) && !hasOpened(a.game)) add({ k: 'open' });
+  // The count back in from a pause: it starts once, and is called off if play does not go on at its end.
+  if (b.paused?.resuming && !a.paused?.resuming) add({ k: 'resume', at: startBeats(b.timerMs ?? START_MS) });
+  if (a.paused?.resuming && !b.paused?.resuming && (b.paused || !isLive(b.game))) add({ k: 'uncount' });
 
   // The table was stuck and the server turned every stock over: said once, for the table, not hand by hand.
   const reshuffled = reshuffledSince(a.game, b.game);

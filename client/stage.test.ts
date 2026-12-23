@@ -3,7 +3,7 @@ import { deal, finishDeal, startCountdown } from '../shared/engine';
 import { PLAIN_LOOK } from '../shared/protocol';
 import { inPlay, lcg, roomOf, seats } from '../shared/testkit';
 import type { PlayerView } from '../shared/types';
-import { CLEAR_MS, finaleSteps, sortAt, sortMs, TIMING, washedAt } from './Finale';
+import { CLEAR_MS, FAST, finaleSteps, sortAt, sortMs, TIMING, washedAt } from './Finale';
 import { computeLayout } from './layout';
 import { ending, handsAt, leftAt, lingering, seatedAt, stageOf, stepAtMount, unrevealed, withTableOf } from './stage';
 
@@ -67,6 +67,12 @@ describe('the stage of the table', () => {
       // The piles loosen first, then turn over, then are spread.
       expect([at.flip, at.spread! - at.flip!]).toEqual([TIMING.ruffle, TIMING.flip]);
       expect(sortAt(tray, true) - sortAt(tray)).toBe(CLEAR_MS);
+    }
+  });
+
+  it('played fast, comes step by step that many times as soon, the sheet with it', () => {
+    for (const [tray, turns, clear] of [[3, 4, false], [0, 3, true]] as const) {
+      expect(finaleSteps(tray, turns, clear, FAST)).toEqual(finaleSteps(tray, turns, clear).map(([stage, ms]) => [stage, ms / FAST]));
     }
   });
 });

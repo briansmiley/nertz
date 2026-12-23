@@ -296,8 +296,9 @@ export interface Seats {
  * Who paused a round in play: a player (`id`); or the server, stopped for an update. While the server that stopped is
  * going down the update is under way; `done` once a server is back with the table (server/room.ts `restored`), and
  * only then: the stopping server's last word is not yet done, whatever the line is doing when it is heard.
+ * `resuming`: unpaused, it is counting back in (`RoomView.timerMs`), and still paused until the count is done.
  */
-export type Pause = { by: 'player'; id: number } | { by: 'update'; done: boolean };
+export type Pause = ({ by: 'player'; id: number } | { by: 'update'; done: boolean }) & { resuming?: true };
 /** Everything one client needs to render, personalised for the player `me`. */
 export interface RoomView {
   code: string;
@@ -322,7 +323,8 @@ export interface RoomView {
   /**
    * Milliseconds left of the round's timed status when this snapshot was sent, which `game.status` names: the deal
    * (`dealing`), the "1, 2, 3" (`countdown`: play opens, on the word NERTZ!, when it reaches 0) or the held-card
-   * window (`grace`). Null in any other status. A duration, not a timestamp: count it down locally from when the
+   * window (`grace`); or, while the round counts back in from a pause, what is left of that count (`Pause.resuming`:
+   * play goes on when it reaches 0). Null otherwise. A duration, not a timestamp: count it down locally from when the
    * snapshot arrives.
    */
   timerMs: number | null;
@@ -347,8 +349,10 @@ export interface RoomView {
   testing: boolean;
 }
 
-/** A way to sign in: with Google, or with a code sent to one's email. */
-export type Way = 'google' | 'email';
+/** What of how someone signs in is being changed: they are vouched for (`VOUCH_PATH`) for that alone. */
+export type Change = 'email' | 'password';
+/** A way to sign in: with Google, with a code sent to one's email, or with a password one has set signed in. */
+export type Way = 'google' | 'email' | 'password';
 
 /** The square of a picture that is shown of it: its top left corner, and how wide, in shares of the picture's shorter side (so the same at any size). */
 export type Crop = { x: number; y: number; side: number };
@@ -374,8 +378,12 @@ export interface Account {
   gap: PingGap;
   /** This server supports per-person notification bells. */
   bells?: true;
+  /** They have a password to sign in with. Said to them alone. */
+  password?: true;
   /** Which signing in of theirs it is (its id, good for nothing by itself), said to the window that asks who is signed in: the one it signs out. */
   session?: string;
+  /** The address they sign in with, said to that window too, and nowhere else. */
+  email?: string;
 }
 
 /** Who someone's Beacon pings, from all followers to those they follow back to nobody. */
