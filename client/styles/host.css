@@ -94,7 +94,7 @@ svg.host text {
 }
 
 /* Its row, put by it in the page (where, measured), on felt wherever it is: follow them (and the bell), their page,
-   and for whoever deals in a round, the eye and the ×. */
+   and for whoever deals in a round, the chair and the door. */
 .namerow {
   position: fixed;
   z-index: var(--z-slip);
@@ -134,8 +134,9 @@ svg.host text {
   stroke-linejoin: round;
 }
 
-.namerow .unseat {
-  font-size: 22px;
+.namerow .unseat .art {
+  width: 20px;
+  height: 20px;
 }
 
 @media (hover: hover) {

@@ -94,7 +94,7 @@ export function Named({ handle, name, hosts, children = name }: { handle: string
             )}
             {hosts && (
               <button type="button" className="unseat" aria-label={`Kick ${name}`} data-tip={`Kick ${name}`} onClick={() => setAsking('away')}>
-                ×
+                <Door />
               </button>
             )}
           </span>,
