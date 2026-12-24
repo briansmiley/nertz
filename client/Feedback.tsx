@@ -1,6 +1,7 @@
 // Feedback, from the corner's menu: a slip with a text box, Send, and up to four screenshots (files, dropped, or pasted), sent
 // to the server's /feedback (server/feedback.ts), which keeps it and passes it on. Bug report or feature request: the same slip
 // (the server tells which). Where it cannot be sent just now it is kept and sent later (client/outbox.ts), and the slip says Saved.
+// What is written and not sent is there when the slip is opened again (client/draft.ts).
 // On a phone, while its keyboard is up, the slip is laid across what of the screen the keyboard leaves: the words, and Send.
 import { useEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type FormEvent } from 'react';
 import { dataUrlBytes, FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_TEXT, type FeedbackSetup } from '../shared/feedback';
@@ -8,6 +9,7 @@ import type { RoomView } from '../shared/types';
 import { Back } from './Menu';
 import { thisDevice, thisNetwork } from './device';
 import { displayed } from './account';
+import { draft, onItsWay, sendDraft, writeDraft, type Draft } from './draft';
 import { rememberedName } from './name';
 import { holdReload, lineNow, pingNow, useReach } from './net';
 import { post, type Posted } from './outbox';
@@ -112,12 +114,19 @@ async function shrink(file: Blob): Promise<string> {
 
 /** The slip, as the corner opens it (Settings.tsx `Corner`): from the menu (`back`: to it), or from its own button. `close`: put it away. */
 export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; back?: () => void; close: () => void }) {
-  const [text, setText] = useState('');
-  const [images, setImages] = useState<string[]>([]);
+  const unsentDraft = draft.use();
+  /** What this slip's report left of the draft as it was taken: shown as the slip folds away, the draft gone. */
+  const gone = useRef<Draft>(null);
+  const { text, images } = gone.current ?? unsentDraft;
+  /** Writes to the draft, until this slip's report is taken. */
+  const write: typeof writeDraft = (change) => void (gone.current || writeDraft(change));
+  const onWay = onItsWay.use();
   /** Where it stands: being written, on its way, or what came of it (`Posted`: sent, kept to send later, or not taken). */
   const [state, setState] = useState<{ k: 'idle' | 'sending' } | Posted>({ k: 'idle' });
   /** Sent, or kept to be: either way the slip is done with. */
   const done = state.k === 'sent' || state.k === 'kept';
+  /** A report is on its way: this slip's, or one closed before the answer. */
+  const sending = onWay || state.k === 'sending';
   /** At a table of this window's own, or at none with nobody to ask: said in the report. */
   const offline = !useReach().server;
   const up = useView();
@@ -136,7 +145,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
     return () => void (here = false);
   }, [done]);
   // A page loaded anew for a new build would lose the words and pictures, or a report on its way before it is kept.
-  const unsent = !done && (!!text.trim() || images.length > 0 || state.k === 'sending');
+  const unsent = !done && (!!text.trim() || images.length > 0 || sending);
   useEffect(() => (unsent ? holdReload() : undefined), [unsent]);
   /** The words have the focus. */
   const [focused, setFocused] = useState(false);
@@ -149,7 +158,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
     // (One that cannot be read does not cost the others.)
     const shrunk = await Promise.allSettled(pictures.map(shrink));
     const read = shrunk.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
-    setImages((had) => [...had, ...read].slice(0, FEEDBACK_MAX_IMAGES));
+    write((had) => ({ images: [...had.images, ...read].slice(0, FEEDBACK_MAX_IMAGES) }));
     if (read.length < shrunk.length) setState({ k: 'error', message: 'That picture could not be read.' });
   };
   /** Pictures dragged from elsewhere and let go anywhere on the slip. */
@@ -174,19 +183,23 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!text.trim() || state.k === 'sending') return;
+    if (!text.trim() || sending) return;
     setState({ k: 'sending' });
     const as = displayed(); // (who is writing: whoever may be signed in by the time it goes)
     const name = rememberedName() || undefined;
     const me = room?.players.find((p) => p.id === room.me);
     const stage = room ? (room.phase === 'playing' ? `round ${room.round}, ${room.game?.status.at ?? 'playing'}` : room.phase === 'results' ? `score sheet, round ${room.round}` : 'lobby') : up.k === 'decks' ? 'decks page' : 'first page';
     try {
-      const context = `${offline ? 'offline · ' : ''}${stage} · ${room?.players.length ?? 0} at the table · ${window.innerWidth}×${window.innerHeight} · ${await thisDevice()}`;
-      const [rate, network, voice] = [await fps.current, thisNetwork(), voiceHistory()];
-      const setup: FeedbackSetup = { settings: { ...getPrefs() }, ...lineNow(), ...(network && { network }), ...(rate != null && { fps: rate }), ...(voice.length > 0 && { voice }) };
-      // (An offline table's code is nobody's to look up.)
-      const [posted] = await Promise.all([post({ text, as, name: me?.name ?? name, room: offline ? undefined : room?.code, context, images, setup }), wait(SENDING_MS)]);
-      if (posted.k !== 'error' && document.activeElement instanceof HTMLElement) document.activeElement.blur(); // (on a phone the keyboard goes, and the slip back to its own place, to say it)
+      const posted = await sendDraft(async ({ text, images }) => {
+        const context = `${offline ? 'offline · ' : ''}${stage} · ${room?.players.length ?? 0} at the table · ${window.innerWidth}×${window.innerHeight} · ${await thisDevice()}`;
+        const [rate, network, voice] = [await fps.current, thisNetwork(), voiceHistory()];
+        const setup: FeedbackSetup = { settings: { ...getPrefs() }, ...lineNow(), ...(network && { network }), ...(rate != null && { fps: rate }), ...(voice.length > 0 && { voice }) };
+        // (An offline table's code is nobody's to look up.)
+        const [posted] = await Promise.all([post({ text, as, name: me?.name ?? name, room: offline ? undefined : room?.code, context, images, setup }), wait(SENDING_MS)]);
+        if (posted.k !== 'error') gone.current = draft.get();
+        return posted;
+      });
+      if (posted.k !== 'error' && form.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur(); // (on a phone the keyboard goes, and the slip back to its own place, to say it)
       setState(posted);
     } catch {
       setState({ k: 'error', message: 'That did not go through. Try again in a moment.' });
@@ -206,7 +219,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
         rows={5}
         maxLength={FEEDBACK_MAX_TEXT}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => write(() => ({ text: e.target.value }))}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         placeholder="Something wrong? An idea?"
@@ -218,8 +231,8 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
         </p>
       )}
       {/* (Pressed while writing on a phone, it leaves the focus in the words: the keyboard stays up, and the slip where it is, until they are sent.) */}
-      <button type="submit" className="go" disabled={!text.trim() || state.k === 'sending' || done} onMouseDown={pad ? (e) => e.preventDefault() : undefined}>
-        {state.k === 'sending' ? 'Sending…' : state.k === 'sent' ? 'Sent ✓' : state.k === 'kept' ? 'Saved ✓' : 'Send'}
+      <button type="submit" className="go" disabled={!text.trim() || sending || done} onMouseDown={pad ? (e) => e.preventDefault() : undefined}>
+        {state.k === 'sent' ? 'Sent ✓' : state.k === 'kept' ? 'Saved ✓' : sending ? 'Sending…' : 'Send'}
       </button>
       {/* (After Send: at its side while there is none, under it once there are. Tab from the words goes to Send. Screenshots can as well be dragged or pasted anywhere on the slip.) */}
       {images.length ? (
@@ -227,7 +240,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
           {images.map((src, i) => (
             <div className="shot" key={i}>
               <img src={src} alt={`Screenshot ${i + 1}`} />
-              <button type="button" className="trash" aria-label={`Remove screenshot ${i + 1}`} data-tip="Remove the screenshot" onClick={() => setImages((had) => had.filter((_, j) => j !== i))}>
+              <button type="button" className="trash" aria-label={`Remove screenshot ${i + 1}`} data-tip="Remove the screenshot" onClick={() => write((had) => ({ images: had.images.filter((_, j) => j !== i) }))}>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M5 7h14M10 7V4.8h4V7M7 7l.8 12.2h8.4L17 7M10.3 10.5v5.5M13.7 10.5v5.5" />
                 </svg>
