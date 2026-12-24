@@ -825,11 +825,11 @@ function sendCode(by: NonNullable<AccountsOptions['email']>) {
 
 /** The suit marks, each with its ink: U+FE0E keeps a phone from drawing them as emoji. */
 const PIPS = [['&#9824;&#65038;', '#1a1c23'], ['&#9829;&#65038;', '#cf2233'], ['&#9830;&#65038;', '#cf2233'], ['&#9827;&#65038;', '#1a1c23']] as const;
+
 /**
- * A code as large-print playing cards, one a digit, its suits drawn by lot and meaning nothing. In plain HTML and
- * inline styles, as mail apps allow, and narrow enough for a 320px pane. The code is said again in plain text under
- * them, to be copied (the sign-in field cuts a paste at six characters before it drops what is not a digit) and to
- * be read aloud in the cards' place.
+ * A code as cards of the Big print deck (client/cards/Face.tsx), one a digit, their suits by lot: in plain HTML and inline
+ * styles, as mail apps allow, and to fit a 320px pane. It is said again in plain text under them, to be read aloud in their
+ * place and to be copied (the sign-in field keeps only a paste's first six characters, digits or not).
  */
 function asCards(code: string): string {
   const cards = [...code].map((digit) => {
