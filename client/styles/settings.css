@@ -13,6 +13,11 @@
   align-items: center;
 }
 
+/* (Open, the slip may reach the top of the screen: it lies over the chat's buttons there.) */
+.corner:has(.slip) {
+  z-index: var(--z-slip);
+}
+
 /* (The menu's corner and feedback's are one thing to a press: a box of its own for neither.) */
 .corners {
   display: contents;
@@ -276,7 +281,9 @@ label.check {
 
 /* Sound: its heading as Hotkeys' is, then what you hear (Output) and your microphone (Input), each named small, Input
    set off by a light rule, and the whole closed by one before the rest of your settings. */
+/* (Sound on or off stands at the end of its heading's line, over it: no part of what opens it.) */
 .sound {
+  position: relative;
   padding-bottom: 0.6rem;
   border-bottom: 1px solid var(--rule);
 }
@@ -310,8 +317,21 @@ label.check {
   transition: transform 0.12s;
 }
 
-.sound[open] summary::before {
+.sound details[open] summary::before {
   transform: rotate(45deg);
+}
+
+.sound .mute {
+  position: absolute;
+  top: -0.66rem;
+  right: -0.45rem;
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.sound .mute > img.art {
+  width: 1.8rem;
+  height: 1.8rem;
 }
 
 .sound h4 {
@@ -732,11 +752,6 @@ label.check {
     max-height: calc(100dvh - 64px);
     overflow-y: auto;
   }
-
-  /* (Open, the slip reaches the top of the screen: it lies over the chat button.) */
-  .corner:has(.slip) {
-    z-index: var(--z-slip);
-  }
 }
 
 /* In your settings, on a phone: how to be rid of the browser's bars, and to hold the screen upright or on its side. One row. */
@@ -746,24 +761,6 @@ label.check {
   align-items: center;
   gap: 14px;
   font-size: 14px;
-}
-
-.whole small {
-  font-size: 12.5px;
-  line-height: 1.35;
-  opacity: 0.8;
-}
-
-/* (Where the browser cannot be asked, the label and what to do instead are one line: "Full screen: add page to Home Screen".) */
-.whole.note {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 0.35em;
-}
-
-.whole.note b::after {
-  content: ':';
 }
 
 /* (All drawn icons, a little bigger than the menu's and close together: one control in three.) */

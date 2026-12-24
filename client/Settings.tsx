@@ -1,8 +1,8 @@
 // Settings. Two kinds, kept apart:
 // - `Corner`: on every screen, bottom left, one button (☰) and the menu it opens
 //   (Menu.tsx): your settings at the top (`YourSettings`: sound, motion, keys),
-//   and under them sound on or off (also a key of your choosing, M at first),
-//   what can be done to the table during a round (actions.ts), and on a phone
+//   with sound on or off beside Sound (also a key of your choosing, M at first),
+//   and under them what can be done to the table during a round (actions.ts), and on a phone
 //   the way to feedback (elsewhere it has a button of its own, bottom right) and,
 //   while a round is on, to the score sheet.
 //   While the sound is off, a small badge in the chat bar (Chat.tsx)
@@ -19,7 +19,7 @@ import { BEACONS, PING_GAPS, type Account, type Beacon, type PingGap, type RoomV
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
-import { BellIcon, Bug, Gear, Incognito, MenuIcon, TimerIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
+import { BellIcon, Bug, Gear, Incognito, MenuIcon, Speaker, TimerIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
 import { OwnBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
@@ -261,8 +261,8 @@ async function lockTo(way: Way): Promise<void> {
 
 /**
  * On a phone, how to be rid of the browser's bars. Where the browser can take the whole screen when asked (Android),
- * a drawn button does it (four corners, arrows out; in, to leave), unlabelled but for its tooltip. Elsewhere (an iPhone) it cannot be asked: there the game has to be put on the home screen and opened from
- * it, said in one line after the label.
+ * a drawn button does it (four corners, arrows out; in, to leave), unlabelled but for its tooltip. Elsewhere (an iPhone) it cannot be asked, and nothing is
+ * shown: there the game has to be installed (Menu.tsx `Install`) and opened from the home screen.
  * Beside it, where the screen can be held one way (Android, which allows it only while the game has the whole screen), two drawn buttons (a phone, an arrow turning it) hold it
  * upright or on its side, taking the whole screen first if need be; the one lit is let go of when pressed again. For a phone whose own turning is
  * switched off, or that turns when it shouldn't.
@@ -281,13 +281,7 @@ function WholeScreen() {
   const able = document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === 'function';
   const lockable = typeof screen.orientation?.lock === 'function' && (able || alone);
   const ask = able && (full || !alone);
-  if (!ask && !lockable)
-    return alone ? null : (
-      <div className="whole note">
-        <b>Full screen</b>
-        <small>add page to Home Screen</small>
-      </div>
-    );
+  if (!ask && !lockable) return null;
   return (
     <div className="whole">
       {ask && (
@@ -376,7 +370,7 @@ export function Corner({ room }: { room?: RoomView | null }) {
           <SaidWord said={said} />
         </button>
         {open === 'menu' && (
-          <Menu room={room} actions={actions} muted={prefs.muted} onMute={() => setPrefs({ muted: !prefs.muted })} onScores={scores ? () => openCorner('scores') : undefined} onFeedback={own ? undefined : () => openCorner('feedback')} onUsage={admin ? () => openCorner('usage') : undefined} onDone={() => openCorner(null)}>
+          <Menu room={room} actions={actions} onScores={scores ? () => openCorner('scores') : undefined} onFeedback={own ? undefined : () => openCorner('feedback')} onUsage={admin ? () => openCorner('usage') : undefined} onDone={() => openCorner(null)}>
             <YourSettings room={room} prefs={prefs} />
           </Menu>
         )}
@@ -461,25 +455,31 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
         Settings
       </h3>
       {/* Sound, closed until its heading is pressed: what you hear (Output), the bots' call of Nertz, and your microphone as voice chat sends it (Input). Offline there is no voice to send, and so no Output to tell from it. */}
-      <details className="sound">
-        <summary>
-          <h3>Sound</h3>
-        </summary>
-        <div className="sound-body">
-          {others && <h4>Output</h4>}
-          <Volume prefs={prefs} voice={others} />
-          <label className="check">
-            <input type="checkbox" checked={prefs.botVoice} disabled={prefs.muted} onChange={(e) => setPrefs({ botVoice: e.target.checked })} />
-            <span>Bots say "Nertz"</span>
-          </label>
-          {others && (
-            <>
-              <h4 className="input">Input</h4>
-              <MicLevels prefs={prefs} />
-            </>
-          )}
-        </div>
-      </details>
+      {/* Beside the heading, open or not, all of it on or off. */}
+      <div className="sound">
+        <details>
+          <summary>
+            <h3>Sound</h3>
+          </summary>
+          <div className="sound-body">
+            {others && <h4>Output</h4>}
+            <Volume prefs={prefs} voice={others} />
+            <label className="check">
+              <input type="checkbox" checked={prefs.botVoice} disabled={prefs.muted} onChange={(e) => setPrefs({ botVoice: e.target.checked })} />
+              <span>Bots say "Nertz"</span>
+            </label>
+            {others && (
+              <>
+                <h4 className="input">Input</h4>
+                <MicLevels prefs={prefs} />
+              </>
+            )}
+          </div>
+        </details>
+        <button type="button" className="icon mute" aria-pressed={prefs.muted} aria-label={prefs.muted ? 'Unmute' : 'Mute'} data-tip={prefs.muted ? 'Unmute' : 'Mute'} onClick={(e) => (e.currentTarget.blur(), setPrefs({ muted: !prefs.muted }))}>
+          <Speaker off={prefs.muted} />
+        </button>
+      </div>
       {/* The switches, two to a line, in columns. */}
       <div className="checks">
         <label className="check">

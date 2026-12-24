@@ -1,0 +1,53 @@
+// The browser's offer to install the game (client/install.ts), over a window of the test's own.
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+let page: EventTarget;
+let mod: typeof import('./install');
+beforeEach(async () => {
+  page = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false }) });
+  vi.stubGlobal('navigator', { userAgent: '', vendor: '', platform: '', maxTouchPoints: 0 });
+  vi.stubGlobal('window', page);
+  vi.resetModules();
+  mod = await import('./install');
+  mod.startInstall();
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const offered = (prompt = vi.fn(async () => {})) => (page.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt })), prompt);
+
+it('leaves the browser its own popup', () => {
+  const e = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => {} });
+  page.dispatchEvent(e);
+  expect(e.defaultPrevented).toBe(false);
+});
+
+it('asks once for each offer, and says when there was none to ask', async () => {
+  expect(mod.install()).toBe(false);
+  const first = offered();
+  expect([mod.install(), mod.install()]).toEqual([true, false]);
+  expect(first).toHaveBeenCalledTimes(1);
+  const second = offered(vi.fn(async () => Promise.reject(new Error('NotAllowedError'))));
+  expect(mod.install()).toBe(true); // (refused: nothing thrown)
+  await Promise.resolve();
+  expect(second).toHaveBeenCalledTimes(1);
+});
+
+it('is over once the game is installed', () => {
+  const prompt = offered();
+  page.dispatchEvent(new Event('appinstalled'));
+  expect(mod.install()).toBe(false);
+  expect(prompt).not.toHaveBeenCalled();
+});
+
+it('says how, by the system: an iPad is not the Mac it says it is, and a browser that cannot install is sent to one that can', () => {
+  const IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15';
+  const told = (userAgent: string, vendor = '', platform = '', maxTouchPoints = 0) => (vi.stubGlobal('navigator', { userAgent, vendor, platform, maxTouchPoints }), mod.howTo());
+  expect(told(IOS, 'Apple Computer, Inc.', 'iPhone', 5)).toMatch(/^Share → Add to Home Screen/);
+  expect(told(MAC, 'Apple Computer, Inc.', 'MacIntel', 5)).toMatch(/^Share → Add to Home Screen/);
+  expect(told(MAC, 'Apple Computer, Inc.', 'MacIntel')).toBe('File → Add to Dock');
+  expect(told('Mozilla/5.0 (Android 16; Mobile; rv:145.0) Gecko/145.0 Firefox/145.0')).toMatch(/Add to Home screen.*Chrome/);
+  expect(told('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36', 'Google Inc.', 'MacIntel')).toMatch(/^Browser menu → Install/);
+  expect(told('Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:145.0) Gecko/20100101 Firefox/145.0', '', 'MacIntel')).toBe('To install, open this page in Chrome or Safari.');
+  expect(told('Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0', '', 'Win32')).toBe('To install, open this page in Chrome or Edge.');
+});

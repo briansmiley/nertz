@@ -1,0 +1,46 @@
+// Installing the game from its own menu (Menu.tsx `Install`). Chrome and those built on it let a page ask: they offer it
+// an install once it may be asked for (`beforeinstallprompt`), and never where the game is installed already. Every other
+// browser has a way of its own or none, and is only told of (`howTo`). Chrome's own popup is left to come up as it would.
+import { iPhone } from './device';
+import { store } from './store';
+
+/** The browser's offer, which TypeScript's own types lack. It can be taken up once. */
+interface Offer extends Event {
+  prompt(): Promise<unknown>;
+}
+
+/** Where installing stands: the browser's offer, none (it is for the player to do), or done, as far as can be told: a tab beside the installed game cannot. */
+const at = store<Offer | 'none' | 'done'>('none');
+
+/** Whether there is anything to install: not in the installed game itself, nor once it has just been. */
+export const useInstallable = (): boolean => at.use() !== 'done';
+
+/** Listens for the offer, from before the page is first drawn: it comes once, whenever the browser likes. */
+export function startInstall(): void {
+  // (Asked now, before the page can have taken the whole screen for itself, which would read as the installed game's.)
+  if (window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone === true) at.set('done');
+  window.addEventListener('beforeinstallprompt', (e) => at.set(e as Offer));
+  window.addEventListener('appinstalled', () => at.set('done'));
+}
+
+/** Opens the browser's own install dialog, if it has made an offer: whether it had. The offer is then spent, whatever is answered: after a no, the browser may make another. */
+export function install(): boolean {
+  const offer = at.get();
+  if (typeof offer === 'string') return false;
+  at.set('none');
+  void offer.prompt().catch(() => {});
+  return true;
+}
+
+/**
+ * How to install it by hand, in this browser. It goes by the system, which can be told, more than by the browser, which
+ * often cannot (a page opened inside another app's window passes for the system's own): so on a phone, where to go if it is not there.
+ */
+export function howTo(): string {
+  const { userAgent, vendor } = navigator;
+  if (iPhone()) return 'Share → Add to Home Screen. Not there? Open this page in Safari.';
+  if (/Android/.test(userAgent)) return 'Browser menu → Install, or Add to Home screen. Not there? Open this page in Chrome.';
+  if (/^Apple/.test(vendor)) return 'File → Add to Dock';
+  if (/Chrome\//.test(userAgent)) return 'Browser menu → Install. It may be under Save and share, or Apps.';
+  return `To install, open this page in Chrome or ${/Macintosh/.test(userAgent) ? 'Safari' : 'Edge'}.`;
+}

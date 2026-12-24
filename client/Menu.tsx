@@ -1,9 +1,11 @@
 // The one button in the corner (☰, Settings.tsx `Corner`) and the slip it opens: your settings at the top, under their
 // own head, and across the bottom what there is to do, a button each (its name a tooltip), a line for each kind: the
 // table's actions; Play offline or online, at a table or at none, which has its name on it (which are there, open or
-// not, and what each does, is actions.ts); and under them sound on or off, for an
+// not, and what each does, is actions.ts); and under them for an
 // admin how much the game is played (Usage.tsx), which opens in the same place, where feedback has no button of its own
-// the way to it, likewise (and to the score sheet, while a round is on), and at the far end leaving the table.
+// the way to it, likewise (and to the score sheet, while a round is on), and at the far end leaving the table. Install
+// (install.ts) is at the left of where you play, which is then at the right, a rule between; with no such line, it is first in the last.
+// Sound on or off is beside its heading in the settings (Settings.tsx).
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { isLive } from '../shared/engine';
@@ -13,9 +15,10 @@ import { answer, press, useAsked, type ActionId, type TableAction } from './acti
 import { aid, speedOf, testing, useSight, type Aid } from './aids';
 import { post } from './net';
 import { useEscape } from './dismiss';
+import { howTo, install, useInstallable } from './install';
 import { store } from './store';
 import { useAboveKeyboard } from './viewport';
-import { Again, BotOut, Bug, Chair, Chart, DealAgain, Door, Flag, Freeze, Globe, GlobeOff, PauseIcon, Play, Redeal, ScorePad, SeeBots, Slower, Speaker } from './icons';
+import { Again, BotOut, Bug, Chair, Chart, DealAgain, Door, Flag, Freeze, Globe, GlobeOff, PauseIcon, Play, Redeal, ScorePad, SeeBots, Slower } from './icons';
 
 /** What the corner has open: the menu (your settings in it), or feedback, the score sheet of a table with a round on, or how much the game is played, which it leads to. */
 export type Panel = 'menu' | 'feedback' | 'scores' | 'usage';
@@ -52,12 +55,23 @@ export function Back({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** Installs the game: the very icon it will have (the page's own, with the wrench anywhere but production), and the word. Where the browser cannot be asked to, pressed it says how (`how`: whether it does now), and again puts that away. */
+function Install({ how, setHow }: { how: boolean; setHow: (how: boolean) => void }) {
+  const [icon] = useState(() => document.querySelector<HTMLLinkElement>('#touch-icon')?.href);
+  return (
+    <button type="button" className="install" aria-expanded={how} onClick={(e) => (e.currentTarget.blur(), setHow(!install() && !how))}>
+      <img src={icon} alt="" />
+      Install
+    </button>
+  );
+}
+
 /**
- * Your settings (`children`) over the lines of what to do. Muting and the vote leave the slip up (what they did is on
+ * Your settings (`children`) over the lines of what to do. The vote leaves the slip up (its tally is on
  * it); anything else puts it away (`onDone`) or opens feedback (`onFeedback`) or the score sheet (`onScores`), or for an admin how much the game is
  * played (`onUsage`, none for anyone else). One that cannot be undone puts it away and asks (`Sure`).
  */
-export function Menu({ room, actions, muted, onMute, onScores, onFeedback, onUsage, onDone, children }: { room: RoomView | null | undefined; actions: TableAction[]; muted: boolean; onMute: () => void; onScores?: () => void; onFeedback?: () => void; onUsage?: () => void; onDone: () => void; children: ReactNode }) {
+export function Menu({ room, actions, onScores, onFeedback, onUsage, onDone, children }: { room: RoomView | null | undefined; actions: TableAction[]; onScores?: () => void; onFeedback?: () => void; onUsage?: () => void; onDone: () => void; children: ReactNode }) {
   const act = (a: TableAction) => {
     const Icon = ICONS[a.id];
     return (
@@ -86,35 +100,55 @@ export function Menu({ room, actions, muted, onMute, onScores, onFeedback, onUsa
   const table = actions.filter((a) => a.id !== 'leave' && !SAID.has(a.id));
   const where = actions.filter((a) => SAID.has(a.id));
   const leave = actions.find((a) => a.id === 'leave');
+  const installs = useInstallable();
+  const [how, setHow] = useState(false);
+  const button = installs && <Install how={how} setHow={setHow} />;
+  const told = installs && how && (
+    <p className="how" role="status">
+      {howTo()}
+    </p>
+  );
   return (
     <section className="slip menu" id="menu" aria-label="Menu">
       {children}
       <div className="acts">
         {table.length > 0 && <div className="line">{table.map(act)}</div>}
-        {where.length > 0 && <div className="line">{where.map(act)}</div>}
-        <div className="line">
-          <button type="button" className="icon" aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} data-tip={muted ? 'Unmute' : 'Mute'} onClick={(e) => (e.currentTarget.blur(), onMute())}>
-            <Speaker off={muted} />
-          </button>
-          {onScores && (
-            <button type="button" className="icon" aria-label="Score sheet" data-tip="Score sheet" onClick={onScores}>
-              <ScorePad />
-            </button>
-          )}
-          {onUsage && (
-            <button type="button" className="icon" aria-label="Played" data-tip="Played" onClick={onUsage}>
-              <Chart />
-            </button>
-          )}
-          <span className="end">
-            {onFeedback && (
-              <button type="button" className="icon" aria-label="Feedback" data-tip="Feedback" onClick={onFeedback}>
-                <Bug />
+        {where.length > 0 && (
+          <div className="line">
+            {installs && (
+              <>
+                {button}
+                <i className="rule" />
+              </>
+            )}
+            {where.map(act)}
+            {told}
+          </div>
+        )}
+        {(!!onScores || !!onUsage || !!onFeedback || !!leave || (installs && !where.length)) && (
+          <div className="line">
+            {!where.length && button}
+            {onScores && (
+              <button type="button" className="icon" aria-label="Score sheet" data-tip="Score sheet" onClick={onScores}>
+                <ScorePad />
               </button>
             )}
-            {leave && act(leave)}
-          </span>
-        </div>
+            {onUsage && (
+              <button type="button" className="icon" aria-label="Played" data-tip="Played" onClick={onUsage}>
+                <Chart />
+              </button>
+            )}
+            <span className="end">
+              {onFeedback && (
+                <button type="button" className="icon" aria-label="Feedback" data-tip="Feedback" onClick={onFeedback}>
+                  <Bug />
+                </button>
+              )}
+              {leave && act(leave)}
+            </span>
+            {!where.length && told}
+          </div>
+        )}
       </div>
       {room && testing(room) && <Aids room={room} onDone={onDone} />}
     </section>

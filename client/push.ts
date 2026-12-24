@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PUSH_PATH } from '../shared/paths';
 import { askJson } from './ask';
+import { iPhone } from './device';
 import { alone } from './queue';
 import { onWho, readKey, writeKey } from './who';
 
@@ -32,7 +33,6 @@ const worker = async (): Promise<ServiceWorkerRegistration | null> => ('serviceW
 /** Its own way to the push service. */
 const manager = async (): Promise<PushManager | null> => (await worker())?.pushManager ?? null;
 
-const iPhone = (): boolean => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const onHomeScreen = (): boolean => (navigator as { standalone?: boolean }).standalone === true;
 
 const OF_KEY = 'nertz.pushOf';
