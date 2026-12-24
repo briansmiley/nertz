@@ -754,9 +754,11 @@ input.choosepicture {
   border-radius: 4px;
 }
 
+/* (A layer of its own, being only six: made and unmade at each turn, Safari stalls on it.) */
 .profile .code .turn {
   position: absolute;
   inset: 0;
+  will-change: transform;
 }
 
 .profile .code .front,

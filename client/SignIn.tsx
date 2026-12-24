@@ -24,16 +24,17 @@ function Place({ suit, rank, next }: { suit: Suit; rank: number | null; next: bo
   const colour = useYourColour();
   /** The side that is up: a rank's face, or the back (null). */
   const [shown, setShown] = useState(rank);
-  const turn = useMotionValue(0);
+  /** How wide it is drawn: 1 lying flat, 0 edge-on (drawn flat, as on the table: client/Table.tsx `flat`). */
+  const wide = useMotionValue(1);
   useEffect(() => {
-    if (calm()) return (setShown(rank), turn.set(0));
+    if (calm()) return (setShown(rank), wide.set(1));
     const half = MOTION.flip / 2;
-    const move = shown === rank ? animate(turn, 0, { duration: half, ease: 'easeOut' }) : animate(turn, 90, { duration: half, ease: 'easeIn', onComplete: () => setShown(rank) });
+    const move = shown === rank ? animate(wide, 1, { duration: half, ease: 'easeOut' }) : animate(wide, 0, { duration: half, ease: 'easeIn', onComplete: () => setShown(rank) });
     return () => move.stop();
-  }, [rank, shown, turn]);
+  }, [rank, shown, wide]);
   return (
     <span className={`place${next ? ' next' : ''}`} aria-hidden="true">
-      <m.span className="turn" style={{ rotateY: turn }}>
+      <m.span className="turn" style={{ scaleX: wide }}>
         {shown === null ? (
           <span {...backOf(colour, 'plain', false)} />
         ) : (
