@@ -1,12 +1,15 @@
 // The way in, where the home pad turns to it: two equal buttons, Google or email. Email opens in its own place into an
 // address and Send code, then the code sent to it typed back; or, for whoever has set one, the address and their
 // password. Signed in, the pad is your page (client/Profile.tsx).
-import { useState, type FormEvent, type ReactNode } from 'react';
-import { EMAIL_CODE_DIGITS, EMAIL_CODE_LENGTH } from '../shared/protocol';
+import { animate, m, useMotionValue } from 'motion/react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { EMAIL_CODE_LENGTH, EMAIL_CODE_RANKS } from '../shared/protocol';
 import type { Suit, Way } from '../shared/types';
 import { byPassword, enterCode, enterPassword, sendCode, signIn, type AskedEmail, type Entered, type Opened } from './account';
-import { Face } from './cards/Face';
-import { usePrefs } from './prefs';
+import { backOf, Face, LABEL } from './cards/Face';
+import { useYourColour } from './colours';
+import { MOTION } from './layout';
+import { calm, usePrefs } from './prefs';
 
 /** What went wrong, said shortly. */
 export const SAID: Partial<Record<AskedEmail | Entered, string>> = { bad: 'That isn’t an email address', busy: 'Too many tries: wait a minute', enough: 'Enough codes for this address today', unsent: 'Couldn’t send the code: try again', failed: 'Couldn’t reach the server', wrong: 'Not the code', spent: 'That code is used up: send another', lapsed: 'That took too long: start again' };
@@ -15,35 +18,60 @@ const SAID_PASSWORD: Partial<Record<Opened, string>> = { ...SAID, wrong: 'Wrong 
 
 const SUITS: Suit[] = ['S', 'H', 'D', 'C'];
 
-/** The code sent to `to`, typed back (a new one for each sent, to start again empty), each digit a card in Big print: entered as its last digit is, and wiped if it is not the one (`enter` says). Under it where it went, and what else there is to do about it. */
+/** A place in a code: a card, face-down (`rank` null) until its character is typed. Whenever `rank` changes it turns to edge-on as it was, and down again as it is now. */
+function Place({ suit, rank, next }: { suit: Suit; rank: number | null; next: boolean }) {
+  const { night, fourColour } = usePrefs();
+  const colour = useYourColour();
+  /** The side that is up: a rank's face, or the back (null). */
+  const [shown, setShown] = useState(rank);
+  const turn = useMotionValue(0);
+  useEffect(() => {
+    if (calm()) return (setShown(rank), turn.set(0));
+    const half = MOTION.flip / 2;
+    const move = shown === rank ? animate(turn, 0, { duration: half, ease: 'easeOut' }) : animate(turn, 90, { duration: half, ease: 'easeIn', onComplete: () => setShown(rank) });
+    return () => move.stop();
+  }, [rank, shown, turn]);
+  return (
+    <span className={`place${next ? ' next' : ''}`} aria-hidden="true">
+      <m.span className="turn" style={{ rotateY: turn }}>
+        {shown === null ? (
+          <span {...backOf(colour, 'plain', false)} />
+        ) : (
+          <span className="front">
+            <Face suit={suit} rank={shown} mini={false} deck="big" night={night} four={fourColour} />
+          </span>
+        )}
+      </m.span>
+    </span>
+  );
+}
+
+/** The code sent to `to`, typed back (a new one for each sent, to start again empty), each character a card in Big print: entered as its last one is, and wiped if it is not the one (`enter` says). Under it where it went, and what else there is to do about it. */
 export function Code({ to, busy, word, enter, typing, children }: { to: string; busy: boolean; word: string; enter: (code: string) => Promise<boolean>; typing: () => void; children: ReactNode }) {
-  const [code, setCode] = useState('');
+  /** What the field has, in small letters or capitals as typed: put in capitals there, a phone's keyboard may type it twice. */
+  const [typed, setTyped] = useState('');
+  const code = typed.toUpperCase();
   /** Each place's suit, by lot: its card keeps it as the others are typed. */
   const [suits] = useState(() => Array.from({ length: EMAIL_CODE_LENGTH }, () => SUITS[Math.floor(Math.random() * SUITS.length)]!));
-  const { night, fourColour } = usePrefs();
   const next = Math.min(code.length, EMAIL_CODE_LENGTH - 1);
   const at = to.lastIndexOf('@');
-  const go = async (typed: string): Promise<void> => {
-    if (typed.length === EMAIL_CODE_LENGTH && !busy && !(await enter(typed))) setCode('');
+  const go = async (all: string): Promise<void> => {
+    if (all.length === EMAIL_CODE_LENGTH && !busy && !(await enter(all))) setTyped('');
   };
   return (
     <form onSubmit={(e) => (e.preventDefault(), void go(code))}>
       <div className="code">
         {suits.map((suit, i) => (
-          <span key={i} className={`place${i === next ? ' next' : ''}`} aria-hidden="true">
-            {code[i] && (
-              <span className="front">
-                <Face suit={suit} rank={Number(code[i])} mini={false} deck="big" night={night} four={fourColour} />
-              </span>
-            )}
-          </span>
+          <Place key={i} suit={suit} rank={code[i] ? LABEL.indexOf(code[i]!) : null} next={i === next} />
         ))}
         {/* One field, unseen over all the cards, so the phone's own filling in of codes, a paste and a screen reader find what they look for. */}
         <input
           aria-label={`The code sent to ${to}`}
-          value={code}
-          inputMode="numeric"
+          value={typed}
           autoComplete="one-time-code"
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
           autoFocus
           onSelect={({ currentTarget: field }) => {
             // (Its caret cannot be seen, so it stays at the end, where the next card goes, wherever the cards are pressed.)
@@ -52,10 +80,10 @@ export function Code({ to, busy, word, enter, typing, children }: { to: string; 
           }}
           onChange={(e) => {
             if (busy) return; // (one is being tried)
-            const typed = [...e.target.value].filter((c) => EMAIL_CODE_DIGITS.includes(c)).slice(0, EMAIL_CODE_LENGTH).join('');
-            setCode(typed);
+            const kept = [...e.target.value].filter((c) => EMAIL_CODE_RANKS.includes(c.toUpperCase())).slice(0, EMAIL_CODE_LENGTH).join('');
+            setTyped(kept);
             typing();
-            void go(typed);
+            void go(kept.toUpperCase());
           }}
         />
       </div>

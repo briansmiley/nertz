@@ -614,7 +614,7 @@ input.choosepicture {
 }
 
 /* The way back to the home pad: as at the head of a slip. */
-.profile .back {
+.profile button.back {
   position: static;
   display: grid;
   flex: none;
@@ -725,7 +725,7 @@ input.choosepicture {
   grid-column: 1 / -1;
 }
 
-/* A code's places, right across, each filled by its digit's card; under them, where it went and the button. */
+/* A code's places, right across, each a card, face-down until it is typed; under them, where it went and the button. */
 .profile .mail .code {
   position: relative;
   grid-column: 1 / -1;
@@ -752,21 +752,33 @@ input.choosepicture {
   position: relative;
   aspect-ratio: 90 / 126;
   border-radius: 4px;
-  box-shadow: inset 0 0 0 1.5px rgba(27, 39, 51, 0.2);
 }
 
-.profile .code .front {
-  border-radius: inherit;
+.profile .code .turn {
+  position: absolute;
+  inset: 0;
+}
+
+.profile .code .front,
+.profile .code .back {
+  border-radius: 4px;
   overflow: hidden;
 }
 
-/* Where the next digit goes (the last place, once all are in): darker, and ringed while they are being typed. */
+/* (About half as large as on the table, so its edge is too.) */
+.profile .code .back {
+  border-width: 2.5px;
+  transform: none;
+}
+
+/* Where the next one goes (the last place, once all are in): ringed, and darker while they are being typed. */
 .profile .code .next {
-  box-shadow: inset 0 0 0 1.5px rgba(27, 39, 51, 0.55);
+  outline: 2px solid rgba(27, 39, 51, 0.4);
+  outline-offset: 1px;
 }
 
 .profile .code:focus-within .next {
-  outline: 2px solid var(--ink);
+  outline-color: var(--ink);
 }
 
 /* The field itself: only its presses and its keys are wanted. (Not `opacity: 0`: iOS then offers no Paste.) */

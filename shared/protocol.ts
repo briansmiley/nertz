@@ -298,9 +298,9 @@ export const MAX_MESSAGE_BYTES = 16_384;
 export const MAX_NAME_LENGTH = 20;
 /** The shortest password one may set to sign in with (server/accounts.ts). */
 export const MIN_PASSWORD_LENGTH = 8;
-/** A code sent by email: how many digits, and which. Each is shown as a card as it is typed back (client/SignIn.tsx `Code`), and no card is a 1 or a 0. */
+/** A code sent by email: how many characters, and which. Each is a card's rank, shown as that card as it is typed back (client/SignIn.tsx `Code`): so an ace but no 1, and no 0. */
 export const EMAIL_CODE_LENGTH = 6;
-export const EMAIL_CODE_DIGITS = '23456789';
+export const EMAIL_CODE_RANKS = 'A23456789JQK';
 export const MIN_PLAYERS = 2;
 /** Beyond the seats, this many more may be in the room to watch (and wait for a seat). */
 export const MAX_WATCHERS = 20;

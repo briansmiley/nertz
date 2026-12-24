@@ -59,7 +59,8 @@ export function backOf(colour: string, back: Back | null, bare: boolean, small =
 const RED = '#cf2233';
 const BLACK = '#1a1c23';
 const GOLD = '#d8a521';
-const LABEL = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+/** What is written on a card of each rank. */
+export const LABEL = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 const INDEX_FONT = "'Barlow Condensed', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif";
 const COURT_FONT = "'Bowlby One', 'Arial Black', Impact, sans-serif";
 

@@ -25,7 +25,7 @@ import { emailOTP } from 'better-auth/plugins/email-otp';
 import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 import { AUTH_PATH } from '../shared/paths';
-import { cleanName, EMAIL_CODE_DIGITS, EMAIL_CODE_LENGTH, isHandle, MAX_HANDLE_LENGTH, MIN_PASSWORD_LENGTH, parseDeckStyle, type DeckStyle } from '../shared/protocol';
+import { cleanName, EMAIL_CODE_LENGTH, EMAIL_CODE_RANKS, isHandle, MAX_HANDLE_LENGTH, MIN_PASSWORD_LENGTH, parseDeckStyle, type DeckStyle } from '../shared/protocol';
 import { PING_GAPS, type Account, type Beacon, type Change, type Device, type PingGap, type Way } from '../shared/types';
 import { transaction, type Db } from './db';
 import { forget } from './forget';
@@ -796,7 +796,7 @@ async function said(saying: () => Promise<unknown>): Promise<NotTaken | null> {
 }
 
 /** A code to send, whatever it is for. */
-const drawCode = (): string => Array.from({ length: EMAIL_CODE_LENGTH }, () => EMAIL_CODE_DIGITS[randomInt(EMAIL_CODE_DIGITS.length)]).join('');
+const drawCode = (): string => Array.from({ length: EMAIL_CODE_LENGTH }, () => EMAIL_CODE_RANKS[randomInt(EMAIL_CODE_RANKS.length)]).join('');
 
 /** Sends a code to sign in with, to vouch for oneself, or for changing one's address, by Resend; throws if it is not taken to be sent. Any other code is not sent at all. */
 function sendCode(by: NonNullable<AccountsOptions['email']>) {
