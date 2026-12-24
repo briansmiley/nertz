@@ -1163,11 +1163,11 @@ table they hosted is still theirs. So a round has at most one hand of an account
 holds it to that: someone who has left with a hand still in the round counts, so another window with a hand in it that becomes them is a guest
 until that round is scored, and should two hands of an account ever come to the record, the second is kept as nobody's (`Rounds.keep`).
 
-`GET /stats?among=all|humans|mixed|bots|real` answers whoever asks, by their cookie, with their own record (`Stats`,
+`GET /stats?among=all|humans|1v1|mixed|bots|real` answers whoever asks, by their cookie, with their own record (`Stats`,
 shared/types.ts) over every round, or those of one kind (`GAME_KINDS`, by who held hands in the round, a guest counting as
 a person): no bots (humans; a round played alone is one too, though nobody is beaten in it), two people or more and bots
-(mixed: you, someone else and bots), or one person or none with the rest bots (bots: you alone with bots). Real life
-counts the scores written down for finished games played with real cards, apart from every round played here.
+(mixed: you, someone else and bots), or one person or none with the rest bots (bots: you alone with bots). 1v1 is the
+humans rounds of two hands. Real life counts the scores written down for finished games played with real cards, apart from every round played here.
 The choice above the figures is remembered in the browser, and until one is made it is Humans. While the next
 figures are on the way, the last ones for that page stay up, dimmed. They go if the answer fails.
 A record counts rounds played, rounds won, rounds they called Nertz in, points and

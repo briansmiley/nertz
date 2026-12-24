@@ -175,11 +175,13 @@ export interface Rounds {
 /**
  * Whether the round `id` (an SQL expression) is among those `$among` says: every one, or those of one kind
  * (`GAME_KINDS`), by its hands. No bot: humans; two people or more and a bot: mixed; one person or none: bots. (A round
- * of one hand, a person's, has no bot: humans. A record counts it, but no one is beaten in it: see `stats`.)
+ * of one hand, a person's, has no bot: humans. A record counts it, but no one is beaten in it: see `stats`.) Or ('1v1',
+ * on a record) those of two hands, neither a bot's.
  */
 const counted = (id: string): string =>
   `($among = 'all' or $among = (select case when sum(k.bot is not null) = 0 then 'humans' when sum(k.bot is null) >= 2 then 'mixed' else 'bots' end
-                                  from hand k where k.round = ${id}))`;
+                                  from hand k where k.round = ${id})
+     or ($among = '1v1' and (select count(*) = 2 and count(k.bot) = 0 from hand k where k.round = ${id})))`;
 
 /** A score against one of the others: a round only one of them has a score in counts for none of the three. */
 const results = (score: string, against: string, prefix = '') => `

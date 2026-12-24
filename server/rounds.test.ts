@@ -138,6 +138,19 @@ describe('rounds kept', () => {
     expect(rounds.stats('bob', 'mixed')).toMatchObject({ rounds: 0 });
   });
 
+  it('counts as 1v1 the rounds of two people and no bot, which are among the humans ones too', () => {
+    const rounds = openRounds(db);
+    rounds.keep(round([hand(0, 'ada', 4), hand(1, 'bob', 3)])); // ada and bob
+    rounds.keep(round([hand(0, 'ada', 1), hand(1, null, 6)], undefined, 2)); // ada and a guest
+    rounds.keep(round([hand(0, 'ada', 9), hand(1, 'bob', 2), hand(2, null, 1)], undefined, 3)); // three people
+    rounds.keep(round([hand(0, 'ada', 9), hand(1, 'bob', 2), hand(2, null, 1, 'slow')], undefined, 4)); // two people and a bot
+    rounds.keep(round([hand(0, 'ada', 5), hand(1, null, 2, 'slow')], undefined, 5)); // a person and a bot
+    rounds.keep(round([hand(0, 'ada', 3)], undefined, 6)); // ada alone
+    expect(rounds.stats('ada', '1v1')).toMatchObject({ rounds: 2, contested: 2, points: 5, won: 1 });
+    expect(rounds.stats('ada', 'humans')).toMatchObject({ rounds: 4, points: 17 });
+    expect(rounds.record('bob', 'ada', '1v1').versus).toMatchObject({ contested: 1, won: 1, points: 4, theirs: 3 });
+  });
+
   it('keeps the round and every hand of it, or none of it', () => {
     const rounds = openRounds(db);
     expect(() => rounds.keep(round([hand(0, 'ada', 1), hand(0, 'bob', 2)]))).toThrow(); // (two hands at one seat)
@@ -889,6 +902,7 @@ describe('over the wire', () => {
     await bob.signIn(BOB);
     expect(await (await ada.ask('/stats')).json()).toEqual({ rounds: 0, contested: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 });
     expect(await (await ada.ask('/stats?among=humans')).json()).toMatchObject({ rounds: 0 });
+    expect(await (await ada.ask('/stats?among=1v1')).json()).toMatchObject({ rounds: 0 });
     expect((await ada.ask('/stats?among=no-bots')).status).toBe(400); // (as it once was said)
     expect((await ada.ask('/stats?among=robots')).status).toBe(400);
     expect((await guest.ask('/stats')).status).toBe(401);
