@@ -74,7 +74,7 @@ Each hand is `{ seat, name, account, bot, out, played, nertzLeft, delta, nertz }
 | `seat` | The player's seat number. Seats identify players everywhere else in the round. Seat numbers can have gaps. |
 | `name` | The name the player used in that round, as everyone at the table saw it. Other players are named, not anonymous; only their account ids are hidden from you. Names can change between rounds. It is blank for a player whose account has since been deleted. |
 | `account` | The player's account id. Null for a guest or a bot. If you are not an admin, it is also null for every player except you, so **your hand is the only one with an `account`**. An admin sees every signed-in player's account id, and can follow one player across rounds by it. |
-| `bot` | The bot's speed (`slow`, `medium`, `fast`, `faster`, `insane`), or null for a person. |
+| `bot` | The bot's speed (`slow`, `medium`, `fast`, `faster`, `sharp`, `insane`), or null for a person. |
 | `out` | Why the player gave the hand up for good before the round ended: `stood` (stood up to watch), `left` (left the table) or `kicked` (removed by whoever runs the table). Null otherwise, including for a player who only stepped away or lost their connection. |
 | `played` | How many of their cards ended up in the middle. |
 | `nertzLeft` | How many cards were left in their Nertz pile. |
