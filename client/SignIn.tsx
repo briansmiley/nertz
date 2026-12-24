@@ -22,6 +22,7 @@ export function Code({ to, busy, word, enter, typing, children }: { to: string; 
   const [suits] = useState(() => Array.from({ length: EMAIL_CODE_LENGTH }, () => SUITS[Math.floor(Math.random() * SUITS.length)]!));
   const { night, fourColour } = usePrefs();
   const next = Math.min(code.length, EMAIL_CODE_LENGTH - 1);
+  const at = to.lastIndexOf('@');
   const go = async (typed: string): Promise<void> => {
     if (typed.length === EMAIL_CODE_LENGTH && !busy && !(await enter(typed))) setCode('');
   };
@@ -62,7 +63,12 @@ export function Code({ to, busy, word, enter, typing, children }: { to: string; 
         {busy ? '…' : word}
       </button>
       <p className="sent">
-        {to}
+        {/* (Too long for its line, it breaks before its "@" if it can.) */}
+        <span>
+          {to.slice(0, at)}
+          <wbr />
+          {to.slice(at)}
+        </span>
         {children}
       </p>
     </form>
