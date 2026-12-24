@@ -124,11 +124,14 @@ self.addEventListener('fetch', (e) => {
 /** The game's icon as this site wears it: plain in production, and with a wrench anywhere else (index.html says the same of the page's; client/sw.test.ts holds the two to one list). */
 const ICON = ['nertz.binarysmile.com', 'nertz.fly.dev'].includes(self.location.hostname) ? '/icon-512.png' : '/icon-512-dev.png';
 
-// A ping: `{ title, body, url, quiet? }` (server/beacon.ts `sent`), `url` a path of this site's: who of those this
+// A ping: `{ title, body, url, quiet?, over? }` (server/beacon.ts `sent`), `url` a path of this site's: who of those this
 // browser's own follows is playing just now. There is the one notification of it: whatever is showing is closed first,
 // and the new one shown under the same tag. (Closed by hand because an iPhone shows a second of a tag beside the first.)
 // A `quiet` one is no news, only the last one set right: it makes no sound, and where none is showing any more (seen,
-// or put away) none is left showing. It is shown all the same, and then closed: a push has to show something.
+// or put away) none is left showing. It is shown all the same, and then closed: a push has to show something. One that
+// says it is `over` (nobody is at a table now) leaves none showing either way: it takes the place of the one there, so
+// that nothing new pops up, and goes. (Chrome allows a site a few such pushes a day, by how much it is used, and past
+// that puts up a notice of its own.)
 const PING = 'playing';
 self.addEventListener('push', (e) => {
   const ping = e.data?.json();
@@ -137,9 +140,9 @@ self.addEventListener('push', (e) => {
     (async () => {
       const showing = () => self.registration.getNotifications().catch(() => []);
       const was = await showing();
-      for (const one of was) one.close();
+      if (!ping.over) for (const one of was) one.close();
       await self.registration.showNotification(ping.title, { body: ping.body, icon: ICON, tag: PING, data: ping.url, silent: ping.quiet === true });
-      if (ping.quiet === true && was.length === 0) for (const one of await showing()) one.close();
+      if (ping.over || (ping.quiet === true && was.length === 0)) for (const one of await showing()) one.close();
     })(),
   );
 });
