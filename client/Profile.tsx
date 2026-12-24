@@ -107,9 +107,11 @@ function useRemembered<T extends string>(key: string, options: readonly T[], fir
 }
 
 const SPANS = Object.keys(RECORD_SPANS) as RecordSpan[];
-const spanTitle = (span: RecordSpan): string => {
+/** How far back, in words: short (`7 days`) where it is the one chosen, beside which rounds. */
+const spanTitle = (span: RecordSpan, short = false): string => {
   const { days, rounds } = RECORD_SPANS[span];
-  return days ? `Last ${days} days` : rounds ? `Last ${rounds} rounds` : 'All time';
+  if (!days && !rounds) return 'All time';
+  return `${short ? '' : 'Last '}${days ? `${days} days` : `${rounds} rounds`}`;
 };
 
 /** The rounds a record counts (one choice, for anyone's record), and the ways to choose others. */
@@ -140,7 +142,7 @@ function Choices({ over }: { over: Choice }) {
   return (
     <div className="over">
       <Which among={over.among} choose={over.chooseAmong} options={RECORD_AMONG} vs />
-      <Dropdown value={over.span} options={SPANS} choose={over.chooseSpan} label="How far back" said={spanTitle} />
+      <Dropdown value={over.span} options={SPANS} choose={over.chooseSpan} label="How far back" said={(s) => spanTitle(s)} trigger={spanTitle(over.span, true)} />
     </div>
   );
 }

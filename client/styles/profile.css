@@ -512,7 +512,19 @@ input.choosepicture {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  column-gap: 1.1rem;
+  column-gap: 0.9rem;
+}
+
+/* (Small and close enough for the longest two in one line on a phone; on a narrow one, without the drawing.) */
+.profile .over .dropdown > button {
+  gap: 0.3rem;
+  font-size: 0.9rem;
+}
+
+@container (max-width: 18.2rem) {
+  .profile .over .among > button svg:not(.caret) {
+    display: none;
+  }
 }
 
 /* Too narrow for four figures a line without their words breaking: three. */
