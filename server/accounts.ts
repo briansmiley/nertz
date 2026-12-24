@@ -813,7 +813,7 @@ function sendCode(by: NonNullable<AccountsOptions['email']>) {
         to: email,
         subject: `${otp} is your Nertz code`,
         text: `${otp}\n\n${what}`,
-        html: `<p style="font:700 32px/1.2 sans-serif;letter-spacing:4px;margin:0 0 16px">${otp}</p><p style="font:15px/1.4 sans-serif;color:#55616c;margin:0">${escaped(what)}</p>`,
+        html: `${asCards(otp)}<p style="font:15px/1.4 sans-serif;color:#55616c;margin:0">${escaped(what)}</p>`,
       });
     } catch (err) {
       const said = sending.getStore();
@@ -821,6 +821,23 @@ function sendCode(by: NonNullable<AccountsOptions['email']>) {
       throw err;
     }
   };
+}
+
+/** The suit marks, each with its ink: U+FE0E keeps a phone from drawing them as emoji. */
+const PIPS = [['&#9824;&#65038;', '#1a1c23'], ['&#9829;&#65038;', '#cf2233'], ['&#9830;&#65038;', '#cf2233'], ['&#9827;&#65038;', '#1a1c23']] as const;
+/**
+ * A code as large-print playing cards, one a digit, its suits drawn by lot and meaning nothing. In plain HTML and
+ * inline styles, as mail apps allow, and narrow enough for a 320px pane. The code is said again in plain text under
+ * them, to be copied (the sign-in field cuts a paste at six characters before it drops what is not a digit) and to
+ * be read aloud in the cards' place.
+ */
+function asCards(code: string): string {
+  const cards = [...code].map((digit) => {
+    const [pip, ink] = PIPS[Math.floor(Math.random() * PIPS.length)]!;
+    const mark = (size: number) => `<span style="font-family:'Apple Symbols','Segoe UI Symbol','Noto Sans Symbols 2','DejaVu Sans',sans-serif;font-size:${size}px;font-weight:400">${pip}</span>`;
+    return `<td width="42" height="62" align="center" valign="middle" bgcolor="#fffdf7" style="width:42px;height:62px;padding:0;background-color:#fffdf7;color:${ink};border:1px solid #c9c3b2;border-radius:5px;white-space:nowrap"><div style="font-family:'Barlow Condensed','Avenir Next Condensed','Roboto Condensed','Arial Narrow','Helvetica Neue',Arial,sans-serif;font-stretch:condensed;font-size:28px;font-weight:700;line-height:30px">${digit}${mark(14)}</div><div style="line-height:28px">${mark(28)}</div></td>`;
+  });
+  return `<table role="presentation" aria-hidden="true" cellpadding="0" cellspacing="4" border="0" style="border-collapse:separate;border-spacing:4px;margin:-4px 0 4px -4px"><tr>${cards.join('')}</tr></table><p style="font:15px/1.4 sans-serif;letter-spacing:2px;color:#55616c;margin:0 0 16px">${code}</p>`;
 }
 
 /** `text` as HTML says it: an address may have an & in it. */

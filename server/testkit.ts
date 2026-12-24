@@ -336,6 +336,7 @@ export interface Sent {
   to: string[];
   subject: string;
   text: string;
+  html?: string;
 }
 
 /**

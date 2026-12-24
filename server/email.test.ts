@@ -47,6 +47,12 @@ describe('signing in by email', () => {
     expect(JSON.stringify(rows('verification'))).not.toContain(code);
   });
 
+  it('shows the code in the email as cards, one a digit, in order', async () => {
+    await send(new Browser(server.port), 'grace@example.com');
+    const cards = [...sent[0]!.html!.matchAll(/<td [^>]*>(.*?)<\/td>/g)].map((m) => m[1]!.replace(/<[^>]*>|&#\d+;/g, ''));
+    expect(cards).toEqual([...codeIn(sent, 'grace@example.com')]);
+  });
+
   it('has its page follow the first name it takes, unless a handle was chosen first; and stay there', async () => {
     const signUp = async (email: string): Promise<Browser> => {
       const browser = new Browser(server.port);
