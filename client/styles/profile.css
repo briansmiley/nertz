@@ -760,7 +760,11 @@ input.choosepicture {
   overflow: hidden;
 }
 
-/* Where the next digit goes, while they are being typed (the last place, once all are in). */
+/* Where the next digit goes (the last place, once all are in): darker, and ringed while they are being typed. */
+.profile .code .next {
+  box-shadow: inset 0 0 0 1.5px rgba(27, 39, 51, 0.55);
+}
+
 .profile .code:focus-within .next {
   outline: 2px solid var(--ink);
 }
