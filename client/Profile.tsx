@@ -107,11 +107,11 @@ function useRemembered<T extends string>(key: string, options: readonly T[], fir
 }
 
 const SPANS = Object.keys(RECORD_SPANS) as RecordSpan[];
-/** How far back, in words: short (`7 days`) where it is the one chosen, beside which rounds. */
+/** How far back, in words; and as short as it goes, in the list (`Last 7d`, `Last 10`). */
 const spanTitle = (span: RecordSpan, short = false): string => {
   const { days, rounds } = RECORD_SPANS[span];
   if (!days && !rounds) return 'All time';
-  return `${short ? '' : 'Last '}${days ? `${days} days` : `${rounds} rounds`}`;
+  return `Last ${days ? `${days}${short ? 'd' : ' days'}` : `${rounds}${short ? '' : ' rounds'}`}`;
 };
 
 /** The rounds a record counts (one choice, for anyone's record), and the ways to choose others. */
@@ -137,13 +137,20 @@ export function Which<A extends RecordAmong>({ among, choose, options, vs }: { a
   return <Dropdown className="among" value={among} options={options} choose={choose} label="Which rounds" said={(a) => AMONG_DRAWN[a].title} show={drawn} lead={vs && <span className="vs">vs.</span>} />;
 }
 
-/** Over a record, which rounds it counts, and how far back. */
-function Choices({ over }: { over: Choice }) {
+/** The word under how many rounds a record counts, and there how far back they go: nothing but a caret until it is chosen (`rounds, 7d`, `last 10`). */
+function Span({ over: { span, chooseSpan }, word }: { over: Choice; word: string }) {
+  const { days, rounds } = RECORD_SPANS[span];
   return (
-    <div className="over">
-      <Which among={over.among} choose={over.chooseAmong} options={RECORD_AMONG} vs />
-      <Dropdown value={over.span} options={SPANS} choose={over.chooseSpan} label="How far back" said={(s) => spanTitle(s)} trigger={spanTitle(over.span, true)} />
-    </div>
+    <Dropdown
+      className={span === 'all' ? undefined : 'chosen'}
+      value={span}
+      options={SPANS}
+      choose={chooseSpan}
+      label="Rounds, how far back"
+      said={(s) => spanTitle(s)}
+      show={(s) => spanTitle(s, true)}
+      trigger={days ? `${word}, ${days}d` : rounds ? `last ${rounds}` : word}
+    />
   );
 }
 
@@ -195,7 +202,7 @@ function wins(result: Wins & Partial<Results>, rate: Rate, own = false): Figure 
 }
 
 /** A figure, what it counts, and (where the word alone may not say) a little more about it. */
-type Figure = [React.ReactNode, string, string?];
+type Figure = [React.ReactNode, React.ReactNode, string?];
 
 /**
  * Sets `--fit`, the share of its size every figure in the list keeps: 1, or where one is wider than its place (or
@@ -251,12 +258,12 @@ const pair = (rounds: number, yours: number, theirs: number): React.ReactNode =>
     '–'
   );
 
-/** Someone's record, as figures: of real games (`real`), only those their points say. */
-function recordOf(stats: Stats, rate: Rate, real: boolean): Figure[] {
+/** Someone's record, as figures: of real games (`real`), only those their points say. How far back it goes is chosen under the first. */
+function recordOf(stats: Stats, rate: Rate, real: boolean, over: Choice): Figure[] {
   /** A sum over the rounds, as so much a round. */
   const per = (sum: number): string => (stats.rounds ? written(sum / stats.rounds, 1) : '–');
   const figures: Figure[] = [
-    [written(stats.rounds), stats.rounds === 1 ? 'round' : 'rounds'],
+    [written(stats.rounds), <Span over={over} word={stats.rounds === 1 ? 'round' : 'rounds'} />],
     wins(stats, rate, true),
   ];
   if (!real) figures.push([written(stats.nertz), 'Nertz']);
@@ -287,7 +294,7 @@ function versusOf(v: Versus, rate: Rate, real: boolean): Figure[] {
   return [[written(v.contested), v.contested === 1 ? 'round' : 'rounds'], wins(v, rate), edge, points, ...(real ? [] : [snipes])];
 }
 
-/** Your record: the rounds `over` says, chosen over the figures (and still there to choose again if an answer fails), and the figures, under each what it counts. */
+/** Your record: which rounds, chosen over the figures (and still there to choose again if an answer fails), and the figures, under each what it counts. */
 function Record({ over }: { over: Choice }) {
   const stats = useStats(over);
   const rate = useRate();
@@ -296,8 +303,8 @@ function Record({ over }: { over: Choice }) {
   if (!had.current) return null;
   return (
     <div className="stats" aria-busy={!!stats && stale(stats, over)}>
-      <Choices over={over} />
-      {stats && <Figures figures={recordOf(stats, rate, stats.among === 'real')} />}
+      <Which among={over.among} choose={over.chooseAmong} options={RECORD_AMONG} vs />
+      {stats && <Figures figures={recordOf(stats, rate, stats.among === 'real', over)} />}
     </div>
   );
 }
@@ -327,8 +334,8 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
       </div>
       {known && (
         <div className="stats" aria-busy={stale(known, over)}>
-          <Choices over={over} />
-          <Figures figures={recordOf(known.stats, rate, known.among === 'real')} />
+          <Which among={over.among} choose={over.chooseAmong} options={RECORD_AMONG} vs />
+          <Figures figures={recordOf(known.stats, rate, known.among === 'real', over)} />
           {known.versus && (
             <div className="versus">
               <h3>You vs {known.name ?? 'them'}</h3>
