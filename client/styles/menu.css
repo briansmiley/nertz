@@ -122,6 +122,11 @@
     padding: 0.4rem 0.9rem 0.45rem;
   }
 
+  /* (Clear of the fade below.) */
+  .menu .acts .how {
+    scroll-margin-bottom: 3.6rem;
+  }
+
   /* (Here the fade is the slip's: paper laid over its foot, as a mask on it would take its shadow too.) */
   .menu .yours.more {
     mask-image: none;
