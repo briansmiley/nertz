@@ -35,14 +35,17 @@ interface Sample {
   at: number;
 }
 
+/** What the game sounds through now. The page may replace it (`wake`): the limiter, the buses and the cap, which counts on its clock, go with it. */
 let ctx: AudioContext | null = null;
 /** The last stage before the speakers. */
 let limiter: DynamicsCompressorNode | null = null;
 /** Where a one-shot goes, by whose it is. */
 let buses: Record<Who, GainNode> | null = null;
-const cap = new Voices(MAX_VOICES);
+let cap = new Voices(MAX_VOICES);
 const pending = new Pending();
 const samples = new Map<string, Sample>();
+/** What the audio clock said when the page last came back into sight, until a press has judged the context by it (`wake`). */
+let cameBack: number | null = null;
 
 /** The page is on screen. */
 const inSight = (): boolean => typeof document === 'undefined' || document.visibilityState === 'visible';
@@ -81,35 +84,51 @@ function rewire(): void {
   buses = { me: bus('me'), other: bus('other') };
 }
 
-/** First user gesture: make the audio context and fetch the samples. Later gestures: wake it if the browser put it to sleep. */
-function wake(): void {
-  if (!ctx) {
-    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return;
-    try {
-      ctx = new Ctor({ latencyHint: 'interactive' });
-    } catch {
-      return;
-    }
-    limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -14;
-    limiter.knee.value = 10;
-    limiter.ratio.value = 12;
-    limiter.attack.value = 0.002;
-    limiter.release.value = 0.12;
-    limiter.connect(ctx.destination);
-    rewire();
-    const audio = ctx;
-    for (const [path, url] of Object.entries(FILES)) {
-      const name = path.slice(path.lastIndexOf('/') + 1, -4);
-      fetch(url)
-        .then((r) => r.arrayBuffer())
-        .then((bytes) => audio.decodeAudioData(bytes))
-        .then((buffer) => samples.set(name, { buffer, at: onset(buffer) }))
-        .catch(() => {}); // a sample that will not load is a cue that stays silent
-    }
+/** A new audio context in place of the one there is, if any, which is closed with every shot it holds. */
+function openContext(): void {
+  const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return;
+  const old = ctx;
+  try {
+    ctx = new Ctor({ latencyHint: 'interactive' });
+  } catch {
+    return;
   }
-  if (ctx.state !== 'running') void ctx.resume().catch(() => {});
+  limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -14;
+  limiter.knee.value = 10;
+  limiter.ratio.value = 12;
+  limiter.attack.value = 0.002;
+  limiter.release.value = 0.12;
+  limiter.connect(ctx.destination);
+  rewire();
+  cap = new Voices(MAX_VOICES);
+  if (old) void old.close().catch(() => {});
+  else load(ctx.sampleRate);
+}
+
+/** Fetches the samples, once for the page. They are decoded apart from `ctx`, so that replacing it loses none still on its way. */
+function load(sampleRate: number): void {
+  for (const [path, url] of Object.entries(FILES)) {
+    const name = path.slice(path.lastIndexOf('/') + 1, -4);
+    fetch(url)
+      .then((r) => r.arrayBuffer())
+      .then((bytes) => new OfflineAudioContext(1, 1, sampleRate).decodeAudioData(bytes))
+      .then((buffer) => samples.set(name, { buffer, at: onset(buffer) }))
+      .catch(() => {}); // a sample that will not load is a cue that stays silent
+  }
+}
+
+/**
+ * A press, which is when a browser lets a page start audio: the first opens the audio context, and later ones wake it if
+ * the browser put it to sleep. The first press after the page was out of sight opens another unless the clock has moved
+ * since it came back: iOS can leave a context that never sounds again, whether it says it is running or not. Only that
+ * press judges: a tap is heard as two (its touch and its lift), and the second must not throw away what the first opened.
+ */
+function wake(): void {
+  if (!ctx || (cameBack !== null && (ctx.state !== 'running' || ctx.currentTime === cameBack))) openContext();
+  cameBack = null;
+  if (ctx && ctx.state !== 'running') void ctx.resume().catch(() => {});
 }
 
 let looking: ReturnType<typeof setTimeout> | undefined;
@@ -138,7 +157,10 @@ if (typeof window !== 'undefined') {
     if (ctx && buses) for (const who of ['me', 'other'] as const) buses[who].gain.setTargetAtTime(level(who), ctx.currentTime, 0.015);
   });
   document.addEventListener('visibilitychange', () => {
-    if (inSight()) return pump(); // (a shot still to come is heard in step with its cards; one whose moment went by while away is not)
+    if (inSight()) {
+      cameBack = ctx && ctx.currentTime;
+      return pump(); // (a shot still to come is heard in step with its cards; one whose moment went by while away is not)
+    }
     rewire();
   });
 }
