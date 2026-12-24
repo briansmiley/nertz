@@ -26,10 +26,12 @@ function keep(key: string, value: string): void {
 }
 
 export const draft = store<Draft>(kept());
-/** A report from the draft is on its way: a slip opened meanwhile must not send it again. */
+/** A report from the draft is on its way: a slip opened meanwhile must not send it again, and the draft stays as it is being sent. */
 export const onItsWay = store(false);
 
+/** Changes the draft, unless it is on its way. */
 export function writeDraft(change: (was: Draft) => Partial<Draft>): void {
+  if (onItsWay.get()) return;
   const was = draft.get();
   const next = { ...was, ...change(was) };
   draft.set(next);
@@ -37,20 +39,10 @@ export function writeDraft(change: (was: Draft) => Partial<Draft>): void {
   if (next.images !== was.images) keep(IMAGES_KEY, next.images.length ? JSON.stringify(next.images) : '');
 }
 
-/**
- * Sends the draft by `post`, whether or not the slip stays open for the answer. Once sent, or kept to be, the draft is
- * gone, unless it was changed meanwhile: what was written since is not lost.
- */
+/** Sends the draft by `post`, whether or not the slip stays open for the answer. Once sent, or kept to be, the draft is gone. */
 export async function sendDraft(post: (sent: Draft) => Promise<Posted>): Promise<Posted> {
-  const sent = draft.get();
   onItsWay.set(true);
-  try {
-    const posted = await post(sent);
-    const now = draft.get();
-    const unchanged = now.text === sent.text && now.images.length === sent.images.length && now.images.every((src, i) => src === sent.images[i]);
-    if (posted.k !== 'error' && unchanged) writeDraft(() => EMPTY);
-    return posted;
-  } finally {
-    onItsWay.set(false);
-  }
+  const posted = await post(draft.get()).finally(() => onItsWay.set(false));
+  if (posted.k !== 'error') writeDraft(() => EMPTY);
+  return posted;
 }

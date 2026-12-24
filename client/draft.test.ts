@@ -55,14 +55,16 @@ describe("the feedback slip's draft", () => {
     expect(page.onItsWay.get()).toBe(false);
   });
 
-  it('keeps what was written while the last was on its way', async () => {
+  it('cannot be changed while on its way, and can again after an error', async () => {
     const page = await load();
-    page.writeDraft(() => ({ text: 'a bug' }));
+    page.writeDraft(() => ({ text: 'a bug', images: ['one'] }));
     await page.sendDraft(async () => {
       expect(page.onItsWay.get()).toBe(true);
-      page.writeDraft(() => ({ text: 'a bug, and another' }));
-      return { k: 'sent' };
+      page.writeDraft(() => ({ text: 'a bug, and another', images: [] }));
+      expect(page.draft.get()).toEqual({ text: 'a bug', images: ['one'] });
+      return { k: 'error', message: 'No.' };
     });
+    page.writeDraft(() => ({ text: 'a bug, and another' }));
     expect(page.draft.get().text).toBe('a bug, and another');
   });
 });

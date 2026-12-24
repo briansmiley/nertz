@@ -115,17 +115,19 @@ async function shrink(file: Blob): Promise<string> {
 /** The slip, as the corner opens it (Settings.tsx `Corner`): from the menu (`back`: to it), or from its own button. `close`: put it away. */
 export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; back?: () => void; close: () => void }) {
   const unsentDraft = draft.use();
-  /** What this slip's report left of the draft as it was taken: shown as the slip folds away, the draft gone. */
+  /** What this slip's report took: shown as the slip folds away, the draft gone. */
   const gone = useRef<Draft>(null);
   const { text, images } = gone.current ?? unsentDraft;
-  /** Writes to the draft, until this slip's report is taken. */
-  const write: typeof writeDraft = (change) => void (gone.current || writeDraft(change));
   /** A report is on its way: this slip's, or one closed before the answer. */
   const sending = onItsWay.use();
   /** What came of this slip's report (`Posted`: sent, kept to send later, or not taken), once there is an answer. */
   const [state, setState] = useState<{ k: 'idle' } | Posted>({ k: 'idle' });
   /** Sent, or kept to be: either way the slip is done with. */
   const done = state.k === 'sent' || state.k === 'kept';
+  /** The report is on its way or done with: nothing in it can be changed. */
+  const locked = sending || done;
+  /** Pictures picked and still being read: Send waits for them, so that none is left behind. */
+  const [reading, setReading] = useState(0);
   /** At a table of this window's own, or at none with nobody to ask: said in the report. */
   const offline = !useReach().server;
   const up = useView();
@@ -153,11 +155,14 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
 
   /** Adds the pictures of `files`, as many as there is room for. */
   const attach = async (files: FileList | null | undefined) => {
+    if (locked) return;
     const pictures = [...(files ?? [])].filter((f) => f.type.startsWith('image/')).slice(0, FEEDBACK_MAX_IMAGES - images.length);
     // (One that cannot be read does not cost the others.)
+    setReading((n) => n + 1);
     const shrunk = await Promise.allSettled(pictures.map(shrink));
+    setReading((n) => n - 1);
     const read = shrunk.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
-    write((had) => ({ images: [...had.images, ...read].slice(0, FEEDBACK_MAX_IMAGES) }));
+    writeDraft((had) => ({ images: [...had.images, ...read].slice(0, FEEDBACK_MAX_IMAGES) }));
     if (read.length < shrunk.length) setState({ k: 'error', message: 'That picture could not be read.' });
   };
   /** Pictures dragged from elsewhere and let go anywhere on the slip. */
@@ -171,7 +176,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
   /** Where another is picked: beside Send while there is none, after the last while there is room. */
   const add = (
     <label className="attach" data-tip="Screenshot: click, drag, or paste">
-      <input type="file" accept="image/*" multiple aria-label="Add a screenshot" onChange={(e) => (void attach(e.target.files), (e.target.value = ''))} />
+      <input type="file" accept="image/*" multiple disabled={locked} aria-label="Add a screenshot" onChange={(e) => (void attach(e.target.files), (e.target.value = ''))} />
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <rect x="3" y="5" width="18" height="14" rx="2" />
         <circle cx="8.5" cy="10" r="1.6" />
@@ -182,7 +187,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!text.trim() || sending) return;
+    if (!text.trim() || sending || reading) return;
     setState({ k: 'idle' });
     // (Nor is the page loaded anew before the answer, the slip closed or not: the report may have been taken, and its draft be there to send again.)
     const release = holdReload();
@@ -222,8 +227,8 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
         rows={5}
         maxLength={FEEDBACK_MAX_TEXT}
         value={text}
-        readOnly={done}
-        onChange={(e) => write(() => ({ text: e.target.value }))}
+        readOnly={locked} // (not disabled: a phone's keyboard stays up, and the slip where it is)
+        onChange={(e) => writeDraft(() => ({ text: e.target.value }))}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         placeholder="Something wrong? An idea?"
@@ -235,7 +240,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
         </p>
       )}
       {/* (Pressed while writing on a phone, it leaves the focus in the words: the keyboard stays up, and the slip where it is, until they are sent.) */}
-      <button type="submit" className="go" disabled={!text.trim() || sending || done} onMouseDown={pad ? (e) => e.preventDefault() : undefined}>
+      <button type="submit" className="go" disabled={!text.trim() || locked || reading > 0} onMouseDown={pad ? (e) => e.preventDefault() : undefined}>
         {state.k === 'sent' ? 'Sent ✓' : state.k === 'kept' ? 'Saved ✓' : sending ? 'Sending…' : 'Send'}
       </button>
       {/* (After Send: at its side while there is none, under it once there are. Tab from the words goes to Send. Screenshots can as well be dragged or pasted anywhere on the slip.) */}
@@ -244,7 +249,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
           {images.map((src, i) => (
             <div className="shot" key={i}>
               <img src={src} alt={`Screenshot ${i + 1}`} />
-              <button type="button" className="trash" aria-label={`Remove screenshot ${i + 1}`} data-tip="Remove the screenshot" onClick={() => write((had) => ({ images: had.images.filter((_, j) => j !== i) }))}>
+              <button type="button" className="trash" aria-label={`Remove screenshot ${i + 1}`} data-tip="Remove the screenshot" disabled={locked} onClick={() => writeDraft((had) => ({ images: had.images.filter((_, j) => j !== i) }))}>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M5 7h14M10 7V4.8h4V7M7 7l.8 12.2h8.4L17 7M10.3 10.5v5.5M13.7 10.5v5.5" />
                 </svg>
