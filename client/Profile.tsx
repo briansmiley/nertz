@@ -45,7 +45,7 @@ const AMONG_DRAWN: Record<RecordAmong, { title: string; draw: React.JSX.Element 
     draw: (
       <>
         <Person x={0.9} />
-        <path d="M12.7 8.5 11.3 17.5" />
+        <path d="M12.7 7.5 11.3 15.5" />
         <Person x={14.1} />
       </>
     ),
