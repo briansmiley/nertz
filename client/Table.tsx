@@ -128,6 +128,8 @@ interface Handle {
   take(k: 'held' | 'carried', i: number, from?: Pt): void;
   /** Out of the hand: animate to wherever the layout currently wants this card. */
   settle(): void;
+  /** Still turning over: not yet showing the side it is turning to. */
+  turning(): boolean;
 }
 
 /** A card tilted `rot` degrees and turned `turn` degrees about its own upright, as a flat transform (no third dimension: see `CardView`). */
@@ -399,9 +401,9 @@ const CardView = memo(function CardView(p: CardProps) {
       be({ k: 'travelling', by: mover(from, whose.current) });
       go(whose.current === 'yours');
     };
-    p.handles.set(p.id, { x, y, s, o, r, take, settle });
+    p.handles.set(p.id, { x, y, s, o, r, take, settle, turning: () => turn.isAnimating() });
     return () => void p.handles.delete(p.id);
-  }, [p.id, p.handles, x, y, s, o, r, go, be]);
+  }, [p.id, p.handles, x, y, s, o, r, turn, go, be]);
 
   return (
     <m.div ref={el} className={p.cls} data-id={p.id} style={{ x, y, scale: s, zIndex: z, '--o': o } as unknown as CSSProperties}>
@@ -843,6 +845,10 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
    * place smoothly, so 18 reports a second (or fewer, if some are lost) look
    * like one movement. When the hold ends the card is released from wherever
    * it has got to and the ordinary animation takes it to its pile or home.
+   * A card taken up while it is still turning over (a bot's next nertz card,
+   * the moment it comes up) lies where it is until it has turned, and only
+   * then is drawn in the hand: its face is seen on its pile first, never only
+   * through it, over the back of the card under it.
    */
   const tick = useRef((time: number) => {
     const { game, clock, L, byId, you, stage } = now.current;
@@ -864,7 +870,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
       if (!at || at.id !== p.holding || !home) continue;
       let f = flights.get(p.seat);
       if (!f) {
-        if (time - at.at > STALE_MS) continue;
+        if (time - at.at > STALE_MS || handles.get(p.holding)?.turning()) continue;
         const got = grab(game, p.seat, p.holding, clock)?.cards;
         f = { id: p.holding, ids: got?.map((c) => c.id) ?? [p.holding], x: home.x, y: home.y, s: home.s, over: 0, ace: got?.length === 1 && got[0]!.rank === 1 };
         flights.set(p.seat, f);
