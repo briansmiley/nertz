@@ -184,10 +184,6 @@
   }
 }
 
-.corner:has(.writing) {
-  z-index: var(--z-slip);
-}
-
 .writing .slip-head,
 .writing .attach,
 .writing .shots {

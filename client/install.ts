@@ -23,13 +23,15 @@ export function startInstall(): void {
   window.addEventListener('appinstalled', () => at.set('done'));
 }
 
-/** Opens the browser's own install dialog, if it has made an offer: whether it had. The offer is then spent, whatever is answered: after a no, the browser may make another. */
-export function install(): boolean {
+/** Opens the browser's own install dialog, if it has made an offer: whether it opened (no, if the offer no longer stood, as where Chrome's own popup has used it). The offer is then spent, whatever is answered: after a no, the browser may make another. */
+export async function install(): Promise<boolean> {
   const offer = at.get();
   if (typeof offer === 'string') return false;
   at.set('none');
-  void offer.prompt().catch(() => {});
-  return true;
+  return offer.prompt().then(
+    () => true,
+    () => false,
+  );
 }
 
 /**
