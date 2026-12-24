@@ -32,11 +32,13 @@ describe("the feedback slip's draft", () => {
     expect(storage.size).toBe(0);
   });
 
-  it('keeps the words alone where there is no room for the pictures, which last as long as the page', async () => {
+  it('keeps the words and the pictures there is room for; the others last as long as the page', async () => {
     const page = await load();
-    page.writeDraft(() => ({ text: 'a bug', images: ['x'.repeat(100)] }));
-    expect(page.draft.get().images).toHaveLength(1);
-    expect((await load()).draft.get()).toEqual({ text: 'a bug', images: [] });
+    page.writeDraft(() => ({ text: 'a bug', images: ['one'] }));
+    page.writeDraft((had) => ({ images: [...had.images, 'x'.repeat(100)] }));
+    page.writeDraft(() => ({ text: 'a bug, in two pictures' }));
+    expect(page.draft.get().images).toHaveLength(2);
+    expect((await load()).draft.get()).toEqual({ text: 'a bug, in two pictures', images: ['one'] });
   });
 
   it('goes once sent or kept, and stays where it was not taken', async () => {

@@ -120,13 +120,12 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
   const { text, images } = gone.current ?? unsentDraft;
   /** Writes to the draft, until this slip's report is taken. */
   const write: typeof writeDraft = (change) => void (gone.current || writeDraft(change));
-  const onWay = onItsWay.use();
-  /** Where it stands: being written, on its way, or what came of it (`Posted`: sent, kept to send later, or not taken). */
-  const [state, setState] = useState<{ k: 'idle' | 'sending' } | Posted>({ k: 'idle' });
+  /** A report is on its way: this slip's, or one closed before the answer. */
+  const sending = onItsWay.use();
+  /** What came of this slip's report (`Posted`: sent, kept to send later, or not taken), once there is an answer. */
+  const [state, setState] = useState<{ k: 'idle' } | Posted>({ k: 'idle' });
   /** Sent, or kept to be: either way the slip is done with. */
   const done = state.k === 'sent' || state.k === 'kept';
-  /** A report is on its way: this slip's, or one closed before the answer. */
-  const sending = onWay || state.k === 'sending';
   /** At a table of this window's own, or at none with nobody to ask: said in the report. */
   const offline = !useReach().server;
   const up = useView();
@@ -144,8 +143,8 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
     void foldAway(form.current).catch(() => {}).then(() => here && close()); // (folded or not, it goes)
     return () => void (here = false);
   }, [done]);
-  // A page loaded anew for a new build would lose the words and pictures, or a report on its way before it is kept.
-  const unsent = !done && (!!text.trim() || images.length > 0 || sending);
+  // A page loaded anew for a new build would close the slip being written on, and may lose its pictures (client/draft.ts).
+  const unsent = !done && (!!text.trim() || images.length > 0);
   useEffect(() => (unsent ? holdReload() : undefined), [unsent]);
   /** The words have the focus. */
   const [focused, setFocused] = useState(false);
@@ -184,7 +183,9 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!text.trim() || sending) return;
-    setState({ k: 'sending' });
+    setState({ k: 'idle' });
+    // (Nor is the page loaded anew before the answer, the slip closed or not: the report may have been taken, and its draft be there to send again.)
+    const release = holdReload();
     const as = displayed(); // (who is writing: whoever may be signed in by the time it goes)
     const name = rememberedName() || undefined;
     const me = room?.players.find((p) => p.id === room.me);
@@ -203,6 +204,8 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
       setState(posted);
     } catch {
       setState({ k: 'error', message: 'That did not go through. Try again in a moment.' });
+    } finally {
+      release();
     }
   };
 
@@ -219,6 +222,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
         rows={5}
         maxLength={FEEDBACK_MAX_TEXT}
         value={text}
+        readOnly={done}
         onChange={(e) => write(() => ({ text: e.target.value }))}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
