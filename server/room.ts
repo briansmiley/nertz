@@ -163,15 +163,15 @@ const ELSEWHERE = 'Joined the table in another window.';
 /** What a new bot may be called: one of these not already at the table, drawn at random (`addBot`). Short (a name of at most six letters), to fit beside cards on a phone. */
 export const BOT_NAMES = [
   '🤖 Abe', '🤖 Ada', '🤖 Amy', '🤖 Ari', '🤖 Archie', '🤖 Astrid',
-  '🤖 Bea', '🤖 Ben', '🤖 Bix', '🤖 Boo', '🤖 Bertie', '🤖 Bonnie',
+  '🤖 Bea', '🤖 Ben', '🤖 Bix', '🤖 Boo', '🤖 Bertie', '🤖 Bonnie', '🤖 Bel',
   '🤖 Cal', '🤖 Cass', '🤖 Cleo', '🤖 Cole', '🤖 Cosmo', '🤖 Clover',
   '🤖 Dan', '🤖 Dex', '🤖 Dot', '🤖 Dru', '🤖 Dottie', '🤖 Dmitri', '🤖 Dax',
   '🤖 Eli', '🤖 Eva', '🤖 Eve', '🤖 Ezra', '🤖 Esther', '🤖 Elmo',
   '🤖 Fay', '🤖 Fig', '🤖 Finn', '🤖 Flo', '🤖 Fergus', '🤖 Frida', '🤖 Fry',
-  '🤖 Gem', '🤖 Gil', '🤖 Gus', '🤖 Gwen', '🤖 Gordo', '🤖 Greta',
+  '🤖 Gem', '🤖 Gil', '🤖 Gus', '🤖 Gwen', '🤖 Gordo', '🤖 Greta', '🤖 Gort',
   '🤖 Hal', '🤖 Hank', '🤖 Hope', '🤖 Hugo', '🤖 Hattie', '🤖 Hector',
   '🤖 Ian', '🤖 Ida', '🤖 Iggy', '🤖 Ivy', '🤖 Igor', '🤖 Inez',
-  '🤖 Jax', '🤖 Jem', '🤖 Joy', '🤖 Jude', '🤖 Jasper', '🤖 Junipe', '🤖 Jean',
+  '🤖 Jax', '🤖 Jem', '🤖 Joy', '🤖 Jude', '🤖 Jasper', '🤖 Junipe', '🤖 Jean', '🤖 Jay',
   '🤖 Kai', '🤖 Kay', '🤖 Kira', '🤖 Kit', '🤖 Kermit', '🤖 Kiki', '🤖 Kat',
   '🤖 Lena', '🤖 Leo', '🤖 Liv', '🤖 Lou', '🤖 Lupin', '🤖 Luella',
   '🤖 Mae', '🤖 Max', '🤖 Mina', '🤖 Moe', '🤖 Mabel', '🤖 Marvin', '🤖 Marv',
