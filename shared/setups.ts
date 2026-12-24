@@ -125,7 +125,7 @@ export type CodedLayout = { as: 'busy' } | { as: 'jam' | 'stuck' } | { as: 'fini
 export type CodedTable = { seated: number; hands: CodedHand[]; level?: BotLevel; laid?: CodedLayout; out?: true; long?: true; left?: true };
 
 /** The letter after the seat count that says how fast the bots it seats play (`10f`): Slow if none. */
-const LEVELS: Record<string, BotLevel> = { s: 'slow', m: 'medium', f: 'fast', x: 'faster', i: 'insane' };
+const LEVELS: Record<string, BotLevel> = { s: 'slow', m: 'medium', f: 'fast', x: 'faster', p: 'sharp', i: 'insane' };
 
 const RANKS = 'A23456789TJQK';
 // A rank with no suit (or with *) is all four suits: a link often loses a trailing *.
@@ -150,7 +150,7 @@ export function parseSetup(code: string): CodedTable | { error: string } {
   const count = head ? Number(head[1]) : null;
   const letter = head?.[2]?.toLowerCase();
   const level = letter ? LEVELS[letter] : undefined;
-  if (letter && !level) return { error: `"${head![0]}": the bots' speed is s, m, f, x or i` };
+  if (letter && !level) return { error: `"${head![0]}": the bots' speed is s, m, f, x, p or i` };
   const hands: CodedHand[] = [];
   const said: Pick<CodedTable, 'laid' | 'out' | 'long' | 'left'> = {};
   for (const part of parts) {

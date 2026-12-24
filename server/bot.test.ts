@@ -761,7 +761,8 @@ describe('a bot at a crowded table', () => {
       expect(botAt(level, 1)).toEqual({ ...BOTS[level], focus: botOf(level).focus });
       for (let n = 3; n <= 10; n++) {
         expect(botAt(level, n).delayMs).toBeGreaterThan(botAt(level, n - 1).delayMs);
-        expect(botAt(level, n).observance).toBeLessThan(botAt(level, n - 1).observance);
+        if (BOTS[level].observance < 1) expect(botAt(level, n).observance).toBeLessThan(botAt(level, n - 1).observance);
+        else expect(botAt(level, n).observance).toBe(1); // (it misses nothing, however many play)
       }
     }
     // At a full table: about two fifths slower; what the fast bot keeps of its observance is more than what the slow one keeps.
@@ -779,6 +780,7 @@ describe('a bot at a crowded table', () => {
     expect(botOf('medium')).toEqual({ delayMs: 2200, observance: 0.75, release: 0.25, ...rest });
     expect(botOf('fast')).toEqual({ delayMs: 1400, observance: 0.9, release: 0.3, ...rest });
     expect(botOf('faster')).toEqual({ delayMs: 900, observance: 0.96, release: 0.35, ...rest });
+    expect(botOf('sharp')).toEqual({ ...botOf('faster'), observance: 1, release: 1, plans: true }); // (it plans at faster's pace and hand)
     // At a table of ten with the middle half full: eight players more, and half of the slowing of a full middle.
     expect(botAt(botOf('fast'), 10, 20)).toEqual({ delayMs: 1400 * (1 + 0.05 * 8) * (1 + (1.5 - 1) * 0.5), observance: 0.9 ** (1 + 0.07 * 8), release: 0.3, ...human, focus });
   });

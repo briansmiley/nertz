@@ -77,7 +77,7 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   nertz pile topped by its four Aces (40 Aces to go down). The code:
   - parts separated by `_`: first, if a number, how many sit at the table (2 to 10; if not said, one per hand given,
     at least two), with a letter after it for how fast the bots play (`s` Slow if none, `m` Medium, `f` Fast, `x`
-    Faster: `10f_nA`); then the hands, in seat order, yours first. One hand alone is everyone's; with several, each its
+    Faster, `p` Sharp, `i` Insane: `10f_nA`); then the hands, in seat order, yours first. One hand alone is everyone's; with several, each its
     own, and a hand left empty or not given is dealt as usual (`3_nA_`: three at the table, only yours set up).
   - a hand is its piles separated by `.`, each a letter and its cards, top first: `n` the nertz pile, `1`-`4` the work
     piles, from the one beside the nertz pile out (so from the right, unless **Nertz on left** is on), `w` the waste,
@@ -476,7 +476,7 @@ card in hand is over everything.
 
 Whoever deals can seat bots, so that one person has something to play against. In the lobby, on the score sheet between
 rounds, and after the deal while the table waits for Start (whoever deals presses the names under the Start button for the
-lobby's sheet, over the table, and Done puts it away), pick a speed, from **slow** to **faster** (and for an admin, for now, **insane**), and press **Add bot**; **Remove 🤖 Ada** sends one away. Before Start a
+lobby's sheet, over the table, and Done puts it away), pick a level, **slow**, **medium**, **fast**, **faster** or **sharp** (and for an admin, for now, **insane**), and press **Add bot**; **Remove 🤖 Ada** sends one away. Before Start a
 bot sits down and gets up as a person does: it is dealt its seat's hand, and taken off, that hand is put aside; nobody
 else's face-up cards change. A bot takes a seat
 with its own back colour and a name picked at random ("🤖 Ada", "🤖 Wren", ...) that nobody at the table has, its letter one no other bot there has, is marked "bot" in the lobby list and beside its name on
@@ -517,7 +517,7 @@ the first of these that applies:
 
 Note 3 before 4: given the choice, it puts its nertz card on a work pile rather than in the middle.
 
-**Three numbers per level.**
+**Three numbers per level** (sharp and insane miss nothing and plan: below).
 
 | Level | Mean pause between looks | Observance | Release |
 | --- | --- | --- | --- |
@@ -525,6 +525,7 @@ Note 3 before 4: given the choice, it puts its nertz card on a work pile rather 
 | medium | 2.2 s | 0.75 | 0.25 |
 | fast | 1.4 s | 0.9 | 0.3 |
 | faster | 0.9 s | 0.96 | 0.35 |
+| sharp | 0.9 s | 1 | 1 |
 
 The pause is jittered between half and one and a half times the mean, and a draw costs a look and the half second
 its group takes, whatever the level. A busy middle takes longer to search, for a bot as for a person: the pause grows with how full
@@ -534,6 +535,8 @@ noticed. A move it missed stays missed, as a person's blind spot does: on each l
 nertz card are noticed more reliably (probability `observance ^ 0.5`, which about halves the misses) and plays to the middle
 from the waste or a work pile a little less (`observance ^ 1.25`). Clearing its finished pile, calling Nertz and drawing
 from the stock are never missed. A bot never deals and never presses Start: it wakes when play opens, on the word, like everyone.
+
+**Sharp** has faster's pace and hand, but misses nothing and, like insane, plans: it is better, not quicker.
 
 **Insane** is not a person. It has no pause (it looks again 55 ms after anything it does), misses nothing, clears a
 finished pile and calls Nertz without a moment to react, and its hand is a quarter quicker: 225 ms along its row,
@@ -549,7 +552,7 @@ out in about 40 seconds, and two up, one beats **faster** more than nine rounds 
 A bot picks its card up (`hold`) and carries it over. Like anyone else with a card in hand when Nertz is called,
 it can finish the move in the grace window if the card still has somewhere to go.
 
-**It is a basic bot.** It does not plan, and it jams. In simulation, bots playing only each other finish nearly every deal
+**The levels below sharp are basic bots.** They do not plan, and they jam. In simulation, bots playing only each other finish nearly every deal
 at four to a table, but three get stuck for good in about one deal in three and two in about two deals in three: each sits
 on cards the others need, and reshuffling the stocks does not help. A person who plays well opens the middle for it.
 If you and the bot are both truly stuck, see "A round nobody ends" under [Known limits](#known-limits).

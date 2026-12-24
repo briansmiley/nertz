@@ -16,13 +16,15 @@ import type { AnyCard, BotLevel, GameState, Intent, PileRef, PlayerState } from 
  * on them, the pile it goes on changes, or they are stuck and look the table over properly (see `BotMemory.blind`).
  */
 export type BotLevelOf = { delayMs: number; observance: number; release: number; hand: number; pageMs: number; plans: boolean };
-/** The levels that play as a person does: a hand that takes its time over a card (`FLIGHT_MS`), and the first move it notices. */
+/** How a person plays: a hand that takes its time over a card (`FLIGHT_MS`), and the first move it notices. */
 const HUMAN = { hand: 1, pageMs: 0, plans: false } as const;
 export const BOTS: Record<BotLevel, BotLevelOf> = {
   slow: { delayMs: 3200, observance: 0.6, release: 0.2, ...HUMAN },
   medium: { delayMs: 2200, observance: 0.75, release: 0.25, ...HUMAN },
   fast: { delayMs: 1400, observance: 0.9, release: 0.3, ...HUMAN },
   faster: { delayMs: 900, observance: 0.96, release: 0.35, ...HUMAN },
+  // `faster`'s pace and hand, but it plays better: nothing missed, and the move chosen by looking ahead (server/plan.ts).
+  sharp: { delayMs: 900, observance: 1, release: 1, ...HUMAN, plans: true },
   // Nearly as fast as the table allows, and as well as we know how: no pause, nothing missed, a quicker hand (`hand`,
   // a share of FLIGHT_MS), and the move chosen by looking ahead (server/plan.ts). Before a draw alone it waits a moment
   // (`pageMs`, jittered as a pause is): nobody deals the next three the instant the last are down.

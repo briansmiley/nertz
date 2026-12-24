@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { BotLevel } from '../shared/types';
 import { LIMIT_MS, round } from '../server/simulate';
 
-export const LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster', 'insane'];
+export const LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster', 'sharp', 'insane'];
 
 // (Only when run itself: lab/noticesim.ts takes `LEVELS` from here.)
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

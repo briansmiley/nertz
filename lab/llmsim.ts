@@ -1,7 +1,7 @@
 // The language-model benchmark (lab/README.md): bots played by language models against each other and against the
 // built-in bots, headless, to compare them:
 //   npx tsx --env-file-if-exists=.env lab/llmsim.ts [rounds] <seat> <seat> [...]
-// Each seat is a built-in level (slow, medium, fast, faster) or a model's code (openai:<model>, stub:first, ...; see
+// Each seat is a built-in level (slow, medium, fast, faster, sharp, insane) or a model's code (openai:<model>, stub:first, ...; see
 // lab/models.ts: its provider's BOTS_*_KEY must be set). Default: 10 rounds of
 // `stub:first stub:random fast medium`. Seats are rotated round by round. Prints, per seat kind, what it scored and, for
 // a model, how its asking went (lab/llm.ts `LlmStats`).
