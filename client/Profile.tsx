@@ -4,8 +4,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { lost, percent, written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
-import { RECORD_AMONG, type Account, type Person, type PlayerView, type RecordAmong, type Results, type Stats, type Versus, type Wins } from '../shared/types';
-import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setBell, setPrivate, signedIn, signOut, useAccount, useBell, useComparisons, usePage, usePeople, useReal, useStats, waysIn } from './account';
+import { RECORD_AMONG, RECORD_SPANS, type Account, type Person, type PlayerView, type RecordAmong, type RecordSpan, type Results, type Stats, type Versus, type Wins } from '../shared/types';
+import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setBell, setPrivate, signedIn, signOut, useAccount, useBell, useComparisons, usePage, usePeople, useReal, useStats, waysIn, type Over } from './account';
 import { showPage, switchList, type List } from './address';
 import { useSwitch } from './choice';
 import { YourEmail } from './Email';
@@ -85,28 +85,39 @@ function Bot({ x, small }: { x: number; small?: boolean }) {
   );
 }
 
-const AMONG_KEY = 'nertz.among';
-const rememberedAmong = (): RecordAmong => {
-  try {
-    const was = localStorage.getItem(AMONG_KEY);
-    return RECORD_AMONG.find((a) => a === was) ?? 'humans'; // ('people' is now none)
-  } catch {
-    return 'humans';
-  }
-};
-
-/** Which rounds a record counts, as last chosen in this browser (one choice, for anyone's record), and `humans` until one is made. */
-function useAmong(): [RecordAmong, (a: RecordAmong) => void] {
-  const [among, setAmong] = useState(rememberedAmong);
-  const choose = (a: RecordAmong): void => {
-    setAmong(a);
+/** One of `options`, as last chosen in this browser (kept there as `key`), and `first` until one is made. */
+function useRemembered<T extends string>(key: string, options: readonly T[], first: T): [T, (v: T) => void] {
+  const [chosen, setChosen] = useState((): T => {
     try {
-      localStorage.setItem(AMONG_KEY, a);
+      const was = localStorage.getItem(key);
+      return options.find((o) => o === was) ?? first;
+    } catch {
+      return first;
+    }
+  });
+  const choose = (v: T): void => {
+    setChosen(v);
+    try {
+      localStorage.setItem(key, v);
     } catch {
       // storage unavailable: the choice lasts as long as the page
     }
   };
-  return [among, choose];
+  return [chosen, choose];
+}
+
+const SPANS = Object.keys(RECORD_SPANS) as RecordSpan[];
+const spanTitle = (span: RecordSpan): string => {
+  const { days, rounds } = RECORD_SPANS[span];
+  return days ? `Last ${days} days` : rounds ? `Last ${rounds} rounds` : 'All time';
+};
+
+/** The rounds a record counts (one choice, for anyone's record), and the ways to choose others. */
+type Choice = Over & { chooseAmong: (a: RecordAmong) => void; chooseSpan: (s: RecordSpan) => void };
+function useOver(): Choice {
+  const [among, chooseAmong] = useRemembered('nertz.among', RECORD_AMONG, 'humans');
+  const [span, chooseSpan] = useRemembered('nertz.span', SPANS, 'all');
+  return { among, span, chooseAmong, chooseSpan };
 }
 
 /** A choice of rounds as it is shown: its drawing and its word. */
@@ -123,6 +134,19 @@ const drawn = (a: RecordAmong): React.JSX.Element => (
 export function Which<A extends RecordAmong>({ among, choose, options, vs }: { among: A; choose: (a: A) => void; options: readonly A[]; vs?: boolean }) {
   return <Dropdown className="among" value={among} options={options} choose={choose} label="Which rounds" said={(a) => AMONG_DRAWN[a].title} show={drawn} lead={vs && <span className="vs">vs.</span>} />;
 }
+
+/** Over a record, which rounds it counts, and how far back. */
+function Choices({ over }: { over: Choice }) {
+  return (
+    <div className="over">
+      <Which among={over.among} choose={over.chooseAmong} options={RECORD_AMONG} vs />
+      <Dropdown value={over.span} options={SPANS} choose={over.chooseSpan} label="How far back" said={spanTitle} />
+    </div>
+  );
+}
+
+/** Whether figures are still those of an earlier choice. */
+const stale = (figures: Over, over: Over): boolean => figures.among !== over.among || figures.span !== over.span;
 
 /** Whether W–L figures show as a win percentage (one choice, kept in this browser, for every place they are), and the switch for it. */
 type Rate = { percent: boolean; flip: () => void };
@@ -261,16 +285,16 @@ function versusOf(v: Versus, rate: Rate, real: boolean): Figure[] {
   return [[written(v.contested), v.contested === 1 ? 'round' : 'rounds'], wins(v, rate), edge, points, ...(real ? [] : [snipes])];
 }
 
-/** Your record: the rounds `among` says, chosen over the figures (and still there to choose again if an answer fails), and the figures, under each what it counts. */
-function Record({ among, choose }: { among: RecordAmong; choose: (a: RecordAmong) => void }) {
-  const stats = useStats(among);
+/** Your record: the rounds `over` says, chosen over the figures (and still there to choose again if an answer fails), and the figures, under each what it counts. */
+function Record({ over }: { over: Choice }) {
+  const stats = useStats(over);
   const rate = useRate();
   const had = useRef(false);
   had.current ||= stats !== null;
   if (!had.current) return null;
   return (
-    <div className="stats" aria-busy={!!stats && stats.among !== among}>
-      <Which among={among} choose={choose} options={RECORD_AMONG} vs />
+    <div className="stats" aria-busy={!!stats && stale(stats, over)}>
+      <Choices over={over} />
       {stats && <Figures figures={recordOf(stats, rate, stats.among === 'real')} />}
     </div>
   );
@@ -282,8 +306,8 @@ function Record({ among, choose }: { among: RecordAmong; choose: (a: RecordAmong
  * never was) says so; one that could not be had (no answer, or the server failing) says that, with a way to ask again.
  */
 export function Theirs({ handle, head }: { handle: string; head?: React.ReactNode }) {
-  const [among, choose] = useAmong();
-  const [page, again] = usePage(handle, among);
+  const over = useOver();
+  const [page, again] = usePage(handle, over);
   const known = typeof page === 'object' ? page : null;
   const rate = useRate();
   return (
@@ -300,8 +324,8 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
         )}
       </div>
       {known && (
-        <div className="stats" aria-busy={known.among !== among}>
-          <Which among={among} choose={choose} options={RECORD_AMONG} vs />
+        <div className="stats" aria-busy={stale(known, over)}>
+          <Choices over={over} />
           <Figures figures={recordOf(known.stats, rate, known.among === 'real')} />
           {known.versus && (
             <div className="versus">
@@ -760,7 +784,7 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
   const settles: Settles = useRef({});
   /** Done, and waiting on what was still to be kept. */
   const [settling, setSettling] = useState(false);
-  const [among, choose] = useAmong();
+  const over = useOver();
   const real = useReal();
   const done = async (): Promise<void> => {
     setSettling(true);
@@ -792,7 +816,7 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
       ) : (
         <>
           <Offer account={account} take={() => setEditing('password')} />
-          <Record among={among} choose={choose} />
+          <Record over={over} />
           <RealGames account={account} games={real?.games ?? []} />
         </>
       )}

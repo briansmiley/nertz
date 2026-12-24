@@ -507,6 +507,14 @@ input.choosepicture {
   padding-inline: 0.2rem;
 }
 
+/* Its two choices, which rounds and how far back, a line of their own at its top. */
+.profile .over {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 1.1rem;
+}
+
 /* Too narrow for four figures a line without their words breaking: three. */
 @container (max-width: 16rem) {
   .profile .record div {

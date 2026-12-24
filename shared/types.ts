@@ -417,6 +417,20 @@ export type Among = (typeof AMONG)[number];
 export const RECORD_AMONG = [...AMONG, 'real'] as const;
 export type RecordAmong = (typeof RECORD_AMONG)[number];
 
+/**
+ * How far back a record goes: all of it; the last so many days (of 24 hours each, up to now); or the latest so many
+ * rounds of whoever's record it is, of those `RecordAmong` picks. In the order they are offered.
+ */
+export const RECORD_SPANS = {
+  all: { days: null, rounds: null },
+  '7d': { days: 7, rounds: null },
+  '30d': { days: 30, rounds: null },
+  '10r': { days: null, rounds: 10 },
+  '100r': { days: null, rounds: 100 },
+} as const;
+export type RecordSpan = keyof typeof RECORD_SPANS;
+export const isRecordSpan = (v: unknown): v is RecordSpan => typeof v === 'string' && Object.hasOwn(RECORD_SPANS, v);
+
 /** The most a real game is written down with: players, rounds, and a score either way. */
 export const MAX_REAL_PLAYERS = 12;
 export const MAX_REAL_ROUNDS = 100;

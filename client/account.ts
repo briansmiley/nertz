@@ -20,7 +20,7 @@ import { alone } from './queue';
 import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, readKey, remembered, revised, shown, writeKey } from './who';
 import { AUTH_PATH, EMAIL_PATH, PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH, VOUCH_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle } from '../shared/protocol';
-import { type Change, BEACONS, PING_GAPS, REAL_LISTED, type Account, type Among, type Beacon, type Crop, type Page, type Person, type PingGap, type Played, type RealGame, type RealGameSent, type RealPerson, type RealLine, type RealPlayer, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
+import { type Change, BEACONS, PING_GAPS, REAL_LISTED, type Account, type Among, type Beacon, type Crop, type Page, type Person, type PingGap, type Played, type RealGame, type RealGameSent, type RealPerson, type RealLine, type RealPlayer, type RecordAmong, type RecordSpan, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts), and nothing about
@@ -512,19 +512,21 @@ export function readPage(status: number, body: unknown): Page | 'nobody' | 'fail
   return { name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), stats, versus };
 }
 
+/** The rounds a record is over, as chosen: which, and how far back. */
+export type Over = { among: RecordAmong; span: RecordSpan };
 /** Keep the last figures up, with the choice of rounds they came from, until the next answer or a failure. */
-type Counted<T> = T & { among: RecordAmong };
+type Counted<T> = T & Over;
 const record = store<{ of: string; stats: Counted<Stats> | null } | null>(null);
 
 /** Your record, asked for afresh each time it comes up, the choice changes or a real game is written down or taken off. */
-export function useStats(among: RecordAmong = 'all'): Counted<Stats> | null {
+export function useStats({ among, span }: Over): Counted<Stats> | null {
   const who = signedIn(useAccount())?.id ?? null;
   const known = record.use();
   // (And afresh as a real game is written down or taken off: `realChanges`.)
   useAnswer(
-    who && `${STATS_PATH}?among=${among}`,
+    who && `${STATS_PATH}?among=${among}&span=${span}`,
     (status, body) => readStats(status, body),
-    (stats) => who && record.set({ of: who, stats: stats && { ...stats, among } }),
+    (stats) => who && record.set({ of: who, stats: stats && { ...stats, among, span } }),
     { again: `${who} ${realChanges.use()}` },
   );
   return known?.of === who ? known.stats : null;
@@ -533,14 +535,14 @@ export function useStats(among: RecordAmong = 'all'): Counted<Stats> | null {
 type TheirPage = Counted<Page> | 'nobody' | 'failed' | 'none';
 
 /** Someone's page as seen by whoever is signed in here. Undefined until known for these two, or while trying again. */
-export function usePage(handle: string, among: RecordAmong): [page: TheirPage | undefined, again: () => void] {
+export function usePage(handle: string, { among, span }: Over): [page: TheirPage | undefined, again: () => void] {
   const who = signedIn(useAccount())?.id ?? null;
   const [page, setPage] = useState<{ of: string; who: string | null; page: TheirPage }>();
   const [tries, setTries] = useState(0);
   useAnswer(
-    `${STATS_PATH}/${handle}?among=${among}`,
+    `${STATS_PATH}/${handle}?among=${among}&span=${span}`,
     (status, body) => readPage(status, body),
-    (page) => setPage({ of: handle, who, page: typeof page === 'object' ? { ...page, among } : page }),
+    (page) => setPage({ of: handle, who, page: typeof page === 'object' ? { ...page, among, span } : page }),
     { again: `${who} ${tries}` },
   );
   const again = (): void => {

@@ -84,6 +84,34 @@ describe('rounds kept', () => {
     }
   });
 
+  it('goes as far back as it is asked: the last days, or the latest rounds of the kind asked for, by when they were played', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const now = 100 * DAY;
+    const rounds = openRounds(db);
+    const ago = (days: number, number: number, hands: RoundRecord['hands']): void => rounds.keep(round(hands, undefined, number, hands.length > 1 ? [{ by: 0, of: 1, card: '0:7H' }] : []), now - days * DAY);
+    ago(1, 1, [hand(0, 'ada', 1), hand(1, null, 0, 'slow')]); // (kept first, and played last)
+    ago(40, 2, [hand(0, 'ada', 2), hand(1, 'bob', 20)]);
+    ago(7, 3, [hand(0, 'ada', 4), hand(1, 'bob', 3)]);
+    ago(8, 4, [hand(0, 'ada', 8), hand(1, null, 0, 'slow')]);
+    expect(rounds.stats('ada', 'all', 'all', now)).toMatchObject({ rounds: 4, points: 15 });
+    expect(rounds.stats('ada', 'all', '7d', now)).toMatchObject({ rounds: 2, points: 5, snipes: 2 }); // (a week ago to the moment, the first of it)
+    expect(rounds.stats('ada', 'all', '7d', now + 1)).toMatchObject({ rounds: 1, points: 1 });
+    expect(rounds.stats('ada', 'all', '30d', now)).toMatchObject({ rounds: 3, points: 13 });
+    expect(rounds.stats('ada', 'humans', '30d', now)).toMatchObject({ rounds: 1, points: 4 });
+    expect(rounds.record('bob', 'ada', 'all', '30d', now)).toMatchObject({ stats: { rounds: 1, points: 3 }, versus: { contested: 1, won: 1, points: 4, theirs: 3, snipes: 1 } });
+    expect(rounds.stats('ada', 'all', '7d', now + 30 * DAY)).toEqual(rounds.stats('nobody'));
+    // Ten more against bots, all at one time, and a guest at the last: of rounds at one time, the last kept are the latest.
+    for (let n = 5; n < 15; n++) ago(0, n, [hand(0, 'ada', n === 5 ? 100 : 10), hand(1, null, 0, 'slow')]);
+    ago(0, 15, [hand(0, 'ada', 50), hand(1, null, 0)]);
+    expect(rounds.stats('ada', 'all', '10r', now)).toMatchObject({ rounds: 10, points: 140, bestPoints: 50 });
+    expect(rounds.stats('ada', 'bots', '10r', now)).toMatchObject({ rounds: 10, points: 190, bestPoints: 100 });
+    expect(rounds.stats('ada', 'humans', '10r', now)).toMatchObject({ rounds: 3, points: 56 });
+    expect(rounds.stats('ada', 'all', '100r', now)).toEqual(rounds.stats('ada', 'all', 'all', now));
+    // Against someone, it is the ten of whoever's page it is: none of ada's had bob in them, and both of bob's had ada.
+    expect(rounds.record('ada', 'bob', 'all', '10r', now)).toMatchObject({ stats: { rounds: 10 }, versus: { contested: 0 } });
+    expect(rounds.record('bob', 'ada', 'all', '10r', now)).toMatchObject({ stats: { rounds: 2 }, versus: { contested: 2, won: 1, points: 6, theirs: 23 } });
+  });
+
   it('says how far ahead of another someone finished: the places between them over the table, the same at any size', () => {
     const rounds = openRounds(db);
     rounds.keep(round([hand(0, 'ada', 12), hand(1, 'bob', 5)])); // first to last at two: +1
@@ -891,6 +919,8 @@ describe('over the wire', () => {
     expect(await (await ada.ask('/stats?among=humans')).json()).toMatchObject({ rounds: 0 });
     expect((await ada.ask('/stats?among=no-bots')).status).toBe(400); // (as it once was said)
     expect((await ada.ask('/stats?among=robots')).status).toBe(400);
+    for (const span of ['7d', '30d', '10r', '100r']) expect(await (await ada.ask(`/stats?span=${span}`)).json()).toMatchObject({ rounds: 0 });
+    for (const span of ['', '5r', 'toString']) expect((await ada.ask(`/stats?span=${span}`)).status).toBe(400);
     expect((await guest.ask('/stats')).status).toBe(401);
 
     const a = await Client.open(server.port, null, 'Ada', undefined, true, ada.cookie);
@@ -1297,6 +1327,7 @@ describe('over the wire', () => {
     expect((await ada.ask('/stats/a--b')).status).toBe(404);
     expect((await ada.ask(`/stats/${bobs}/more`)).status).toBe(404);
     expect((await ada.ask(`/stats/${bobs}?among=robots`)).status).toBe(400);
+    expect((await ada.ask(`/stats/${bobs}?span=5r`)).status).toBe(400);
     expect((await ada.ask(`/stats/${bobs}`, {})).status).toBe(405);
     // An account gone takes its page with it.
     expect((await bob.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
