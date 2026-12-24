@@ -137,12 +137,12 @@ export function Which<A extends RecordAmong>({ among, choose, options, vs }: { a
   return <Dropdown className="among" value={among} options={options} choose={choose} label="Which rounds" said={(a) => AMONG_DRAWN[a].title} show={drawn} lead={vs && <span className="vs">vs.</span>} />;
 }
 
-/** The word under how many rounds a record counts, and there how far back they go: nothing but a caret until it is chosen (`rounds, 7d`, `last 10`). */
-function Span({ over: { span, chooseSpan }, word }: { over: Choice; word: string }) {
-  const { days, rounds } = RECORD_SPANS[span];
+/** The word under how many rounds a record counts, and there how far back they go: nothing but a caret until it is chosen (`rounds, 7d`, `last 10`). It says what the figures are `of`, until an answer brings those just chosen. */
+function Span({ over: { span, chooseSpan }, of, word }: { over: Choice; of: RecordSpan; word: string }) {
+  const { days, rounds } = RECORD_SPANS[of];
   return (
     <Dropdown
-      className={span === 'all' ? undefined : 'chosen'}
+      className={of === 'all' ? undefined : 'chosen'}
       value={span}
       options={SPANS}
       choose={chooseSpan}
@@ -258,12 +258,13 @@ const pair = (rounds: number, yours: number, theirs: number): React.ReactNode =>
     '–'
   );
 
-/** Someone's record, as figures: of real games (`real`), only those their points say. How far back it goes is chosen under the first. */
-function recordOf(stats: Stats, rate: Rate, real: boolean, over: Choice): Figure[] {
+/** Someone's record over the rounds `of` says, as figures: of real games, only those their points say. How far back it goes is chosen (`over`) under the first. */
+function recordOf(stats: Stats, rate: Rate, of: Over, over: Choice): Figure[] {
+  const real = of.among === 'real';
   /** A sum over the rounds, as so much a round. */
   const per = (sum: number): string => (stats.rounds ? written(sum / stats.rounds, 1) : '–');
   const figures: Figure[] = [
-    [written(stats.rounds), <Span over={over} word={stats.rounds === 1 ? 'round' : 'rounds'} />],
+    [written(stats.rounds), <Span over={over} of={of.span} word={stats.rounds === 1 ? 'round' : 'rounds'} />],
     wins(stats, rate, true),
   ];
   if (!real) figures.push([written(stats.nertz), 'Nertz']);
@@ -304,7 +305,7 @@ function Record({ over }: { over: Choice }) {
   return (
     <div className="stats" aria-busy={!!stats && stale(stats, over)}>
       <Which among={over.among} choose={over.chooseAmong} options={RECORD_AMONG} vs />
-      {stats && <Figures figures={recordOf(stats, rate, stats.among === 'real', over)} />}
+      {stats && <Figures figures={recordOf(stats, rate, stats, over)} />}
     </div>
   );
 }
@@ -335,7 +336,7 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
       {known && (
         <div className="stats" aria-busy={stale(known, over)}>
           <Which among={over.among} choose={over.chooseAmong} options={RECORD_AMONG} vs />
-          <Figures figures={recordOf(known.stats, rate, known.among === 'real', over)} />
+          <Figures figures={recordOf(known.stats, rate, known, over)} />
           {known.versus && (
             <div className="versus">
               <h3>You vs {known.name ?? 'them'}</h3>

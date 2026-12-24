@@ -480,7 +480,8 @@ input.choosepicture {
   background: var(--card);
 }
 
-.profile .stats[aria-busy='true'] > :is(.record, .versus) {
+/* (The figures alone: faded with them, the list of how far back would be seen through, and lie under the versus.) */
+.profile .stats[aria-busy='true'] dd {
   opacity: 0.65;
 }
 
@@ -508,19 +509,23 @@ input.choosepicture {
 }
 
 /* How far back it goes (Profile.tsx `Span`): the word under its rounds, in its place and as the other words are, its
-   caret hung beside it; in ink once it is not all time. Pressed anywhere on it, the figure over it too. */
+   caret hung beside it (in room the button has at both ends, so that its focus ring goes round both); in ink once it
+   is not all time. Pressed anywhere on it, the figure over it too. */
 .record .dropdown > button {
   height: auto;
-  padding: 0;
+  margin: 0 -0.8rem;
+  padding: 0 0.8rem;
   border: 0;
   color: inherit;
   font: inherit;
+  outline-offset: 0;
 }
 
 .record .dropdown > button::after {
   content: '';
   position: absolute;
-  inset: -1.75rem -1rem -0.2rem;
+  z-index: 1; /* (over W–L's press, which on a narrow phone the caret reaches into) */
+  inset: -1.75rem -0.8rem -0.2rem;
 }
 
 .record .dropdown.chosen > button {
