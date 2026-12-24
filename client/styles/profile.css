@@ -613,6 +613,13 @@ input.choosepicture {
   stroke-linejoin: round;
 }
 
+/* A phone on its side: a record's six all in sight under the choice, without scrolling. */
+@media (orientation: landscape) and (max-height: 499px) {
+  .profile .among [role='option'] {
+    height: 2rem;
+  }
+}
+
 /* The way back to the home pad: as at the head of a slip. */
 .profile .back {
   position: static;

@@ -44,9 +44,9 @@ const AMONG_DRAWN: Record<RecordAmong, { title: string; draw: React.JSX.Element 
     title: '1v1',
     draw: (
       <>
-        <Person x={0.5} small />
-        <path d="M13.6 8.5 10.4 18.5" />
-        <Person x={16.75} small />
+        <Person x={0.9} />
+        <path d="M12.7 8.5 11.3 17.5" />
+        <Person x={14.1} />
       </>
     ),
   },
@@ -71,7 +71,7 @@ const AMONG_DRAWN: Record<RecordAmong, { title: string; draw: React.JSX.Element 
   },
 };
 
-/** (`small`: at three quarters of the size, standing on the same line, to fit a third thing in the drawing.) */
+/** (`small`: three to a drawing, at three quarters of the size, standing on the same line.) */
 const at = (x: number, small?: boolean): string => (small ? `translate(${x} 4.5) scale(0.75)` : `translate(${x} 0)`);
 
 function Person({ x, small }: { x: number; small?: boolean }) {
