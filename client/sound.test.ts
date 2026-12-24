@@ -11,6 +11,8 @@ let arrive: () => void;
 let made: Ctx[];
 /** Whether a context asked to run does: not before the press is one the browser takes for a press. */
 let allowed: boolean;
+/** Whether the browser will not make another context. */
+let refused: boolean;
 
 const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} });
 const node = () => ({ gain: param(), frequency: param(), playbackRate: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(), connect: (to: unknown) => to, disconnect() {} });
@@ -22,6 +24,7 @@ class Ctx {
   /** How many sources have been started on it. */
   shots = 0;
   constructor() {
+    if (refused) throw new Error('NotSupportedError');
     made.push(this);
   }
   resume = async (): Promise<void> => {
@@ -41,6 +44,7 @@ class Ctx {
 beforeEach(async () => {
   made = [];
   allowed = true;
+  refused = false;
   page = new EventTarget();
   doc = Object.assign(new EventTarget(), { visibilityState: 'visible', documentElement: { classList: { toggle() {} } } });
   const arrived = new Promise<void>((done) => (arrive = done));
@@ -116,6 +120,18 @@ it('keeps the context made as a finger went down for when it lifts, if only that
   press('pointerdown');
   expect(heardOn(made[1]!)).toBe(0);
   allowed = true;
+  press('touchend');
+  expect(made).toHaveLength(2);
+  expect(heardOn(made[1]!)).toBeGreaterThan(0);
+});
+
+it('tries again at the next press when the browser would not make the new context', () => {
+  press();
+  away();
+  refused = true;
+  press();
+  expect(made).toHaveLength(1);
+  refused = false;
   press('touchend');
   expect(made).toHaveLength(2);
   expect(heardOn(made[1]!)).toBeGreaterThan(0);

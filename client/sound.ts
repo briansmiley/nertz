@@ -44,7 +44,7 @@ let buses: Record<Who, GainNode> | null = null;
 let cap = new Voices(MAX_VOICES);
 const pending = new Pending();
 const samples = new Map<string, Sample>();
-/** What the audio clock said when the page last came back into sight, until a press has judged the context by it (`wake`). */
+/** What the audio clock said when the page last came back into sight, until a press has kept the context by it or replaced it (`wake`). */
 let cameBack: number | null = null;
 
 /** The page is on screen. */
@@ -92,8 +92,9 @@ function openContext(): void {
   try {
     ctx = new Ctor({ latencyHint: 'interactive' });
   } catch {
-    return;
+    return; // (what there was stays, and the next press tries again)
   }
+  cameBack = null;
   limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -14;
   limiter.knee.value = 10;
@@ -127,7 +128,7 @@ function load(sampleRate: number): void {
  */
 function wake(): void {
   if (!ctx || (cameBack !== null && (ctx.state !== 'running' || ctx.currentTime === cameBack))) openContext();
-  cameBack = null;
+  else cameBack = null;
   if (ctx && ctx.state !== 'running') void ctx.resume().catch(() => {});
 }
 
