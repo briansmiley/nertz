@@ -1170,8 +1170,6 @@ a person): no bots (humans; a round played alone is one too, though nobody is be
 counts the scores written down for finished games played with real cards, apart from every round played here.
 The choice above the figures is remembered in the browser, and until one is made it is Humans. While the next
 figures are on the way, the last ones for that page stay up, dimmed. They go if the answer fails.
-Beside it is how far back they go (`&span=all|7d|30d|10r|100r`, `RECORD_SPANS`; all time unless it says), remembered too: the last so many days,
-or the latest so many of those rounds of whoever's record it is.
 A record counts rounds played, rounds won, rounds they called Nertz in, points and
 cards played to the middle in all and the most of each in one round, nertz cards left in all, how far ahead they finish,
 and snipes made and suffered. 401 for nobody signed in; 404 where there are no accounts. How far ahead is the share of

@@ -205,8 +205,9 @@ const places = (from: string, group: string, hand = 'h.account, h.played, h.nert
    group by ${group})`;
 
 // (Only the recent ones: those since $since, and the latest $most of them, any number at -1. Of two played at the same
-// time the later kept is the later; every round of a real game is played as its game is, in their order. Asked apart
-// from all of them, which then need no times looked up nor sorting.)
+// time the later kept is the later; every round of a real game is played as its game is, in their order, and two games
+// begun at the same time are in the order they are listed in (`realLines`). Asked apart from all of them, which then
+// need no times looked up nor sorting.)
 const playedAt = '(select r.created_at from round r where r.id = h.round)';
 const here = (recent: boolean) => places(
   `hand h left join hand v on v.account = $viewer and v.round = h.round
@@ -223,7 +224,7 @@ const real = (recent: boolean) => places(
    left join real_score v on v.game = h.game and v.round = h.round and v.seat = p.seat
    cross join real_score o on o.game = h.game and o.round = h.round
    where a.account = $account ${recent ? 'and g.created_at >= $since' : ''}`,
-  `a.game, h.round ${recent ? 'order by g.created_at desc, a.game desc, h.round desc limit $most' : ''}`,
+  `a.game, h.round ${recent ? 'order by g.created_at desc, a.game, h.round desc limit $most' : ''}`,
   'a.account, null as played, null as nertz_left, null as nertz',
 );
 
