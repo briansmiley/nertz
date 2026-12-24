@@ -25,7 +25,7 @@ import { emailOTP } from 'better-auth/plugins/email-otp';
 import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 import { AUTH_PATH } from '../shared/paths';
-import { cleanName, isHandle, MAX_HANDLE_LENGTH, MIN_PASSWORD_LENGTH, parseDeckStyle, type DeckStyle } from '../shared/protocol';
+import { cleanName, EMAIL_CODE_DIGITS, EMAIL_CODE_LENGTH, isHandle, MAX_HANDLE_LENGTH, MIN_PASSWORD_LENGTH, parseDeckStyle, type DeckStyle } from '../shared/protocol';
 import { PING_GAPS, type Account, type Beacon, type Change, type Device, type PingGap, type Way } from '../shared/types';
 import { transaction, type Db } from './db';
 import { forget } from './forget';
@@ -403,7 +403,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     socialProviders: options.google ? { google: { clientId: options.google.id, clientSecret: options.google.secret, overrideUserInfoOnSignIn: true } } : {},
     // By email, a code: asked for (three a minute from any one place, as Better Auth has it), sent, and typed back
     // within ten minutes, three tries at most. Kept hashed. For signing in, vouching for oneself (`vouch`), or changing one's address (`changeEmail`): a password forgotten is set afresh signed in by a code.
-    plugins: options.email ? [emailOTP({ otpLength: 6, expiresIn: 10 * 60, allowedAttempts: CODE_TRIES, storeOTP: 'hashed', changeEmail: { enabled: true }, sendVerificationOTP: sendCode(options.email) })] : [],
+    plugins: options.email ? [emailOTP({ generateOTP: drawCode, expiresIn: 10 * 60, allowedAttempts: CODE_TRIES, storeOTP: 'hashed', changeEmail: { enabled: true }, sendVerificationOTP: sendCode(options.email) })] : [],
     // By email and password: signing in only (its hash kept as Better Auth keeps it, in `account`), five tries a minute from any one place.
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: MIN_PASSWORD_LENGTH },
     rateLimit: { customRules: { [SIGN_IN_PATH]: { window: 60, max: 5 } } },
@@ -794,6 +794,9 @@ async function said(saying: () => Promise<unknown>): Promise<NotTaken | null> {
     return err.statusCode === 403 || err.body?.code === 'OTP_EXPIRED' ? 'spent' : 'wrong';
   }
 }
+
+/** A code to send, whatever it is for. */
+const drawCode = (): string => Array.from({ length: EMAIL_CODE_LENGTH }, () => EMAIL_CODE_DIGITS[randomInt(EMAIL_CODE_DIGITS.length)]).join('');
 
 /** Sends a code to sign in with, to vouch for oneself, or for changing one's address, by Resend; throws if it is not taken to be sent. Any other code is not sent at all. */
 function sendCode(by: NonNullable<AccountsOptions['email']>) {

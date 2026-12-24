@@ -2,42 +2,63 @@
 // address and Send code, then the code sent to it typed back; or, for whoever has set one, the address and their
 // password. Signed in, the pad is your page (client/Profile.tsx).
 import { useState, type FormEvent, type ReactNode } from 'react';
-import type { Way } from '../shared/types';
+import { EMAIL_CODE_DIGITS, EMAIL_CODE_LENGTH } from '../shared/protocol';
+import type { Suit, Way } from '../shared/types';
 import { byPassword, enterCode, enterPassword, sendCode, signIn, type AskedEmail, type Entered, type Opened } from './account';
+import { Face } from './cards/Face';
+import { usePrefs } from './prefs';
 
 /** What went wrong, said shortly. */
 export const SAID: Partial<Record<AskedEmail | Entered, string>> = { bad: 'That isn’t an email address', busy: 'Too many tries: wait a minute', enough: 'Enough codes for this address today', unsent: 'Couldn’t send the code: try again', failed: 'Couldn’t reach the server', wrong: 'Not the code', spent: 'That code is used up: send another', lapsed: 'That took too long: start again' };
 /** The same for a password, where it differs. */
 const SAID_PASSWORD: Partial<Record<Opened, string>> = { ...SAID, wrong: 'Wrong email or password', enough: 'Too many tries for this address today' };
 
-const CODE_LENGTH = 6;
+const SUITS: Suit[] = ['S', 'H', 'D', 'C'];
 
-/** The code sent to `to`, typed back (a new one for each sent, to start again empty): entered as its last digit is, and wiped if it is not the one (`enter` says). Under it where it went, and what else there is to do about it. */
+/** The code sent to `to`, typed back (a new one for each sent, to start again empty), each digit a card in Big print: entered as its last digit is, and wiped if it is not the one (`enter` says). Under it where it went, and what else there is to do about it. */
 export function Code({ to, busy, word, enter, typing, children }: { to: string; busy: boolean; word: string; enter: (code: string) => Promise<boolean>; typing: () => void; children: ReactNode }) {
   const [code, setCode] = useState('');
+  /** Each place's suit, by lot: its card keeps it as the others are typed. */
+  const [suits] = useState(() => Array.from({ length: EMAIL_CODE_LENGTH }, () => SUITS[Math.floor(Math.random() * SUITS.length)]!));
+  const { night, fourColour } = usePrefs();
+  const next = Math.min(code.length, EMAIL_CODE_LENGTH - 1);
   const go = async (typed: string): Promise<void> => {
-    if (typed.length === CODE_LENGTH && !busy && !(await enter(typed))) setCode('');
+    if (typed.length === EMAIL_CODE_LENGTH && !busy && !(await enter(typed))) setCode('');
   };
   return (
     <form onSubmit={(e) => (e.preventDefault(), void go(code))}>
-      <input
-        className="code"
-        aria-label={`The code sent to ${to}`}
-        placeholder="000000"
-        value={code}
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        maxLength={CODE_LENGTH}
-        autoFocus
-        onChange={(e) => {
-          if (busy) return; // (one is being tried)
-          const typed = e.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH);
-          setCode(typed);
-          typing();
-          void go(typed);
-        }}
-      />
-      <button type="submit" className="go" disabled={busy || code.length !== CODE_LENGTH}>
+      <div className="code">
+        {suits.map((suit, i) => (
+          <span key={i} className={`place${i === next ? ' next' : ''}`} aria-hidden="true">
+            {code[i] && (
+              <span className="front">
+                <Face suit={suit} rank={Number(code[i])} mini={false} deck="big" night={night} four={fourColour} />
+              </span>
+            )}
+          </span>
+        ))}
+        {/* One field, unseen over all the cards, so the phone's own filling in of codes, a paste and a screen reader find what they look for. */}
+        <input
+          aria-label={`The code sent to ${to}`}
+          value={code}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          autoFocus
+          onSelect={({ currentTarget: field }) => {
+            // (Its caret cannot be seen, so it stays at the end, where the next card goes, wherever the cards are pressed.)
+            const end = field.value.length;
+            if (field.selectionStart === field.selectionEnd && field.selectionEnd !== end) field.setSelectionRange(end, end);
+          }}
+          onChange={(e) => {
+            if (busy) return; // (one is being tried)
+            const typed = [...e.target.value].filter((c) => EMAIL_CODE_DIGITS.includes(c)).slice(0, EMAIL_CODE_LENGTH).join('');
+            setCode(typed);
+            typing();
+            void go(typed);
+          }}
+        />
+      </div>
+      <button type="submit" className="go" disabled={busy || code.length !== EMAIL_CODE_LENGTH}>
         {busy ? '…' : word}
       </button>
       <p className="sent">
