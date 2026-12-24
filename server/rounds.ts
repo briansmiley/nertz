@@ -109,7 +109,7 @@ export interface Rounds {
   stats(account: string, among?: RecordAmong, span?: RecordSpan, now?: number): Stats;
   /**
    * A page's figures together, the owner's and (on someone else's page) the visitor's against them. A `span` of rounds
-   * is the owner's for both: the visitor's are over those of them they played too.
+   * is the owner's latest for theirs, and for the visitor's against them the latest that both played.
    */
   record(account: string, viewer: string, among?: RecordAmong, span?: RecordSpan, now?: number): Pick<Page, 'stats' | 'versus'>;
   /** You against each other person you played here, over all rounds together. */
@@ -204,15 +204,16 @@ const places = (from: string, group: string, hand = 'h.account, h.played, h.nert
     from ${from}
    group by ${group})`;
 
-// (Only the recent ones: those since $since, and the latest $most of them, any number at -1. Of two played at the same
-// time the later kept is the later; every round of a real game is played as its game is, in their order, and two games
-// begun at the same time are in the order they are listed in (`realLines`). Asked apart from all of them, which then
-// need no times looked up nor sorting.)
+// (Only the recent ones: those since $since (with $both, only what the visitor played too), and the latest $most of
+// them, any number at -1. Of two played at the same time the later kept is the later; every round of a real game is
+// played as its game is, in their order, and two games begun at the same time are in the order they are listed in
+// (`realLines`). Asked apart from all of them, which then need no times looked up nor sorting.)
+const together = 'and (v.seat is not null or not $both)';
 const playedAt = '(select r.created_at from round r where r.id = h.round)';
 const here = (recent: boolean) => places(
   `hand h left join hand v on v.account = $viewer and v.round = h.round
    join hand o on o.round = h.round
-   where h.account = $account ${recent ? `and ${playedAt} >= $since` : ''} and ${counted('h.round')}`,
+   where h.account = $account ${recent ? `and ${playedAt} >= $since ${together}` : ''} and ${counted('h.round')}`,
   `h.round ${recent ? `order by ${playedAt} desc, h.round desc limit $most` : ''}`,
 );
 // Start with the owner's games in order, then their rounds. CROSS JOIN keeps SQLite from looking up both
@@ -223,7 +224,7 @@ const real = (recent: boolean) => places(
    join real_score h on h.game = a.game and h.seat = a.seat
    left join real_score v on v.game = h.game and v.round = h.round and v.seat = p.seat
    cross join real_score o on o.game = h.game and o.round = h.round
-   where a.account = $account ${recent ? 'and g.created_at >= $since' : ''}`,
+   where a.account = $account ${recent ? `and g.created_at >= $since ${together}` : ''}`,
   `a.game, h.round ${recent ? 'order by g.created_at desc, a.game, h.round desc limit $most' : ''}`,
   'a.account, null as played, null as nertz_left, null as nertz',
 );
@@ -281,14 +282,17 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
   const record: Rounds['record'] = (account, viewer, among = 'all', span = 'all', now = Date.now()) => {
     const { days, rounds: most } = RECORD_SPANS[span];
     const { played, written } = span === 'all' ? allTime : recent;
-    const who = {
-      $account: account,
-      $viewer: viewer === account ? null : viewer,
-      ...(span !== 'all' && { $since: days === null ? 0 : now - days * DAY_MS, $most: most ?? -1 }),
+    const figuresOf = (both: 0 | 1): Stats & Comparison => {
+      const who = {
+        $account: account,
+        $viewer: viewer === account ? null : viewer,
+        ...(span !== 'all' && { $since: days === null ? 0 : now - days * DAY_MS, $most: most ?? -1, $both: both }),
+      };
+      return (among === 'real' ? written.get(who) : played.get({ ...who, $among: among })) as unknown as Stats & Comparison;
     };
-    const s = (among === 'real' ? written.get(who) : played.get({ ...who, $among: among })) as unknown as Stats & Comparison;
+    const s = figuresOf(0);
     const { rounds, contested, won, nertz, points, bestPoints, cards, nertzLeft, ahead, snipes, sniped } = s;
-    return { stats: { rounds, contested, won, nertz, points, bestPoints, cards, nertzLeft, ahead, snipes, sniped }, versus: viewer === account ? null : comparison(s) };
+    return { stats: { rounds, contested, won, nertz, points, bestPoints, cards, nertzLeft, ahead, snipes, sniped }, versus: viewer === account ? null : comparison(most === null ? s : figuresOf(1)) };
   };
   const comparisons = db.prepare(`select h.account, ${results('v.delta', 'h.delta')}
     from hand v join hand h on h.round = v.round

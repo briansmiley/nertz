@@ -107,8 +107,9 @@ describe('rounds kept', () => {
     expect(rounds.stats('ada', 'bots', '10r', now)).toMatchObject({ rounds: 10, points: 190, bestPoints: 100 });
     expect(rounds.stats('ada', 'humans', '10r', now)).toMatchObject({ rounds: 3, points: 56 });
     expect(rounds.stats('ada', 'all', '100r', now)).toEqual(rounds.stats('ada', 'all', 'all', now));
-    // Against someone, it is the ten of whoever's page it is: none of ada's had bob in them, and both of bob's had ada.
-    expect(rounds.record('ada', 'bob', 'all', '10r', now)).toMatchObject({ stats: { rounds: 10 }, versus: { contested: 0 } });
+    // Against someone, it is the latest ten both played, however long before the owner's own ten: none of ada's had bob in them.
+    expect(rounds.record('ada', 'bob', 'all', '10r', now)).toMatchObject({ stats: { rounds: 10, points: 140 }, versus: { contested: 2, won: 1, points: 23, theirs: 6, snipes: 0, sniped: 2 } });
+    expect(rounds.record('ada', 'bob', 'bots', '10r', now)).toMatchObject({ stats: { rounds: 10 }, versus: { contested: 0 } });
     expect(rounds.record('bob', 'ada', 'all', '10r', now)).toMatchObject({ stats: { rounds: 2 }, versus: { contested: 2, won: 1, points: 6, theirs: 23 } });
   });
 

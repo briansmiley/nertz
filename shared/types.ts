@@ -419,7 +419,8 @@ export type RecordAmong = (typeof RECORD_AMONG)[number];
 
 /**
  * How far back a record goes: all of it; the last so many days (of 24 hours each, up to now); or the latest so many
- * rounds of whoever's record it is, of those `RecordAmong` picks. In the order they are offered.
+ * rounds of those `RecordAmong` picks: of whoever's record it is, or, of one against another, that both played. In the
+ * order they are offered.
  */
 export const RECORD_SPANS = {
   all: { days: null, rounds: null },
