@@ -52,12 +52,12 @@ it('is not there in the installed game', () => {
   expect(mod.useInstallable()).toBe(false);
 });
 
-it('says how, by the system: an iPad is not the Mac it says it is, and a browser that cannot install is sent to one that can', () => {
+it('says how, by the system: an iPad is not the Mac it says it is, and a desktop browser that cannot install is sent to one that can', () => {
   const IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
   const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15';
   const told = (userAgent: string, vendor = '', platform = '', maxTouchPoints = 0) => (vi.stubGlobal('navigator', { userAgent, vendor, platform, maxTouchPoints }), mod.howTo());
-  expect(told(IOS, 'Apple Computer, Inc.', 'iPhone', 5)).toMatch(/^Share → Add to Home Screen/);
-  expect(told(MAC, 'Apple Computer, Inc.', 'MacIntel', 5)).toMatch(/^Share → Add to Home Screen/);
+  expect(told(IOS, 'Apple Computer, Inc.', 'iPhone', 5)).toBe('Share → Add to Home Screen');
+  expect(told(MAC, 'Apple Computer, Inc.', 'MacIntel', 5)).toBe('Share → Add to Home Screen');
   expect(told(MAC, 'Apple Computer, Inc.', 'MacIntel')).toBe('File → Add to Dock');
   expect(told('Mozilla/5.0 (Android 16; Mobile; rv:145.0) Gecko/145.0 Firefox/145.0')).toMatch(/Add to Home screen.*Chrome/);
   expect(told('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36', 'Google Inc.', 'MacIntel')).toMatch(/^Browser menu → Install/);
