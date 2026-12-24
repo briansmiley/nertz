@@ -1,10 +1,14 @@
 // The browser's offer to install the game (client/install.ts), over a window of the test's own.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+// (The hook, read outside a component: just what it says now.)
+vi.mock('react', async (real) => ({ ...(await real<typeof import('react')>()), useSyncExternalStore: (_: unknown, get: () => unknown) => get() }));
+
 let page: EventTarget;
+let shown = false; // whether the page is in a window of its own, as the installed game is
 let mod: typeof import('./install');
 beforeEach(async () => {
-  page = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false }) });
+  page = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: shown }) });
   vi.stubGlobal('navigator', { userAgent: '', vendor: '', platform: '', maxTouchPoints: 0 });
   vi.stubGlobal('window', page);
   vi.resetModules();
@@ -22,21 +26,30 @@ it('leaves the browser its own popup', () => {
 });
 
 it('asks once for each offer, and says when there was none to ask', async () => {
-  expect(mod.install()).toBe(false);
+  expect(await mod.install()).toBe(false);
   const first = offered();
-  expect([mod.install(), mod.install()]).toEqual([true, false]);
+  expect(await Promise.all([mod.install(), mod.install()])).toEqual([true, false]);
   expect(first).toHaveBeenCalledTimes(1);
   const second = offered(vi.fn(async () => Promise.reject(new Error('NotAllowedError'))));
-  expect(mod.install()).toBe(true); // (refused: nothing thrown)
-  await Promise.resolve();
+  expect(await mod.install()).toBe(false); // (it no longer stood: so the menu says how)
   expect(second).toHaveBeenCalledTimes(1);
 });
 
-it('is over once the game is installed', () => {
+it('is there to press until the game is installed', async () => {
+  expect(mod.useInstallable()).toBe(true);
   const prompt = offered();
+  expect(mod.useInstallable()).toBe(true);
   page.dispatchEvent(new Event('appinstalled'));
-  expect(mod.install()).toBe(false);
+  expect(mod.useInstallable()).toBe(false);
+  expect(await mod.install()).toBe(false);
   expect(prompt).not.toHaveBeenCalled();
+});
+
+it('is not there in the installed game', () => {
+  shown = true;
+  mod.startInstall();
+  shown = false;
+  expect(mod.useInstallable()).toBe(false);
 });
 
 it('says how, by the system: an iPad is not the Mac it says it is, and a browser that cannot install is sent to one that can', () => {

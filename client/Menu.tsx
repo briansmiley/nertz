@@ -55,11 +55,15 @@ export function Back({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** Brings what has just been said into view: on a low screen the menu scrolls, and it may come under the fold. */
+const seen = (said: HTMLElement | null) => said?.scrollIntoView({ block: 'nearest' });
+
 /** Installs the game: the very icon it will have (the page's own, with the wrench anywhere but production), and the word. Where the browser cannot be asked to, pressed it says how (`how`: whether it does now), and again puts that away. */
 function Install({ how, setHow }: { how: boolean; setHow: (how: boolean) => void }) {
   const [icon] = useState(() => document.querySelector<HTMLLinkElement>('#touch-icon')?.href);
+  const press = async () => setHow(!how && !(await install()));
   return (
-    <button type="button" className="install" aria-expanded={how} onClick={(e) => (e.currentTarget.blur(), setHow(!install() && !how))}>
+    <button type="button" className="install" aria-expanded={how} onClick={(e) => (e.detail > 0 && e.currentTarget.blur(), void press())}>
       <img src={icon} alt="" />
       Install
     </button>
@@ -104,7 +108,7 @@ export function Menu({ room, actions, onScores, onFeedback, onUsage, onDone, chi
   const [how, setHow] = useState(false);
   const button = installs && <Install how={how} setHow={setHow} />;
   const told = installs && how && (
-    <p className="how" role="status">
+    <p className="how" role="status" ref={seen}>
       {howTo()}
     </p>
   );

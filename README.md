@@ -1080,7 +1080,7 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
   (the smallest recordings are inlined in the script).
 - **Sound needs a first click or key press**, like all audio in a browser, and the recordings load at that moment. If the
   very first thing you do is something audible, it may be silent.
-- **In a very small window** (roughly under 700 px wide or 520 px high) the mute button and gear, bottom left, can sit
+- **In a very small window** (roughly under 700 px wide or 520 px high) the menu button, bottom left, can sit
   over the line of text under your nertz pile.
 
 ## Accounts

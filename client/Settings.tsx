@@ -455,7 +455,7 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
         Settings
       </h3>
       {/* Sound, closed until its heading is pressed: what you hear (Output), the bots' call of Nertz, and your microphone as voice chat sends it (Input). Offline there is no voice to send, and so no Output to tell from it. */}
-      {/* Beside the heading, open or not, all of it on or off. */}
+      {/* Beside the heading, open or not, the game's sounds on or off (not voice). */}
       <div className="sound">
         <details>
           <summary>
@@ -476,7 +476,7 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
             )}
           </div>
         </details>
-        <button type="button" className="icon mute" aria-pressed={prefs.muted} aria-label={prefs.muted ? 'Unmute' : 'Mute'} data-tip={prefs.muted ? 'Unmute' : 'Mute'} onClick={(e) => (e.currentTarget.blur(), setPrefs({ muted: !prefs.muted }))}>
+        <button type="button" className="icon mute" aria-pressed={prefs.muted} aria-label={prefs.muted ? 'Unmute' : 'Mute'} data-tip={prefs.muted ? 'Unmute' : 'Mute'} onClick={(e) => (e.detail > 0 && e.currentTarget.blur(), setPrefs({ muted: !prefs.muted }))}>
           <Speaker off={prefs.muted} />
         </button>
       </div>

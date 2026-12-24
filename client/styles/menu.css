@@ -216,6 +216,7 @@
 .acts .how {
   flex-basis: 100%;
   margin: 0;
+  scroll-margin-bottom: 0.6rem;
   font-weight: 500;
   font-size: 0.95rem;
   line-height: 1.35;
