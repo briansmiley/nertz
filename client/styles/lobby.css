@@ -98,6 +98,13 @@
   justify-content: space-between;
 }
 
+/* A phone on its side: closer rows, so that every speed anyone may seat is in view at once. */
+@media (orientation: landscape) and (max-height: 499px) {
+  .bots .dropdown [role='option'] {
+    height: 2rem;
+  }
+}
+
 .seats .away .name {
   opacity: 0.5;
 }
