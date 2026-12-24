@@ -1003,7 +1003,7 @@ Deploy in Actions on the latest commit of the branch.
   these, never as anyone real, and a handle someone real has stays theirs (the made-up one is `seed-<handle>`).
 - What does not work there: **Google sign-in** (Google only sends people back to redirect addresses registered in advance,
   and one cannot be registered per preview; sign in by emailed code instead, which needs `RESEND_API_KEY`).
-- **Feedback** from a preview is delivered as production's is (`FEEDBACK_WEBHOOK`, `LINEAR_*` and `ANTHROPIC_API_KEY`,
+- **Feedback** from a preview is delivered as production's is (`FEEDBACK_WEBHOOK`, `LINEAR_*` or `PLANE_*`, and `ANTHROPIC_API_KEY`,
   from the repo's secrets), its title marked with the preview's name, like `[FEEDBACK] [nertz-pr-123] ...`.
 - What works there and on staging, never on production: the aids for [trying things out](#run-the-two-window-demo) (`?setup=`, Shift+D,
   Shift+N, Shift+B). Both deploy with `--env TESTING=1` (`preview.yml`, `deploy.yml`); production never has it.
@@ -1378,6 +1378,9 @@ From there it is passed on wherever the server was told, to both if both are set
   their account if they were signed in, else the name they gave, in any case, else nobody, all of whom are one sender)
   and `**Discord:**`.
   Optional: `LINEAR_PRIORITY`, `LINEAR_ASSIGNEE`, `LINEAR_STATE` and `LINEAR_PROJECT` say how the issue is filed.
+- `PLANE_URL`, `PLANE_API_KEY`, `PLANE_WORKSPACE` and `PLANE_PROJECT`: the same issue is filed in Plane, and none in
+  Linear. Its labels have to be there already: Bug, Feature, `feedback`, `auto` and `art`. Optional: `PLANE_MODULE` and
+  `PLANE_ASSIGNEE`.
 - `ANTHROPIC_API_KEY` (optional): Claude Haiku names each report, for the issue and the Discord message, says whether
   it is a bug or an idea (the Bug or Feature label, Discord's 🐞 or 💡, the row's `kind`), and sets the issue's priority
   by how bad it sounds (High, Medium or Low, over `LINEAR_PRIORITY`; never Urgent, since a player could ask for it).
