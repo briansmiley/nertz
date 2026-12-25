@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AUTH_PATH, DEV_AS_PATH, PEOPLE_PATH, PROFILE_PATH } from '../shared/paths';
+import { AUTH_PATH, DEV_AS_PATH, PEOPLE_PATH, PROFILE_PATH, REAL_WRITING_PATH } from '../shared/paths';
+import type { RealGame } from '../shared/types';
 import { MIN_PASSWORD_LENGTH } from '../shared/protocol';
 import { openAccounts } from './accounts';
 import { openDb } from './db';
@@ -130,6 +131,17 @@ describe('signing in as anyone', () => {
     expect(await to(`?to=${encodeURIComponent('/u/main/following')}`)).toBe('/u/main/following');
     expect(await to(`?to=${encodeURIComponent('/?screen=sheet&seated=5')}`)).toBe('/?screen=sheet&seated=5');
     for (const away of ['//evil.example/', 'https://evil.example/', '/\\evil.example', 'u/main', '/ /x']) expect(await to(`?to=${encodeURIComponent(away)}`)).toBe('/');
+  });
+
+  it('has a real game partly written, if asked, unless one is being written already', async () => {
+    const res = await as(`${MAIN}?real=12`);
+    const cookie = res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const writing = async (): Promise<RealGame> => ((await (await fetch(`http://127.0.0.1:${server.port}${REAL_WRITING_PATH}`, { headers: { cookie } })).json()) as { game: RealGame }).game;
+    const game = await writing();
+    expect(game.rounds).toHaveLength(12);
+    expect(game.players.map((p) => p.you)).toEqual([true, false, false, false, false]);
+    await as(`${MAIN}?real=3`);
+    expect((await writing()).id).toBe(game.id);
   });
 
   it('on staging or a preview, is there only for the made-up accounts', async () => {

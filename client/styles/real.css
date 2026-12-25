@@ -201,10 +201,11 @@
 
 /* The sheet: as wide as the pad, and as high as lets all of it and the line under it be in sight; past either, it
    scrolls under its names and the rounds' numbers. Sideways it comes to rest at a column, each as wide as lets a whole
-   number of them in (`--fit`, Real.tsx): a score cut short could be read as another. (What is written in is scrolled to clear of both.) */
+   number of them in (`--fit`, Real.tsx): a score cut short could be read as another. (What is written in is scrolled to
+   clear of both; over a phone's keyboard, `--keyboard`, the sheet is shorter by it, so that the names are in sight too.) */
 .real-sheet {
   min-width: 0;
-  max-height: max(11rem, calc(100dvh - 7rem));
+  max-height: max(11rem, calc(100dvh - 7rem - var(--keyboard, 0px)));
   isolation: isolate;
   overflow: auto;
   scroll-snap-type: x mandatory;
@@ -347,7 +348,7 @@
 
 /* Under a name pressed, what can be done with that player: a slip of paper, a word to a line. */
 .name-menu {
-  position: fixed;
+  position: absolute;
   z-index: var(--z-asked);
   display: grid;
   min-width: 7rem;

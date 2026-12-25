@@ -7,11 +7,13 @@
 // no secret, and is only ever these accounts' (shorter than anyone may set, so no real account can have it), given only
 // where `/dev/as/` signs in as them. Made again from nothing each time: every account here, and only these,
 // is `seed-<handle>`, and nothing else in the database is touched. A handle someone real has already is left theirs: the one made here is then `seed-<handle>`.
+import { randomUUID } from 'node:crypto';
 import { hashPassword } from 'better-auth/crypto';
 import sharp from 'sharp';
 import { transaction, type Db } from './db';
-import type { Crop } from '../shared/types';
+import { MAX_REAL_ROUNDS, type Crop } from '../shared/types';
 import type { Pictures } from './pictures';
+import type { Rounds } from './rounds';
 
 /** Whose account `npm run seed` signs you in as first, and whom the follows are about. */
 export const MAIN = 'main';
@@ -139,4 +141,12 @@ export async function givePasswords(db: Db): Promise<void> {
     db.prepare("delete from account where userId like 'seed-%'").run();
     db.prepare(`insert into account (id, accountId, providerId, userId, password, createdAt, updatedAt) select id, id, 'credential', id, ?, ?, ? from "user" where id like 'seed-%'`).run(hash, now, now);
   });
+}
+
+/** A real game for whoever `by` is to go on writing (`/dev/as/<handle>?real=<n>`): `n` rounds of five players, them and four guests. None, if they are writing one already. */
+export function writeReal(rounds: Rounds, by: { id: string; name: string | null }, n: number): void {
+  if (!(n >= 1) || rounds.realWriting(by.id)) return;
+  const players = [by.name ?? 'You', 'Rosie', 'Manish', 'Bartholomew Fitzroy', 'Jo'].map((name, i) => ({ id: randomUUID(), name, who: i ? null : by.id }));
+  const scores = Array.from({ length: Math.min(Math.floor(n), MAX_REAL_ROUNDS) }, (_, r) => players.map((_, seat) => ((r * 7 + seat * 11) % 31) - 8));
+  rounds.saveReal(by.id, { draft: randomUUID(), was: null, rev: randomUUID(), players, rounds: scores, finished: false }, (who) => ({ account: who }));
 }

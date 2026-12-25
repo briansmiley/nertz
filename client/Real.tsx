@@ -14,12 +14,14 @@ import { written } from '../shared/numbers';
 import { MAX_NAME_LENGTH } from '../shared/protocol';
 import { MAX_REAL_GAMES, MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, type Account, type RealGame, type RealLine, type RealPerson, type RealRounds } from '../shared/types';
 import { uuid } from '../shared/ids';
+import type { Rect } from './layout';
 import { deleteReal, guestGames, leaveReal, linkGuests, saveReal, useKnown, useKnownNow, useReal, useRealGame, writer } from './account';
 import { holdPage, keptAs, showPage } from './address';
 import { Combo, type Offer } from './Combo';
 import { Asked, Back } from './Menu';
 import { setPrefs, usePrefs } from './prefs';
 import { useDismiss, useModalFocus } from './dismiss';
+import { aboveKeyboard, height } from './viewport';
 import { bestOf, called, comesTo, found, hasScore, latestFirst, offered, scoreOf, toAdd } from './realPlayers';
 import { owed, saver, scored, sheetOf, writtenOf, type Player, type RealSheet, type Saver, type Saving, type Standing, type Written } from './realSheet';
 
@@ -128,14 +130,35 @@ function Score({ label, n, set }: { label: string; n: number | null; set: (n: nu
 
 /**
  * The `paper` as its room changes: as many columns as go in its width with none shown in part (styles/real.css `--fit`),
- * and the score being written still in sight, with the window turned or a keyboard up.
+ * and the score being written still in sight, with the window turned, or a phone's keyboard up. The keyboard only covers
+ * the page: for as long as it does, the page has as much room again at its foot (`--keyboard`), and what it scrolls to
+ * is brought clear of it, from one score to the next.
  */
 function useRoom(paper: RefObject<HTMLDivElement | null>): void {
   useLayoutEffect(() => {
-    const keep = (): void => {
-      const at = document.activeElement;
+    /** What is under the keyboard given back at the page's foot, and what is scrolled to kept within `left`, what it leaves: as it was, for no keyboard. */
+    const clear = (left: Rect | null): void => {
+      const under = left ? height() - left.y - left.h : 0;
+      document.documentElement.style.setProperty('--keyboard', left ? `${under}px` : '');
+      document.body.style.scrollPadding = left ? `${left.y + NAMES_PX}px 0 ${under + BAR_PX}px` : '';
+    };
+    const keep = (e?: Event): void => {
+      const seen = window.visualViewport;
       // (Pinched in, what is seen is for whoever pinched it to move.)
-      if (at?.matches('input') && paper.current?.contains(at) && Math.abs((window.visualViewport?.scale ?? 1) - 1) < 0.01) at.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (Math.abs((seen?.scale ?? 1) - 1) >= 0.01) return;
+      const at = document.activeElement;
+      const writing = !!at?.matches('input') && !!paper.current?.contains(at);
+      const left = writing && seen ? aboveKeyboard(height(), seen) : null;
+      clear(left);
+      // (With no keyboard, the browser itself shows what is gone to.)
+      if (writing && (left || e?.type !== 'focusin')) at.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
+    // (And a moment later: an iPhone may still be moving what is seen, to show the field as it was before.)
+    let later: ReturnType<typeof setTimeout> | undefined;
+    const soon = (e: Event): void => {
+      keep(e);
+      clearTimeout(later);
+      later = setTimeout(keep, 350, e);
     };
     const fit = (): void => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -145,15 +168,21 @@ function useRoom(paper: RefObject<HTMLDivElement | null>): void {
     fit();
     const seen = new ResizeObserver(fit);
     seen.observe(paper.current!);
-    window.addEventListener('resize', keep);
-    window.visualViewport?.addEventListener('resize', keep);
+    window.addEventListener('resize', soon);
+    window.visualViewport?.addEventListener('resize', soon);
+    document.addEventListener('focusin', soon);
     return () => {
       seen.disconnect();
-      window.removeEventListener('resize', keep);
-      window.visualViewport?.removeEventListener('resize', keep);
+      clearTimeout(later);
+      window.removeEventListener('resize', soon);
+      window.visualViewport?.removeEventListener('resize', soon);
+      document.removeEventListener('focusin', soon);
+      clear(null);
     };
   }, []);
 }
+/** What a score is kept clear of besides the keyboard: the names over it, and the bar an iPhone floats over its keyboard, which may lie on what is said to be seen. */
+const [NAMES_PX, BAR_PX] = [50, 60];
 /** The margin a round's number is in, and the narrowest a column of scores is. */
 const [MARGIN_REM, COLUMN_REM] = [1.7, 3.5];
 
@@ -286,6 +315,7 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, copy, ed
 /** What can be done with a player of a sheet being written, under their name (`at`): gone to their page, said to be someone else, taken out. Esc, or a press anywhere else, is none of them. */
 function NameMenu({ name, at, page, change, remove, close }: { name: string; at: DOMRect; page?: () => void; change?: () => void; remove: () => void; close: () => void }) {
   const list = useRef<HTMLDivElement>(null);
+  const [down] = useState(() => document.body.scrollTop);
   useDismiss(list, true, close);
   useModalFocus(list, true);
   const line = (word: string, then: () => void) => (
@@ -294,8 +324,8 @@ function NameMenu({ name, at, page, change, remove, close }: { name: string; at:
     </button>
   );
   return createPortal(
-    // (In the middle under the name, and no nearer an edge of the window than lets all of it be seen.)
-    <div ref={list} className="name-menu" role="menu" aria-label={name} style={{ top: `min(${at.bottom}px, 100dvh - 8.5rem)`, left: `clamp(4.5rem, ${at.left + at.width / 2}px, 100vw - 4.5rem)` }}>
+    // (In the middle under the name, and no nearer an edge of the window than lets all of it be seen. It is on the page, and moves with it as a keyboard goes.)
+    <div ref={list} className="name-menu" role="menu" aria-label={name} style={{ top: `calc(${down}px + min(${at.bottom}px, 100dvh - 8.5rem))`, left: `clamp(4.5rem, ${at.left + at.width / 2}px, 100vw - 4.5rem)` }}>
       {page && line('Profile', page)}
       {change && line('Change', change)}
       {line('Remove', remove)}
