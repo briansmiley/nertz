@@ -66,7 +66,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   `/dev/as/main?to=/u/main/following` is Main's Following list, signed in as Main (`/followers`, who follows Main;
   `/real`, a real game to write down, as Log a real game on Main's page opens; `/games`, all Main's real games). Main
   follows 21 of the others and 14 follow Main, not all of them followed back; they have pictures or not, pages private or not (`jen`, `anastasia`, `wren`), names short and as long as
-  a name can be (`bartholomew`, `maximiliano`), and one none. To look at anything of accounts (pages, following,
+  a name can be (`bartholomew`, `maximiliano`), and one none. Main, Rosie and nine others have some months of rounds behind them,
+  up to today, for anything about records (played beforehand by scripts/seed-rounds.ts). To look at anything of accounts (pages, following,
   pictures, names at a table), sign in as one. On staging and previews they are there already (staging makes them at
   each boot, and a preview copies staging), and only they can be signed in as; locally, `npm run seed` makes them in
   `data/` (again, afresh, any time), and anyone there can be. Never on production. Each also signs in on the ordinary

@@ -9,6 +9,7 @@ import { openAccounts } from './accounts';
 import { openDb } from './db';
 import { startServer, type NertzServer } from './index';
 import { openPictures } from './pictures';
+import { openRounds } from './rounds';
 import { MAIN, SEED_PASSWORD, SEEDED, seed } from './seed';
 import { ACCOUNTS, Browser } from './testkit';
 
@@ -33,6 +34,29 @@ describe('seed', () => {
     // A password for each of them, and for nobody else.
     expect(count(`select count(*) n from account where providerId = 'credential' and userId like 'seed-%'`)).toBe(SEEDED.length);
     expect(count(`select count(*) n from account where userId not like 'seed-%'`)).toBe(0);
+    db.close();
+  });
+
+  it('gives them rounds of every kind, some lately, once however often it is run; one played since as one of them stays', async () => {
+    const db = openDb(join(dir, 'nertz.db'));
+    await openAccounts(db, ACCOUNTS);
+    const pictures = openPictures(join(dir, 'pictures'));
+    await seed(db, pictures);
+    const rounds = openRounds(db);
+    const main = `seed-${MAIN}`;
+    const had = rounds.stats(main);
+    for (const kind of ['humans', 'mixed', 'bots'] as const) expect(rounds.stats(main, kind).rounds).toBeGreaterThan(10);
+    expect(rounds.record('seed-rosie', main, 'humans').versus!.contested).toBeGreaterThan(20);
+    const since = (days: number): number => (db.prepare('select count(*) n from round where created_at > ?').get(Date.now() - days * 24 * 60 * 60 * 1000) as { n: number }).n;
+    expect(since(0)).toBe(0);
+    expect(since(7)).toBeGreaterThan(20);
+    expect(since(30)).toBeGreaterThan(since(7));
+    expect(since(365)).toBeGreaterThan(since(30));
+
+    const hand = (seat: number, account: string | null) => ({ seat, player: seat, name: 'x', account, bot: null, out: null, played: 5, nertzLeft: 0, delta: 5 });
+    rounds.keep({ game: 'played', code: 'ABCD', number: 1, end: { by: 'nertz', seat: 0, out: [0] }, ms: 1000, reshuffles: 0, hands: [hand(0, main), hand(1, null)], snipes: [] });
+    await seed(db, pictures);
+    expect(rounds.stats(main).rounds).toBe(had.rounds + 1);
     db.close();
   });
 
