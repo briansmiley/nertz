@@ -21,7 +21,7 @@ import { Combo, type Offer } from './Combo';
 import { Asked, Back } from './Menu';
 import { setPrefs, usePrefs } from './prefs';
 import { useDismiss, useModalFocus } from './dismiss';
-import { aboveKeyboard, height } from './viewport';
+import { aboveKeyboard, height, useAboveKeyboard } from './viewport';
 import { bestOf, called, comesTo, found, hasScore, latestFirst, offered, scoreOf, toAdd } from './realPlayers';
 import { owed, saver, scored, sheetOf, writtenOf, type Player, type RealSheet, type Saver, type Saving, type Standing, type Written } from './realSheet';
 
@@ -202,11 +202,11 @@ type Dropping = { player: number } | { round: number };
  * others, so that the one being written in is never found to be another's score.
  */
 function Sheet({ players, rounds, guests = true, leaves = true, beside, copy, edit }: { players: { id: string; name: string; handle?: string | null; you?: boolean; who?: string | null }[]; rounds: RealRounds; guests?: boolean; leaves?: boolean; beside?: { other: Written | null; unlike: Set<string> }; copy?: number; edit?: { score: (round: number, seat: number, n: number | null) => void; drop: (what: Dropping) => void; who: (seat: number) => Offer[]; as: (seat: number, who: Offer) => void } }) {
-  /** What is up over it: whether to take something out; who a column is; or what can be done with the one whose name was pressed, under that name on the page. */
-  const { asked, ask } = useQuestion<{ drop: Dropping } | { who: number } | { pressed: number; at: DOMRect }>(says({ players, rounds }));
+  /** What is up over it: whether to take something out; who a column is; or what can be done with the one whose name was pressed, under that name (`by`). */
+  const { asked, ask } = useQuestion<{ drop: Dropping } | { who: number } | { pressed: number; by: Element }>(says({ players, rounds }));
   const dropping = asked && 'drop' in asked ? asked.drop : null;
   const asking = asked && 'who' in asked ? asked.who : null;
-  const pressed = asked && 'pressed' in asked ? { seat: asked.pressed, at: asked.at } : null;
+  const pressed = asked && 'pressed' in asked ? { seat: asked.pressed, by: asked.by } : null;
   const { realAverage: average } = usePrefs();
   const feet = players.map((_, seat) => comesTo(rounds, seat, average));
   const best = bestOf(rounds, players.length, average);
@@ -240,7 +240,7 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, copy, ed
             {players.map((p, seat) => (
               <th key={p.id} scope="col" className={`${p.you ? 'yours' : ''}${guests && p.who === null ? ' guest' : ''}${beside?.unlike.has(p.id) ? ' marked' : ''}`}>
                 {edit || (p.handle && leaves) ? (
-                  <button type="button" className="nm" data-tip={p.name} onClick={(e) => (edit ? ask({ pressed: seat, at: e.currentTarget.getBoundingClientRect() }) : showPage(p.handle!))}>
+                  <button type="button" className="nm" data-tip={p.name} onClick={(e) => (edit ? ask({ pressed: seat, by: e.currentTarget }) : showPage(p.handle!))}>
                     {p.name}
                   </button>
                 ) : (
@@ -289,7 +289,7 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, copy, ed
       {pressed && edit && players[pressed.seat] && (
         <NameMenu
           name={players[pressed.seat]!.name}
-          at={pressed.at}
+          by={pressed.by}
           page={leaves && players[pressed.seat]!.handle ? () => showPage(players[pressed.seat]!.handle!) : undefined}
           change={whoAt(pressed.seat).length ? () => ask({ who: pressed.seat }) : undefined}
           remove={() => drop({ player: pressed.seat })}
@@ -313,10 +313,11 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, copy, ed
   );
 }
 
-/** What can be done with a player of a sheet being written, under their name (`at`): gone to their page, said to be someone else, taken out. Esc, or a press anywhere else, is none of them. */
-function NameMenu({ name, at, page, change, remove, close }: { name: string; at: DOMRect; page?: () => void; change?: () => void; remove: () => void; close: () => void }) {
+/** What can be done with a player of a sheet being written, under their name (`by`), wherever a keyboard going leaves that: gone to their page, said to be someone else, taken out. Esc, or a press anywhere else, is none of them. */
+function NameMenu({ name, by, page, change, remove, close }: { name: string; by: Element; page?: () => void; change?: () => void; remove: () => void; close: () => void }) {
   const list = useRef<HTMLDivElement>(null);
-  const [down] = useState(() => document.body.scrollTop);
+  useAboveKeyboard(true);
+  const at = by.getBoundingClientRect();
   useDismiss(list, true, close);
   useModalFocus(list, true);
   const line = (word: string, then: () => void) => (
@@ -325,8 +326,8 @@ function NameMenu({ name, at, page, change, remove, close }: { name: string; at:
     </button>
   );
   return createPortal(
-    // (In the middle under the name, and no nearer an edge of the window than lets all of it be seen. It is on the page, and moves with it as a keyboard goes.)
-    <div ref={list} className="name-menu" role="menu" aria-label={name} style={{ top: `calc(${down}px + min(${at.bottom}px, 100dvh - 8.5rem))`, left: `clamp(4.5rem, ${at.left + at.width / 2}px, 100vw - 4.5rem)` }}>
+    // (In the middle under the name, and no nearer an edge of the window than lets all of it be seen.)
+    <div ref={list} className="name-menu" role="menu" aria-label={name} style={{ top: `min(${at.bottom}px, 100dvh - 8.5rem)`, left: `clamp(4.5rem, ${at.left + at.width / 2}px, 100vw - 4.5rem)` }}>
       {page && line('Profile', page)}
       {change && line('Change', change)}
       {line('Remove', remove)}

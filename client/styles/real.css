@@ -349,7 +349,7 @@
 
 /* Under a name pressed, what can be done with that player: a slip of paper, a word to a line. */
 .name-menu {
-  position: absolute;
+  position: fixed;
   z-index: var(--z-asked);
   display: grid;
   min-width: 7rem;
