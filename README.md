@@ -1023,7 +1023,7 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
   watching, until they press Leave, whoever deals sends them away, or the table expires. Someone connected but not
   looking is not away: only whoever deals can stand them up, and if that is the one not looking, nobody can.
 - **Every table is on the home page, unless its host makes it private.** **Tables** lists, to anyone, each table someone
-  is at just now (the twenty where something happened last): its code, the names at it, and its round. A new table is
+  is at just now (the twenty opened last): its code, the names at it, and its round. A new table is
   listed only once it has been open 8 seconds, so a host who ticks **Private table** (in the settings, under Host, at any
   time) before then is never listed. A private table is left off the list and out of its count, and its code still lets
   anyone in; made public again, it is listed at the next look.
