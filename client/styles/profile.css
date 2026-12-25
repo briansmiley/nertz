@@ -708,7 +708,7 @@ input.choosepicture {
   height: 1.5rem;
 }
 
-/* An email and its button; then the code and its, and under them where it went. For a password, the email over the
+/* An email and its button; then the code and its, and over them where it went. For a password, the email over the
    password and its button. */
 .profile .mail form {
   display: grid;
@@ -735,8 +735,20 @@ input.choosepicture {
 }
 
 .profile .mail .code ~ * {
-  grid-row: 2;
-  align-self: start;
+  grid-row: 3;
+  align-self: center;
+}
+
+/* What the cards are for: where their code went. */
+.profile .mail .to {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.profile .mail .trouble {
+  color: var(--red);
 }
 
 .profile .mail .code ~ .sent {
@@ -753,6 +765,7 @@ input.choosepicture {
   aspect-ratio: 90 / 126;
   border-radius: 4px;
   background: var(--paper); /* (no ruled lines behind a card as it turns) */
+  perspective: 300px;
 }
 
 /* (A layer of its own, being only six: made and unmade at each turn, Safari stalls on it.) */
@@ -772,6 +785,15 @@ input.choosepicture {
 .profile .code .back {
   border-width: 2.5px;
   transform: none;
+}
+
+/* A place still empty: the card's edge, and what is inside it faint. */
+.profile .code .back::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--card);
+  opacity: 0.55;
 }
 
 /* Where the next one goes (the last place, once all are in): ringed, and darker while they are being typed. */
