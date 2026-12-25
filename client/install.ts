@@ -40,7 +40,7 @@ export async function install(): Promise<boolean> {
  */
 export function howTo(): string {
   const { userAgent, vendor } = navigator;
-  if (iPhone()) return 'Share → Add to Home Screen. Not there? Open this page in Safari.';
+  if (iPhone()) return 'Share → Add to Home Screen';
   if (/Android/.test(userAgent)) return 'Browser menu → Install, or Add to Home screen. Not there? Open this page in Chrome.';
   if (/^Apple/.test(vendor)) return 'File → Add to Dock';
   if (/Chrome\//.test(userAgent)) return 'Browser menu → Install. It may be under Save and share, or Apps.';

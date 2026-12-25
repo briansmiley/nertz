@@ -79,7 +79,7 @@ describe('GET /tables', () => {
     server = undefined;
   });
 
-  it('lists the tables someone is at, the latest to change first, and nothing that could be used to take a seat', async () => {
+  it('lists the tables someone is at, the latest opened first whatever happens at them, and nothing that could be used to take a seat', async () => {
     server = await startServer({ port: 0, listAfterMs: 0 });
     const port = server.port;
     const get = async (): Promise<OpenTables & { text: string }> => {
@@ -106,13 +106,13 @@ describe('GET /tables', () => {
     cy.send({ t: 'sit', on: false });
     await vi.waitFor(async () => expect((await get()).tables).toEqual([{ code, names: ['Ann', 'Bob'], seats: MAX_PLAYERS, watching: 1, round: 0, playing: false }]));
 
-    // The latest table to change comes first; a change at the other puts it back on top.
+    // The latest opened comes first, and stays there when something happens at the other.
     const dee = await open(null, 'Dee');
     const other = dee.code;
     await vi.waitFor(async () => expect((await get()).tables.map((t) => t.code)).toEqual([other, code]));
-    await new Promise((ok) => setTimeout(ok, 5)); // (so that the next change is later by the clock, too)
     cy.ws.send(JSON.stringify({ t: 'sit', on: true }));
-    await vi.waitFor(async () => expect((await get()).tables.map((t) => t.code)).toEqual([code, other]));
+    await vi.waitFor(async () => expect((await get()).tables.find((t) => t.code === code)).toMatchObject({ names: ['Ann', 'Bob', 'Cy'] }));
+    expect((await get()).tables.map((t) => t.code)).toEqual([other, code]);
 
     ann.ws.send(JSON.stringify({ t: 'start' }));
     await vi.waitFor(async () => expect((await get()).tables.find((t) => t.code === code)).toMatchObject({ names: ['Ann', 'Bob', 'Cy'], watching: 0, round: 1, playing: true }));

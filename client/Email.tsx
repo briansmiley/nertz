@@ -64,7 +64,7 @@ export function YourEmail({ account }: { account: Account }) {
               <p className="sent">{cancel}</p>
             </form>
           ) : (
-            <Code key={steps} to={email} busy={busy} word="Save" enter={take} typing={() => setTrouble(null)}>
+            <Code key={steps} to={email} busy={busy} word="Save" trouble={trouble} enter={take} typing={() => setTrouble(null)}>
               <button type="button" disabled={busy} onClick={() => void send()}>
                 Send again
               </button>
@@ -76,7 +76,7 @@ export function YourEmail({ account }: { account: Account }) {
           )}
         </div>
       )}
-      <Trouble said={trouble} />
+      {at !== 'sent' && <Trouble said={trouble} />}
     </>
   );
 }

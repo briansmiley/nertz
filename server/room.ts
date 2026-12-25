@@ -354,8 +354,6 @@ export class Room {
   round = 0;
   /** Bumped on every change, including a rejected intent (its sender's ack changed). */
   rev = 0;
-  /** When the last of those changes was (ms epoch). */
-  changedAt = Date.now();
   /** When the table was opened, or brought back by a server started anew (ms epoch). */
   readonly openedAt = Date.now();
   /** The authoritative round, every card known. Null in the lobby; kept through 'results'. Changed only from in here. */
@@ -2042,7 +2040,6 @@ export class Room {
     if (!only) this.keepHost(); // (what only one of them is told is no change to who is here)
     if (this.state) this.pastOf(this.state).saw(this.state);
     this.rev++;
-    this.changedAt = Date.now();
     if (this.keeping && !only) {
       this.keeping = false;
       this.keep?.(this);

@@ -13,6 +13,7 @@ import { Back } from './Menu';
 import { create, join, type Reach } from './net';
 import { GlobeOff, SignInDoor } from './icons';
 import { press } from './actions';
+import { touchOnly } from './prefs';
 import { Pad } from './Pad';
 import { Spread } from './Spread';
 import { useGone, useTables } from './tables';
@@ -150,7 +151,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
    * Come by an invite link (online, its table not gone): its Join is the form's one big button, New Table, the code and
    * the tables set aside. Whatever the name, so the form does not change under you as you write or wipe one: with none,
    * Join waits for it. With a name already there, Join has the focus, so Enter (or a tap) sits you down; never the link
-   * on its own.
+   * on its own. On a phone it has none: there is no Enter to press, and the focus would only draw its ring round Join.
    */
   const joinFirst = !!invited && isRoomCode(invited) && reach.others && code === invited && !aside;
   /** A table picked off the list: as if its code were typed and Join pressed; without a name yet, the code waits in its field for one. */
@@ -277,7 +278,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
               // (its own key: when the table turns out gone, the focus goes with Join, not over to New Table. And a new one
               // once who sits down is known: signed in, the account is only known after the page is up, and Join takes the focus then.)
               <div className="ways" key={sits === 'wait' ? 'invited-waiting' : 'invited'}>
-                <button type="button" className="go" autoFocus={ready} disabled={!ready} onClick={() => go(invited)}>
+                <button type="button" className="go" autoFocus={ready && !touchOnly()} disabled={!ready} onClick={() => go(invited)}>
                   {busy ? 'Connecting…' : `Join table ${invited}`}
                 </button>
               </div>

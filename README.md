@@ -1023,7 +1023,7 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
   watching, until they press Leave, whoever deals sends them away, or the table expires. Someone connected but not
   looking is not away: only whoever deals can stand them up, and if that is the one not looking, nobody can.
 - **Every table is on the home page, unless its host makes it private.** **Tables** lists, to anyone, each table someone
-  is at just now (the twenty where something happened last): its code, the names at it, and its round. A new table is
+  is at just now (the twenty opened last): its code, the names at it, and its round. A new table is
   listed only once it has been open 8 seconds, so a host who ticks **Private table** (in the settings, under Host, at any
   time) before then is never listed. A private table is left off the list and out of its count, and its code still lets
   anyone in; made public again, it is listed at the next look.
@@ -1296,7 +1296,7 @@ session in a cookie, and keeps its tables in the database. Someone stays signed 
 here: `GET /profile`, which every window asks as it opens and as it comes back in front, makes the session's row and its
 cookie last that long again, once a day at most (`comeBack`), and nothing else does. Everything of Better Auth's is served under `/api/auth`. One
 email address is one account whichever way someone comes in: Google's word for an address and a code sent to it are both
-proof of it. A code is six digits, good for ten minutes and three tries, kept hashed, and asked for at most three times a
+proof of it. A code is six characters, each an A, 2 to 9, J, Q or K, good for ten minutes and three tries, kept hashed, and asked for at most three times a
 minute from one place; any one address is sent eight a day at most, whoever asks (`CODES_A_DAY`), which caps the guesses
 at it from everywhere together. A code Resend will not take is said to be unsent (502), and does not count. An account
 made by email takes no name or picture from the request that makes it: only Google's are kept. A password (Better Auth's
