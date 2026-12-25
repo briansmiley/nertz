@@ -157,7 +157,7 @@ export function Menu({ room, actions, onScores, onFeedback, onUsage, onDone, chi
             {!where.length && told}
             {stays && (
               <p className="how" role="status" ref={seen}>
-                It can’t close itself now. Use Android’s Back until it does.
+                Use Android’s Back until it closes.
               </p>
             )}
           </div>
