@@ -3,7 +3,8 @@
 // table's actions; Play offline or online, at a table or at none, which has its name on it (which are there, open or
 // not, and what each does, is actions.ts); and under them for an
 // admin how much the game is played (Usage.tsx), which opens in the same place, where feedback has no button of its own
-// the way to it, likewise (and to the score sheet, while a round is on), and at the far end leaving the table, or at none closing the installed game. Install
+// the way to it, likewise (and to the score sheet, while a round is on), and at the far end leaving the table, or on
+// the first page closing the installed game. Install
 // (install.ts) is at the left of where you play, which is then at the right, a rule between; with no such line, it is first in the last.
 // Sound on or off is beside its heading in the settings (Settings.tsx).
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
@@ -38,7 +39,7 @@ export function useCovered(): boolean {
   return slip !== null || sheet;
 }
 
-/** The ones whose name is on the button, beside the icon: where you play is not a thing a picture says, nor, at no table, what the door leaves. */
+/** The ones whose name is on the button, beside the icon: where you play is not a thing a picture says, nor, on the first page, what the door leaves. */
 const SAID: ReadonlySet<ActionId> = new Set(['offline', 'online', 'close']);
 /** The ways out, at the far end of the last line. */
 const OUT: ReadonlySet<ActionId> = new Set(['leave', 'close']);

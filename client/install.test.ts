@@ -52,9 +52,10 @@ it('is not there in the installed game', () => {
   expect(mod.useInstallable()).toBe(false);
 });
 
-it('is to be closed from its menu in the installed game on an Android phone alone: not in a tab, even one just installed from, nor on a desktop or an iPhone', () => {
-  const touch = (matches: boolean) => vi.stubGlobal('matchMedia', () => ({ matches }));
-  touch(true);
+it('is to be closed from its menu on the first page of the installed game on Android alone: not in a tab, even one just installed from, nor on another page, nor on Windows or an iPhone', () => {
+  const on = (userAgent: string, pathname = '/') => (vi.stubGlobal('navigator', { userAgent }), vi.stubGlobal('location', { pathname }));
+  const ANDROID = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36';
+  on(ANDROID);
   expect(mod.closable()).toBe(false);
   page.dispatchEvent(new Event('appinstalled'));
   expect(mod.closable()).toBe(false);
@@ -62,10 +63,11 @@ it('is to be closed from its menu in the installed game on an Android phone alon
   mod.startInstall();
   shown = false;
   expect(mod.closable()).toBe(true);
-  touch(false);
+  on(ANDROID, '/decks');
   expect(mod.closable()).toBe(false);
-  touch(true);
-  vi.stubGlobal('navigator', { userAgent: 'iPhone', vendor: '', platform: 'iPhone', maxTouchPoints: 5 });
+  on('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36');
+  expect(mod.closable()).toBe(false);
+  on('Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1');
   expect(mod.closable()).toBe(false);
 });
 

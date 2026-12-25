@@ -1,7 +1,7 @@
 // What can be done to the table, as opposed to your own settings (Settings.tsx): during a round, pause it or
 // unpause it, vote to end it, restart it, stand up from it for now; between rounds, reset it; at any time, leave. And
 // where you play: offline (at home) or online (at home; or from the lobby of an offline table, for one like it on the
-// server). And at home, closing the installed game. Each has one rule here for whether it is open to you now; the menu
+// server). And on the first page, closing the installed game. Each has one rule here for whether it is open to you now; the menu
 // (Menu.tsx), the pause key, the card over a paused table and the "End round" button at the table all ask it here. One that
 // cannot be undone is asked first (`press`), wherever it was pressed: the menu or the score sheet.
 import { useEffect } from 'react';

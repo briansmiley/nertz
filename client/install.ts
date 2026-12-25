@@ -3,7 +3,6 @@
 // browser has a way of its own or none, and is only told of (`howTo`). Chrome's own popup is left to come up as it would.
 // And closing it, once installed, from the same menu (`closeGame`).
 import { iPhone } from './device';
-import { touchOnly } from './prefs';
 import { store } from './store';
 
 /** The browser's offer, which TypeScript's own types lack. It can be taken up once. */
@@ -43,10 +42,10 @@ export async function install(): Promise<boolean> {
 }
 
 /**
- * Whether the game has to offer a way to close it: installed on an Android phone or tablet, where it has the whole screen
+ * Whether the game has to offer a way to close it: on its first page, installed on Android, where it has the whole screen
  * and nothing of the system's shows. A desktop window has its own close button, and an iPhone lets no page close itself.
  */
-export const closable = (): boolean => installed && touchOnly() && !iPhone();
+export const closable = (): boolean => installed && /Android/.test(navigator.userAgent) && location.pathname === '/';
 
 /** The window was asked to close and is still there, which the menu then says. */
 export const stayed = store(false);
