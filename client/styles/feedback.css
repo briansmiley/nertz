@@ -139,6 +139,15 @@
   stroke-linejoin: round;
 }
 
+/* While the report is on its way nothing in it can be changed, and it looks so (as `.plain:disabled`). */
+.feedback:not(.sent) textarea:read-only,
+.feedback:not(.sent) .attach:has(input:disabled),
+.feedback:not(.sent) .shot .trash:disabled {
+  cursor: default;
+  border-color: #c9c0a8;
+  color: #9a9482;
+}
+
 /* Sent (Feedback.tsx `foldAway`): the slip closes down onto Send, which says so, kept in its colours (not those of a
    disabled button), until it turns green. */
 .slip.feedback.sent {
