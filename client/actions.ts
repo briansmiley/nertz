@@ -1,13 +1,14 @@
 // What can be done to the table, as opposed to your own settings (Settings.tsx): during a round, pause it or
 // unpause it, vote to end it, restart it, stand up from it for now; between rounds, reset it; at any time, leave. And
 // where you play: offline (at home) or online (at home; or from the lobby of an offline table, for one like it on the
-// server). Each has one rule here for whether it is open to you now; the menu
+// server). And at home, closing the installed game. Each has one rule here for whether it is open to you now; the menu
 // (Menu.tsx), the pause key, the card over a paused table and the "End round" button at the table all ask it here. One that
 // cannot be undone is asked first (`press`), wherever it was pressed: the menu or the score sheet.
 import { useEffect } from 'react';
 import { dragsOn, endVote, hasOpened, inRound, isLive, plays, seatedPeople } from '../shared/engine';
 import type { RoomView } from '../shared/types';
 import { send } from './clearFirst';
+import { closable, closeGame } from './install';
 import { store } from './store';
 import { connected, leave, pause, playOffline, playOnline, reach, redeal, resetTable, returnable, sit, type Reach } from './net';
 
@@ -68,7 +69,7 @@ export function ballot(room: RoomView): Ballot | null {
   return { ...tally, mine: !!me.ending, pressing: dragsOn(game) || tally.voted > 0 };
 }
 
-export type ActionId = 'pause' | 'resume' | 'vote' | 'redeal' | 'reset' | 'stand' | 'offline' | 'online' | 'leave';
+export type ActionId = 'pause' | 'resume' | 'vote' | 'redeal' | 'reset' | 'stand' | 'offline' | 'online' | 'leave' | 'close';
 
 export interface TableAction {
   id: ActionId;
@@ -93,11 +94,12 @@ export const openAction = (room: RoomView | null, id: ActionId): TableAction | u
 
 const OFFLINE: TableAction = { id: 'offline', label: 'Play offline' };
 const ONLINE: TableAction = { id: 'online', label: 'Play online' };
+const CLOSE: TableAction = { id: 'close', label: 'Close app' };
 /** Play online, wherever it is listed: open if the server could be come to (`linked`), and otherwise there, and not to be pressed. Play offline is always open. */
 const online = (linked: boolean): TableAction => (linked ? ONLINE : { ...ONLINE, coming: true, why: 'No connection' });
 
-/** What there is to do where you are, as the menu lists it: at a table, the table's (`tableActions`); at none, the one way to the other of online and offline. */
-export const actionsAt = (room: RoomView | null, r: Reach = reach(), linked: boolean = connected()): TableAction[] => (room ? tableActions(room, r, linked) : [r.others ? OFFLINE : online(linked)]);
+/** What there is to do where you are, as the menu lists it: at a table, the table's (`tableActions`); at none, the one way to the other of online and offline, and closing the game where it has to offer that (client/install.ts `closable`). */
+export const actionsAt = (room: RoomView | null, r: Reach = reach(), linked: boolean = connected()): TableAction[] => (room ? tableActions(room, r, linked) : [r.others ? OFFLINE : online(linked), ...(closable() ? [CLOSE] : [])]);
 
 /**
  * Pause and the vote are coming to you: from the deal until the round is live, while you are dealt in and have a say
@@ -158,6 +160,8 @@ export function perform(id: ActionId, room: RoomView | null): void {
       return playOnline();
     case 'leave':
       return leave();
+    case 'close':
+      return closeGame();
   }
 }
 

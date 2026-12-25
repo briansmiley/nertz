@@ -1,4 +1,4 @@
-// The browser's offer to install the game (client/install.ts), over a window of the test's own.
+// The browser's offer to install the game, and closing it once installed (client/install.ts), over a window of the test's own.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 // (The hook, read outside a component: just what it says now.)
@@ -50,6 +50,33 @@ it('is not there in the installed game', () => {
   mod.startInstall();
   shown = false;
   expect(mod.useInstallable()).toBe(false);
+});
+
+it('is to be closed from its menu in the installed game on an Android phone alone: not in a tab, even one just installed from, nor on a desktop or an iPhone', () => {
+  const touch = (matches: boolean) => vi.stubGlobal('matchMedia', () => ({ matches }));
+  touch(true);
+  expect(mod.closable()).toBe(false);
+  page.dispatchEvent(new Event('appinstalled'));
+  expect(mod.closable()).toBe(false);
+  shown = true;
+  mod.startInstall();
+  shown = false;
+  expect(mod.closable()).toBe(true);
+  touch(false);
+  expect(mod.closable()).toBe(false);
+  touch(true);
+  vi.stubGlobal('navigator', { userAgent: 'iPhone', vendor: '', platform: 'iPhone', maxTouchPoints: 5 });
+  expect(mod.closable()).toBe(false);
+});
+
+it('asked to close, says it stayed only if the browser would not have it', () => {
+  const window = Object.assign(page, { closed: false, close: vi.fn() });
+  mod.closeGame();
+  expect(window.close).toHaveBeenCalledTimes(1);
+  expect(mod.stayed.get()).toBe(true);
+  window.close.mockImplementation(() => void (window.closed = true));
+  mod.closeGame();
+  expect(mod.stayed.get()).toBe(false);
 });
 
 it('says how, by the system: an iPad is not the Mac it says it is, and a desktop browser that cannot install is sent to one that can', () => {
