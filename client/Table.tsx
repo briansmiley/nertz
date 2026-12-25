@@ -124,6 +124,8 @@ interface Handle {
   o: MotionValue<number>;
   /** Tilt, degrees. */
   r: MotionValue<number>;
+  /** How far it is turned over, degrees: 0 once it is face-up. */
+  turn: MotionValue<number>;
   /** Into a hand, yours ('held') or someone else's ('carried'), as the `i`th card in it: from here on whoever has it says where it is, not the layout. (`from`: where it lay, to be seen coming from there.) */
   take(k: 'held' | 'carried', i: number, from?: Pt): void;
   /** Out of the hand: animate to wherever the layout currently wants this card. */
@@ -389,6 +391,7 @@ const CardView = memo(function CardView(p: CardProps) {
   useEffect(() => {
     const take = (k: 'held' | 'carried', i: number, from?: Pt) => {
       flight.current++; // whatever flight it was on is over
+      for (const v of k === 'carried' ? [x, y, s, r] : [x, y]) v.stop(); // (or it goes on pulling the card home; only what the hand sets from here on)
       be({ k, i });
       // (Drawn on its way, and only drawn: it is where the hand has it at once, and is aimed from there.)
       if (from && !calm()) el.current?.animate([{ translate: `${from.x - x.get()}px ${from.y - y.get()}px` }, { translate: '0 0' }], { duration: TAKE_MS, easing: 'ease-out' });
@@ -399,9 +402,9 @@ const CardView = memo(function CardView(p: CardProps) {
       be({ k: 'travelling', by: mover(from, whose.current) });
       go(whose.current === 'yours');
     };
-    p.handles.set(p.id, { x, y, s, o, r, take, settle });
+    p.handles.set(p.id, { x, y, s, o, r, turn, take, settle });
     return () => void p.handles.delete(p.id);
-  }, [p.id, p.handles, x, y, s, o, r, go, be]);
+  }, [p.id, p.handles, x, y, s, o, r, turn, go, be]);
 
   return (
     <m.div ref={el} className={p.cls} data-id={p.id} style={{ x, y, scale: s, zIndex: z, '--o': o } as unknown as CSSProperties}>
@@ -843,6 +846,9 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
    * place smoothly, so 18 reports a second (or fewer, if some are lost) look
    * like one movement. When the hold ends the card is released from wherever
    * it has got to and the ordinary animation takes it to its pile or home.
+   * A card taken up before it is face-up here (a bot's next nertz card, the
+   * moment it comes up) is drawn in the hand only once it is, so its face is
+   * first seen solid on its pile, not see-through over the next card's back.
    */
   const tick = useRef((time: number) => {
     const { game, clock, L, byId, you, stage } = now.current;
@@ -864,9 +870,11 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
       if (!at || at.id !== p.holding || !home) continue;
       let f = flights.get(p.seat);
       if (!f) {
-        if (time - at.at > STALE_MS) continue;
+        if (time - at.at > STALE_MS || handles.get(p.holding)?.turn.get() !== 0) continue;
         const got = grab(game, p.seat, p.holding, clock)?.cards;
-        f = { id: p.holding, ids: got?.map((c) => c.id) ?? [p.holding], x: home.x, y: home.y, s: home.s, over: 0, ace: got?.length === 1 && got[0]!.rank === 1 };
+        // From where it is drawn, not from its place: it may be taken up again while it is still on its way back there.
+        const h = handles.get(p.holding)!;
+        f = { id: p.holding, ids: got?.map((c) => c.id) ?? [p.holding], x: h.x.get(), y: h.y.get(), s: h.s.get(), over: 0, ace: got?.length === 1 && got[0]!.rank === 1 };
         flights.set(p.seat, f);
       }
       const onFelt = offFelt({ x: at.p[0], y: at.p[1] }, game.players.length) <= 0;
