@@ -148,8 +148,9 @@ function useRoom(paper: RefObject<HTMLDivElement | null>): void {
       if (Math.abs((seen?.scale ?? 1) - 1) >= 0.01) return;
       const at = document.activeElement;
       const writing = !!at?.matches('input') && !!paper.current?.contains(at);
-      const left = writing && seen ? aboveKeyboard(height(), seen) : null;
-      clear(left);
+      const left = seen && aboveKeyboard(height(), seen);
+      // (Gone from the scores to something else on the page, it does not move under the press: the keyboard goes first.)
+      if (writing || !left) clear(left);
       // (With no keyboard, the browser itself shows what is gone to.)
       if (writing && (left || e?.type !== 'focusin')) at.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     };
