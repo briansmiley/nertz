@@ -131,26 +131,25 @@ function Score({ label, n, set }: { label: string; n: number | null; set: (n: nu
 /**
  * The `paper` as its room changes: as many columns as go in its width with none shown in part (styles/real.css `--fit`),
  * and the score being written still in sight, with the window turned, or a phone's keyboard up. The keyboard only covers
- * the page: for as long as it does, the page has as much room again at its foot (`--keyboard`), and what it scrolls to
- * is brought clear of it, from one score to the next.
+ * the page: for as long as it does, the page has as much room again at its foot (`--keyboard`), the sheet is shorter by as
+ * much (styles/real.css), and all of it, its names too, is brought clear of the keyboard, from one score to the next.
  */
 function useRoom(paper: RefObject<HTMLDivElement | null>): void {
   useLayoutEffect(() => {
-    /** What is under the keyboard given back at the page's foot, and what is scrolled to kept within `left`, what it leaves: as it was, for no keyboard. */
+    /** As much as the keyboard covers given back at the page's foot, and what is scrolled to kept within `left`, what it leaves: as it was, for no keyboard. */
     const clear = (left: Rect | null): void => {
-      const under = left ? height() - left.y - left.h : 0;
-      document.documentElement.style.setProperty('--keyboard', left ? `${under}px` : '');
-      document.body.style.scrollPadding = left ? `${left.y + NAMES_PX}px 0 ${under + BAR_PX}px` : '';
+      document.documentElement.style.setProperty('--keyboard', left ? `${height() - left.h}px` : '');
+      document.body.style.scrollPadding = left ? `${left.y}px 0 ${height() - left.y - left.h + BAR_PX}px` : '';
     };
     const keep = (e?: Event): void => {
       const seen = window.visualViewport;
-      // (Pinched in, what is seen is for whoever pinched it to move.)
-      if (Math.abs((seen?.scale ?? 1) - 1) >= 0.01) return;
       const at = document.activeElement;
-      const writing = !!at?.matches('input') && !!paper.current?.contains(at);
+      // (Pinched in, what is seen is for whoever pinched it to move.)
+      const writing = !!at?.matches('input') && !!paper.current?.contains(at) && Math.abs((seen?.scale ?? 1) - 1) < 0.01;
       const left = seen && aboveKeyboard(height(), seen);
       // (Gone from the scores to something else on the page, it does not move under the press: the keyboard goes first.)
       if (writing || !left) clear(left);
+      if (writing && left) paper.current!.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       // (With no keyboard, the browser itself shows what is gone to.)
       if (writing && (left || e?.type !== 'focusin')) at.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     };
@@ -182,8 +181,8 @@ function useRoom(paper: RefObject<HTMLDivElement | null>): void {
     };
   }, []);
 }
-/** What a score is kept clear of besides the keyboard: the names over it, and the bar an iPhone floats over its keyboard, which may lie on what is said to be seen. */
-const [NAMES_PX, BAR_PX] = [50, 60];
+/** What a score is kept clear of besides the keyboard: the bar an iPhone floats over it, which may lie on what is said to be seen. */
+const BAR_PX = 60;
 /** The margin a round's number is in, and the narrowest a column of scores is. */
 const [MARGIN_REM, COLUMN_REM] = [1.7, 3.5];
 
