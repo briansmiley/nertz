@@ -1,47 +1,141 @@
 // The way in, where the home pad turns to it: two equal buttons, Google or email. Email opens in its own place into an
 // address and Send code, then the code sent to it typed back; or, for whoever has set one, the address and their
 // password. Signed in, the pad is your page (client/Profile.tsx).
-import { useState, type FormEvent, type ReactNode } from 'react';
-import type { Way } from '../shared/types';
+import { animate, m, useMotionValue } from 'motion/react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { EMAIL_CODE_LENGTH, EMAIL_CODE_RANKS } from '../shared/protocol';
+import type { Suit, Way } from '../shared/types';
 import { byPassword, enterCode, enterPassword, sendCode, signIn, type AskedEmail, type Entered, type Opened } from './account';
+import { backOf, Face, LABEL } from './cards/Face';
+import { useYourColour } from './colours';
+import { calm, usePrefs } from './prefs';
 
 /** What went wrong, said shortly. */
-export const SAID: Partial<Record<AskedEmail | Entered, string>> = { bad: 'That isn’t an email address', busy: 'Too many tries: wait a minute', enough: 'Enough codes for this address today', unsent: 'Couldn’t send the code: try again', failed: 'Couldn’t reach the server', wrong: 'Not the code', spent: 'That code is used up: send another', lapsed: 'That took too long: start again' };
+export const SAID: Partial<Record<AskedEmail | Entered, string>> = { bad: 'That isn’t an email address', busy: 'Too many tries: wait a minute', enough: 'Enough codes for this address today', unsent: 'Couldn’t send the code: try again', failed: 'Couldn’t reach the server', wrong: 'Wrong code', spent: 'That code is used up: send another', lapsed: 'That took too long: start again' };
 /** The same for a password, where it differs. */
 const SAID_PASSWORD: Partial<Record<Opened, string>> = { ...SAID, wrong: 'Wrong email or password', enough: 'Too many tries for this address today' };
 
-const CODE_LENGTH = 6;
+const SUITS: Suit[] = ['S', 'H', 'D', 'C'];
+/** Each half of a card's turn (s), to edge-on or down from it, at an even rate: as the home page's fan turns (client/Spread.tsx). */
+const HALF = 0.2;
+/** How long a code that is not the one stays to be looked at, or put right, before its cards turn back over (ms). */
+const WRONG_MS = 2000;
 
-/** The code sent to `to`, typed back (a new one for each sent, to start again empty): entered as its last digit is, and wiped if it is not the one (`enter` says). Under it where it went, and what else there is to do about it. */
-export function Code({ to, busy, word, enter, typing, children }: { to: string; busy: boolean; word: string; enter: (code: string) => Promise<boolean>; typing: () => void; children: ReactNode }) {
-  const [code, setCode] = useState('');
-  const go = async (typed: string): Promise<void> => {
-    if (typed.length === CODE_LENGTH && !busy && !(await enter(typed))) setCode('');
-  };
+/** A place in a code: a card, face-down (`rank` null) until its character is typed. Whenever `rank` changes it turns to edge-on as it was, and down again as it is now. */
+function Place({ suit, rank, next }: { suit: Suit; rank: number | null; next: boolean }) {
+  const { night, fourColour } = usePrefs();
+  const colour = useYourColour();
+  /** The side that is up: a rank's face, or the back (null). */
+  const [shown, setShown] = useState(rank);
+  /** How far it is turned: 0 lying flat, 90 or -90 edge-on. */
+  const angle = useMotionValue(0);
+  useEffect(() => {
+    if (calm()) return (setShown(rank), angle.set(0));
+    const from = angle.get();
+    const edge = from < 0 ? -90 : 90; // (typed over while still coming down, it goes back up the way it came)
+    const to = shown === rank ? 0 : edge;
+    const move = animate(angle, to, { duration: (HALF * Math.abs(to - from)) / 90, ease: 'linear', onComplete: () => shown !== rank && (angle.set(-edge), setShown(rank)) });
+    return () => move.stop();
+  }, [rank, shown, angle]);
   return (
-    <form onSubmit={(e) => (e.preventDefault(), void go(code))}>
-      <input
-        className="code"
-        aria-label={`The code sent to ${to}`}
-        placeholder="000000"
-        value={code}
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        maxLength={CODE_LENGTH}
-        autoFocus
-        onChange={(e) => {
-          if (busy) return; // (one is being tried)
-          const typed = e.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH);
-          setCode(typed);
-          typing();
-          void go(typed);
-        }}
-      />
-      <button type="submit" className="go" disabled={busy || code.length !== CODE_LENGTH}>
+    <span className={`place${next ? ' next' : ''}`} aria-hidden="true">
+      <m.span className="turn" style={{ rotateY: angle }}>
+        {shown === null ? (
+          <span {...backOf(colour, 'plain', false)} />
+        ) : (
+          <span className="front">
+            <Face suit={suit} rank={shown} mini={false} deck="big" night={night} four={fourColour} />
+          </span>
+        )}
+      </m.span>
+    </span>
+  );
+}
+
+/** The code sent to `to`, typed back (a new one for each sent, to start again empty), each character a card in Big print: entered once its last card is down. If it is not the one (`enter` says) it stays a moment, to be put right or typed over, and is wiped. Over it where it went, or what went wrong (`trouble`), and under it what else there is to do about it. */
+export function Code({ to, busy, word, trouble, enter, typing, children }: { to: string; busy: boolean; word: string; trouble: string | null; enter: (code: string) => Promise<boolean>; typing: () => void; children: ReactNode }) {
+  /** What the field has, in small letters or capitals as typed: put in capitals there, a phone's keyboard may type it twice. */
+  const [typed, setTyped] = useState('');
+  const code = typed.toUpperCase();
+  /** Each place's suit, by lot: its card keeps it as the others are typed. */
+  const [suits] = useState(() => Array.from({ length: EMAIL_CODE_LENGTH }, () => SUITS[Math.floor(Math.random() * SUITS.length)]!));
+  /** What is typed was tried, and is not the one. */
+  const [wrong, setWrong] = useState(false);
+  useEffect(() => {
+    if (!wrong) return;
+    const wipe = setTimeout(() => {
+      setTyped('');
+      setWrong(false);
+      if (latest.current.trouble === SAID.wrong) typing(); // (said long enough; any other trouble is still so)
+    }, WRONG_MS);
+    return () => clearTimeout(wipe);
+  }, [wrong]);
+  const next = Math.min(code.length, EMAIL_CODE_LENGTH - 1);
+  const at = to.lastIndexOf('@');
+  const go = async (): Promise<void> => {
+    clearTimeout(entering.current);
+    if (code.length !== EMAIL_CODE_LENGTH || busy) return;
+    setWrong(false);
+    if (!(await enter(code))) setWrong(true);
+  };
+  const entering = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const latest = useRef({ go, trouble });
+  latest.current = { go, trouble };
+  useEffect(() => {
+    if (code.length !== EMAIL_CODE_LENGTH) return;
+    entering.current = setTimeout(() => void latest.current.go(), calm() ? 0 : 2 * HALF * 1000);
+    return () => clearTimeout(entering.current);
+  }, [code]);
+  return (
+    <form onSubmit={(e) => (e.preventDefault(), void go())}>
+      <p className="to">
+        {trouble ? (
+          <span className="trouble" role="alert">
+            {trouble}
+          </span>
+        ) : (
+          <>
+            {/* (An address too long for its line breaks before its "@" if it can.) */}
+            Code sent to {to.slice(0, at)}
+            <wbr />
+            {to.slice(at)}
+          </>
+        )}
+      </p>
+      <div className="code">
+        {suits.map((suit, i) => (
+          <Place key={i} suit={suit} rank={code[i] ? LABEL.indexOf(code[i]!) : null} next={i === next} />
+        ))}
+        {/* One field, unseen over all the cards, so the phone's own filling in of codes, a paste and a screen reader find what they look for. */}
+        <input
+          aria-label={`The code sent to ${to}`}
+          value={typed}
+          autoComplete="one-time-code"
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
+          autoFocus
+          onSelect={({ currentTarget: field }) => {
+            // (Its caret cannot be seen, so it stays at the end, where the next card goes, wherever the cards are pressed.)
+            const end = field.value.length;
+            if (field.selectionStart === field.selectionEnd && field.selectionEnd !== end) field.setSelectionRange(end, end);
+          }}
+          onChange={(e) => {
+            if (busy) return; // (one is being tried)
+            const all = [...e.target.value].filter((c) => EMAIL_CODE_RANKS.includes(c.toUpperCase())).join('');
+            // After one that is not the one, what is typed starts another; after one not yet tried, it is let go.
+            const kept = (wrong && all.length > EMAIL_CODE_LENGTH && all.startsWith(typed) ? all.slice(EMAIL_CODE_LENGTH) : all).slice(0, EMAIL_CODE_LENGTH);
+            if (kept === typed) return; // (nothing a code may have, or no room for it)
+            setTyped(kept);
+            setWrong(false);
+            typing();
+          }}
+        />
+      </div>
+      <button type="submit" className="go" disabled={busy || code.length !== EMAIL_CODE_LENGTH}>
         {busy ? '…' : word}
       </button>
       <p className="sent">
-        {to}
         {children}
       </p>
     </form>
@@ -152,7 +246,7 @@ export function SignIn({ ways, head }: { ways: Way[]; head: ReactNode }) {
               )}
             </form>
           ) : (
-            <Code key={sends} to={sentTo} busy={busy} word="Sign in" enter={(code) => enter(sentTo, code)} typing={() => setTrouble(null)}>
+            <Code key={sends} to={sentTo} busy={busy} word="Sign in" trouble={trouble} enter={(code) => enter(sentTo, code)} typing={() => setTrouble(null)}>
               <button type="button" disabled={busy} onClick={() => void ask(sentTo)}>
                 Send again
               </button>
@@ -163,7 +257,7 @@ export function SignIn({ ways, head }: { ways: Way[]; head: ReactNode }) {
           )}
         </div>
       )}
-      {trouble && (
+      {trouble && !(open && sentTo) && (
         <p className="error" role="alert">
           {trouble}
         </p>
