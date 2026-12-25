@@ -391,6 +391,7 @@ const CardView = memo(function CardView(p: CardProps) {
   useEffect(() => {
     const take = (k: 'held' | 'carried', i: number, from?: Pt) => {
       flight.current++; // whatever flight it was on is over
+      for (const v of k === 'carried' ? [x, y, s, r] : [x, y]) v.stop(); // (or it goes on pulling the card home; only what the hand sets from here on)
       be({ k, i });
       // (Drawn on its way, and only drawn: it is where the hand has it at once, and is aimed from there.)
       if (from && !calm()) el.current?.animate([{ translate: `${from.x - x.get()}px ${from.y - y.get()}px` }, { translate: '0 0' }], { duration: TAKE_MS, easing: 'ease-out' });
@@ -871,7 +872,9 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
       if (!f) {
         if (time - at.at > STALE_MS || handles.get(p.holding)?.turn.get() !== 0) continue;
         const got = grab(game, p.seat, p.holding, clock)?.cards;
-        f = { id: p.holding, ids: got?.map((c) => c.id) ?? [p.holding], x: home.x, y: home.y, s: home.s, over: 0, ace: got?.length === 1 && got[0]!.rank === 1 };
+        // From where it is drawn, not from its place: it may be taken up again while it is still on its way back there.
+        const h = handles.get(p.holding)!;
+        f = { id: p.holding, ids: got?.map((c) => c.id) ?? [p.holding], x: h.x.get(), y: h.y.get(), s: h.s.get(), over: 0, ace: got?.length === 1 && got[0]!.rank === 1 };
         flights.set(p.seat, f);
       }
       const onFelt = offFelt({ x: at.p[0], y: at.p[1] }, game.players.length) <= 0;
