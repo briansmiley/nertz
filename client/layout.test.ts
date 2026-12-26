@@ -1625,7 +1625,42 @@ describe('the deal', () => {
   });
 });
 
+describe('the stock and the waste', () => {
+  it("stand on one foot in everyone's hand, the waste as much higher for each card as the stock is lower", () => {
+    const g = inPlay(seats(5), lcg(7));
+    for (const [W, H] of [[393, 852], [852, 393], [1280, 800]] as const) {
+      const tops = [0, 3, 12, 27].map((drawn) => {
+        const L = computeLayout(W, H, { ...g, players: g.players.map((p) => ({ ...p, stock: p.stock.slice(drawn), waste: p.stock.slice(0, drawn) })) }, 0);
+        if (W === 1280) expect(L.opponents.some((o) => o.turn !== 0)).toBe(true);
+        for (const o of [L.me!, ...L.opponents]) {
+          // (A hand down a side of the window is turned: its foot is across.)
+          const foot = (r: { x: number; y: number }) => (o.turn ? r.x : r.y);
+          expect(foot(o.waste), `${W}x${H}`).toBeCloseTo(foot(o.stockPad), 9);
+        }
+        const top = (pile: string) => Math.min(L.me!.stockPad.y, ...L.cards.filter((c) => c.mine && c.pile === pile).map((c) => c.y));
+        return { stock: top('stock'), waste: top('waste') };
+      });
+      for (const [i, t] of tops.entries()) {
+        if (i === 0) continue;
+        const was = tops[i - 1]!;
+        expect(t.stock).toBeGreaterThan(was.stock);
+        if (i === 1) expect(t.waste).toBe(was.waste); // (the first three lie on the foot itself)
+        else expect(t.waste).toBeLessThan(was.waste);
+        if (i > 1) expect(was.waste - t.waste).toBeCloseTo(t.stock - was.stock, 9);
+      }
+    }
+  });
+});
+
 describe('a group dealt off the stock', () => {
+  it('changes no edge of the waste it lands on: your cards that show one stay as they lie', () => {
+    const g = inPlay(seats(5), lcg(7));
+    const p = g.players[0]!;
+    const edges = (drawn: number) =>
+      computeLayout(1280, 800, { ...g, players: g.players.map((q) => (q === p ? { ...p, stock: p.stock.slice(drawn), waste: p.stock.slice(0, drawn) } : q)) }, 0).cards.filter((c) => c.mine && c.pile === 'waste' && !c.flush);
+    for (const drawn of [3, 9, 15]) expect(edges(drawn + 3).slice(0, -1)).toEqual(edges(drawn));
+  });
+
   /**
    * Seat 0's draw (one step, the whole group) as a window deals it out (glide.ts), `k` steps in: `k` cards off
    * the stock so far (1 to 3), or at the fourth step, the group down. The table laid out so, in a window `W` by `H`.
@@ -1660,7 +1695,9 @@ describe('a group dealt off the stock', () => {
     expect(new Set(whole.map((c) => `${c.x},${c.y}`)).size).toBe(3);
     const L = flip(1280, 720, start, 4);
     const landed = three.map((id) => at(L, id)!);
-    expect(landed.every((c) => c.pile === 'waste' && c.x === L.me!.waste.x && c.y === L.me!.waste.y && c.rot === 0)).toBe(true);
+    expect(landed.every((c) => c.pile === 'waste' && c.x === L.me!.waste.x && c.rot === 0)).toBe(true);
+    expect(landed.every((c) => c.y === L.me!.waste.y)).toBe(true); // three cards lie as one, on the pile's foot,
+    expect(landed.map((c) => c.flush)).toEqual([three[1], three[2], undefined]); // and only the top one shows an edge
     expect(landed[2]!.face).toBe('up');
     expect(landed[2]!.z).toBeGreaterThan(Math.max(landed[0]!.z, landed[1]!.z)); // the last card dealt covers the other two
   });

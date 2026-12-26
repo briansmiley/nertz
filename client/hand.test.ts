@@ -696,8 +696,11 @@ describe('a finger', () => {
     const aim = (t: Seated, from: Pt, c: Pt) => {
       t.down(from);
       t.move(by(from, 0, -150));
-      const d = t.hand?.phase === 'carried' ? t.hand : null;
-      t.move(by(c, d!.px - centre(t).x, d!.py - centre(t).y));
+      // (A little at a time: near where it was taken up, a card has not risen all the way over the finger, and rises as that moves.)
+      for (let i = 0; i < 100; i++) {
+        const d = t.hand?.phase === 'carried' ? t.hand : null;
+        t.move({ x: d!.px + (c.x - centre(t).x) * 0.3, y: d!.py + (c.y - centre(t).y) * 0.3 });
+      }
       expect(centre(t).x).toBeCloseTo(c.x);
       expect(centre(t).y).toBeCloseTo(c.y);
     };

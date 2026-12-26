@@ -160,6 +160,14 @@
   visibility: hidden;
 }
 
+/* A card squarely under another in the drawn cards: no edge of it shows, so it casts no shadow. (A card of a draw loses
+   it on its way there.) */
+.card.flush .front,
+.card.flush .back {
+  box-shadow: none;
+  transition: box-shadow 0.2s;
+}
+
 /* With reduced motion the deal is not played: the cards are simply there, after a short fade. */
 .card.dealt {
   animation: dealt 0.3s ease-out;

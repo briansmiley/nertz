@@ -1190,12 +1190,13 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     else if (stage === 'live' && rank === 1 && finished(c.at)) cls += ' under';
     if (c.pile === 'slot' && finished(c.at)) cls += toClear(c.at) ? ` grab${must.cls}` : stage === 'live' ? ' done' : '';
     if (aloft.has(c.card.id)) cls += ' aloft';
+    if (c.flush && !(held?.k === 'card' && held.id === c.flush)) cls += ' flush';
     if (c.mine && !frozen && !must.blocked) {
       if (c.pile === 'stock') cls += ' tap';
       else if (c.face === 'up') cls += ' grab';
     }
     return cls;
-  }, [dealing, stage, ended, idle, game, must.slot, must.cls, must.blocked, aloft, frozen]);
+  }, [dealing, stage, ended, idle, game, must.slot, must.cls, must.blocked, aloft, frozen, held]);
 
   const me = L.me;
   const say = new Set(room.players.filter(hasSay).map((p) => p.seat));
