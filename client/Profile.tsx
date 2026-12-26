@@ -339,7 +339,14 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
           <Figures figures={recordOf(known.stats, rate, known, over)} />
           {known.versus && (
             <div className="versus">
-              <h3>You vs {known.name ?? 'them'}</h3>
+              <h3>
+                <span>You vs {known.name ?? 'them'}</span>
+                {known.versus.alone.contested > 0 && (
+                  <span className="alone">
+                    1v1 <b><WinLoss result={known.versus.alone} rate={rate} /></b>
+                  </span>
+                )}
+              </h3>
               <Figures figures={versusOf(known.versus, rate, known.among === 'real')} />
             </div>
           )}

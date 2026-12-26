@@ -1369,11 +1369,29 @@ input.choosepicture {
 }
 
 .versus h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.8rem;
   margin: 0;
-  overflow: hidden;
   font: 600 0.95rem/1.3rem var(--ui);
   white-space: nowrap;
+}
+.versus h3 > :first-child {
+  overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The two of you alone: at the end of the line, whole however long the name. */
+.versus .alone {
+  flex: none;
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+.versus .alone b {
+  margin-left: 0.15rem;
+  font: 700 1.1rem/1.3rem var(--num);
+  letter-spacing: 0.02em;
+  color: var(--ink);
 }
 
 /* Its figures share the line evenly. */

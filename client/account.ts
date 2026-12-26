@@ -493,8 +493,10 @@ function readVersus(body: unknown): Versus | null {
   const results = v.contested === undefined && whole(rounds) && whole(ahead) && whole(behind)
     ? readResults({ contested: rounds, won: ahead, tied: rounds - ahead - behind })
     : readResults(v);
-  if (!results || !signedShare(edge) || !whole(points) || !whole(theirs) || !whole(snipes) || !whole(sniped)) return null;
-  return { ...results, edge, points, theirs, snipes, sniped };
+  // (Nor did one say how many of them were with nobody else.)
+  const alone = v.alone === undefined ? { contested: 0, won: 0, tied: 0 } : readResults(v.alone ?? {});
+  if (!results || !alone || !signedShare(edge) || !whole(points) || !whole(theirs) || !whole(snipes) || !whole(sniped)) return null;
+  return { ...results, alone, edge, points, theirs, snipes, sniped };
 }
 
 /**
