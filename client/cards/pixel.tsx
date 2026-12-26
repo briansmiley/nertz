@@ -5,9 +5,8 @@
 import type { ReactElement } from 'react';
 import type { Suit } from '../../shared/types';
 import { suitInk, type SuitInks } from './ink';
+import { CARD_H as H, CARD_R, CARD_W as W } from './size';
 
-const W = 90;
-const H = 126;
 /** One square of the grid. */
 const PX = 2;
 /** How large a court card's framed picture is drawn, of the room it was drawn for. */
@@ -201,7 +200,7 @@ export function Pixel({ suit, rank, mini, ink, four }: { suit: Suit; rank: numbe
   const figure = FIGURE[rank]!;
   const svg = (body: ReactElement) => (
     <svg viewBox={`0 0 ${W} ${H}`} fill={colour} shapeRendering="crispEdges" className={ink.dark}>
-      <rect width={W} height={H} rx={W / 20} fill={ink.paper} />
+      <rect width={W} height={H} rx={CARD_R} fill={ink.paper} />
       {body}
     </svg>
   );

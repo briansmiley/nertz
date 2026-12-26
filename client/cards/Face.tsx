@@ -10,12 +10,10 @@ import { BACK_ART, drawnBack } from './backArt';
 import { CLASSIC_FIGURE, CLASSIC_SUIT } from './classicGlyphs';
 import { atLeastLight, suitInk, type SuitInks } from './ink';
 import { Pixel, PIXEL, PIXEL_NIGHT } from './pixel';
+import { CARD_H, CARD_R, CARD_W } from './size';
 
 /** Cards are drawn at this size (CSS px) and scaled by the table. */
-export const CARD_W = 90;
-export const CARD_H = 126;
-/** A card's corner: a twentieth of its width, as a real card's is (styles/base.css `--card-corner`). */
-export const CARD_R = CARD_W / 20;
+export { CARD_H, CARD_R, CARD_W };
 
 /**
  * The back colours, one to a seat, in the seats' order: a seat's own is its player's unless they, or someone else,
