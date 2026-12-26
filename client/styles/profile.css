@@ -797,7 +797,7 @@ input.choosepicture {
 .profile .code .place {
   position: relative;
   aspect-ratio: 90 / 126;
-  border-radius: 4px;
+  border-radius: var(--card-corner);
   background: var(--paper); /* (no ruled lines behind a card as it turns) */
   perspective: 300px;
 }
@@ -811,7 +811,7 @@ input.choosepicture {
 
 .profile .code .front,
 .profile .code .back {
-  border-radius: 4px;
+  border-radius: var(--card-corner);
   overflow: hidden;
 }
 

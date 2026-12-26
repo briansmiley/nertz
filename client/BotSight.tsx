@@ -8,10 +8,8 @@ import { useEffect, useRef, useState } from 'react';
 import { isLive } from '../shared/engine';
 import type { RoomView } from '../shared/types';
 import { testing, useSight } from './aids';
+import { CARD_R } from './cards/Face';
 import { onBots, post, useNet } from './net';
-
-/** A card's corner, at its own size (styles/cards.css `.front`). */
-const CORNER = 7;
 
 type Mark = { id: string; noticed: boolean };
 
@@ -55,7 +53,7 @@ export function BotSight({ room }: { room: RoomView }) {
         if (!a) return;
         ring.style.width = `${a.r.width * a.w}px`;
         ring.style.height = `${a.r.height}px`;
-        ring.style.borderRadius = `${CORNER * a.s}px`;
+        ring.style.borderRadius = `${CARD_R * a.s}px`;
         ring.style.transform = `translate(${a.r.left + (a.r.width * (1 - a.w)) / 2}px, ${a.r.top}px) rotate(${a.turn}rad)`;
       });
     };

@@ -4,7 +4,7 @@
 .back {
   position: absolute;
   inset: 0;
-  border-radius: 7px;
+  border-radius: var(--card-corner);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   box-shadow:
@@ -233,7 +233,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: 7px;
+  border-radius: var(--card-corner);
   background: var(--felt);
   opacity: 0.6;
   animation: idle 0.8s ease-in;

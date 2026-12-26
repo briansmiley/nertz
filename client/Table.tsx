@@ -13,7 +13,7 @@ import { beforeStart, calledBy, completedBy, DEAL, DEAL_MS, GRACE_MS, grab, hasS
 import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
 import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, RoomView, Suit } from '../shared/types';
-import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
+import { backOf, nameColour, CARD_H, CARD_R, CARD_W, Face, warm } from './cards/Face';
 import { useBackColour } from './colours';
 import { clearedAt, FAST, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
 import { aloftAt, computeLayout, countBox, inside, countdownTop, dealOrder, dealWait, drawnMini, MOTION, nertzCanWait, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
@@ -609,7 +609,13 @@ type Said = { k: 'snipe'; by: number; of: number } | { k: 'reshuffle' };
 const box0 = (r: Rect): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h });
 /** No place at all: what has not been measured yet is kept clear of nowhere. */
 const NOWHERE: Rect = { x: 0, y: 0, w: 0, h: 0 };
-const box = (r: Rect & { rot?: number }): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h, borderRadius: Math.min(r.w, r.h) * 0.08, rotate: r.rot ? `${r.rot}deg` : undefined });
+/** A card's corner in a place of its size, whichever way it is turned. */
+const cornerIn = (r: Rect): number => (Math.min(r.w, r.h) * CARD_R) / CARD_W;
+/** The place of a card. */
+const box = (r: Rect & { rot?: number }): CSSProperties => ({ ...box0(r), borderRadius: cornerIn(r), rotate: r.rot ? `${r.rot}deg` : undefined });
+
+/** The tray: a rail's rounder corner. */
+const trayAt = (r: Rect): CSSProperties => ({ ...box0(r), borderRadius: Math.min(r.w, r.h) * 0.08 });
 
 /** Beside a name: the picture they put up, ringed in their colour; or, for none (or one that will not load), their colour's chip. */
 function PictureBy({ picture, seat }: { picture: string | undefined; seat: number }) {
@@ -1035,7 +1041,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     if (el) {
       const r = see.pile ?? see.felt;
       el.hidden = !r;
-      if (r) Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, rotate: r.rot ? `${r.rot}deg` : '', borderRadius: see.pile ? `${r.w / 15}px` : '' }); // (a card's corner: 6 of its 90, Face.tsx)
+      if (r) Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, rotate: r.rot ? `${r.rot}deg` : '', borderRadius: `${cornerIn(r)}px` });
       el.classList.toggle('pile', !!see.pile);
     }
   };
@@ -1231,7 +1237,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     return [{ seat, size, x: clamp(pile.x + pile.w / 2 - size * 2, 4, Math.max(4, W - size * 4 - 4)), y: pile.y, w: size * 4, h: pile.h }];
   });
   const finale = onCanvas(stage, 'slot');
-  const trayBox = box(L.trayNow);
+  const trayBox = trayAt(L.trayNow);
 
   /** How many cards a hand's nertz pile has, on the pile (`Seat.count`), kept inside the window. */
   const count = (s: Seat, theirs: boolean) => {
@@ -1410,7 +1416,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
 
       {/* Where a card in hand may go is for the player to see for themselves: no pile is outlined for it until it is
           near enough one to go there if let go (`.landing.pile`). The tray is, for a finished pile: that says nothing. */}
-      {carrying && <div className={`ring${hot ? ' hot' : ''}`} style={box(L.trayOpen)} />}
+      {carrying && <div className={`ring${hot ? ' hot' : ''}`} style={trayAt(L.trayOpen)} />}
       <div ref={preview} className="landing" hidden />
 
       {ghosts.map((g) => (

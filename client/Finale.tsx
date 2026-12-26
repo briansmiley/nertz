@@ -9,7 +9,7 @@ import { scoredMost, wentOut } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Look } from '../shared/protocol';
 import { feltHw, offFelt } from '../shared/table';
 import type { GameState, RoundScore } from '../shared/types';
-import { backArt, CARD_H, CARD_W } from './cards/Face';
+import { backArt, CARD_H, CARD_R, CARD_W } from './cards/Face';
 import { useBackColour } from './colours';
 import { drawnMini, grow, LOW, onCanvas, outAt, overlap, reached, revealed, seatDir, slotStack, tagged, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
 import { clamp, signed } from '../shared/numbers';
@@ -701,7 +701,7 @@ function backSprite(colour: string, w: number, h: number, dpr: number, art?: { i
   c.shadowOffsetY = 1.5 * u * dpr;
   c.fillStyle = '#fffdf7';
   c.beginPath();
-  c.roundRect(0, 0, w, h, 7 * u);
+  c.roundRect(0, 0, w, h, CARD_R * u);
   c.fill();
   c.shadowColor = 'transparent';
   c.lineWidth = 0.6;
@@ -714,7 +714,7 @@ function backSprite(colour: string, w: number, h: number, dpr: number, art?: { i
     const f = art.edge ? 5 * u : 0;
     c.save();
     c.beginPath();
-    c.roundRect(0, 0, w, h, 7 * u);
+    c.roundRect(0, 0, w, h, CARD_R * u);
     c.clip();
     c.fillStyle = art.edge ? '#fffdf7' : colour;
     c.fillRect(0, 0, w, h);
@@ -728,7 +728,7 @@ function backSprite(colour: string, w: number, h: number, dpr: number, art?: { i
   }
   const b = bare ? 0 : 4.5 * u; // (the plain back without its white edge: the cross-hatch out to the edge of the card)
   c.beginPath();
-  c.roundRect(b, b, w - 2 * b, h - 2 * b, bare ? 7 * u : 2.5 * u);
+  c.roundRect(b, b, w - 2 * b, h - 2 * b, bare ? CARD_R * u : 0);
   c.fillStyle = colour;
   c.fill();
   c.save();
@@ -757,7 +757,7 @@ function backSprite(colour: string, w: number, h: number, dpr: number, art?: { i
   c.strokeStyle = 'rgba(255, 255, 255, 0.75)';
   c.lineWidth = 1.2 * u;
   c.beginPath();
-  c.roundRect(b, b, w - 2 * b, h - 2 * b, 2.5 * u);
+  c.rect(b, b, w - 2 * b, h - 2 * b);
   c.stroke();
   return sprite;
 }
