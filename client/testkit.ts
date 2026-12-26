@@ -94,7 +94,7 @@ export function seatAt(game: GameState, { you = 0, W = 1440, H = 900, touch = fa
   const under = (p: Pt): Extract<Gesture, { k: 'down' }>['on'] => {
     // (A pile in the tray is not in the pointer's way: cards.css `.card.aside`.)
     const top = L.cards.filter((c) => c.pile !== 'tray' && inside({ x: c.x, y: c.y, w: c.s * CARD_W, h: c.s * CARD_H }, p.x, p.y)).sort((a, b) => b.z - a.z)[0];
-    return top ? { card: top.card.id } : L.me && inside(L.me.stock, p.x, p.y) ? 'stock' : null;
+    return top ? { card: top.card.id } : L.me && inside(L.me.stockPad, p.x, p.y) ? 'stock' : null;
   };
   /** As Table.tsx's `aim`: after the hand has moved, and when the table changes under it. */
   const aim = () => {

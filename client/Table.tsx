@@ -1304,7 +1304,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
               {p?.bot && st && <BotWait room={room} seat={o.seat} />}
               {where ? <em className="flag">{where}</em> : !st ? <em className="flag">next round</em> : st.stuck && !frozen ? <em className="flag hot">stuck</em> : null}
             </div>
-            {[o.nertz, ...o.workAt, o.stock, o.waste].map((r, i) => (
+            {[o.nertz, ...o.workAt, o.stockPad, o.waste].map((r, i) => (
               <div key={i} className="slot" style={box(r)} />
             ))}
             {!dealing && st && count(o, true)}
@@ -1315,7 +1315,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
       {/* Sitting this round out (you came in the middle of it, or were away at the deal): your own place, with nothing in it yet. */}
       {me && !mine && (
         <div className="vacant">
-          {[me.nertz, ...me.workAt, me.stock, me.waste].map((r, i) => (
+          {[me.nertz, ...me.workAt, me.stockPad, me.waste].map((r, i) => (
             <div key={i} className="slot" style={box(r)} />
           ))}
           {mineLine}
@@ -1328,7 +1328,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
           {me.workAt.map((w, i) => (
             <div key={i} className="slot" style={box(w)} />
           ))}
-          <div className={`slot stock${mine.stock.length === 0 && (mine.waste.length > 0 || mine.held) ? ' turn' : ''}`} data-stock="" style={box(me.stock)}>
+          <div className={`slot stock${mine.stock.length === 0 && (mine.waste.length > 0 || mine.held) ? ' turn' : ''}`} data-stock="" style={box(me.stockPad)}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M5 12a7 7 0 0 1 12-5l2-2v6h-6l2.3-2.3A4.6 4.6 0 0 0 7.4 12ZM19 12a7 7 0 0 1-12 5l-2 2v-6h6l-2.3 2.3A4.6 4.6 0 0 0 16.6 12Z" />
             </svg>

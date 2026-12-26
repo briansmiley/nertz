@@ -179,8 +179,8 @@ What you see around a round:
   it counts "1", "2", "3" in the middle of every screen, about 0.7 seconds each, and on "NERTZ!" every nertz pile's top
   card turns over and play is open. Nothing can be touched before the word: no card, no stock, no patch of felt, and
   nobody's card is shown moving. With "reduce motion" the numbers do not bounce.
-- **The stock and the waste.** The stock shows one edge for every three cards left, so you can see it getting thin. The
-  waste is one squared-up pile: you see its top card and nothing of what is under it, in your own hand and in everyone
+- **The stock and the waste.** They stand on the same foot, and show one edge for every three cards in them, so you can see the
+  stock getting thin and the waste thick. The waste is one squared-up pile: you see its top card and nothing of what is under it, in your own hand and in everyone
   else's (mirrored with the rest of the hand for the players across the table). While a group is in flight its cards
   are held face-down over the stock, and all turn over onto the waste a beat after the third.
 - **Face-down work cards** lie under each work pile, yours and everyone's, and turn over when the cards above them leave.
