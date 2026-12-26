@@ -10,10 +10,10 @@ import { BACK_ART, drawnBack } from './backArt';
 import { CLASSIC_FIGURE, CLASSIC_SUIT } from './classicGlyphs';
 import { atLeastLight, suitInk, type SuitInks } from './ink';
 import { Pixel, PIXEL, PIXEL_NIGHT } from './pixel';
+import { CARD_H, CARD_R, CARD_W } from './size';
 
 /** Cards are drawn at this size (CSS px) and scaled by the table. */
-export const CARD_W = 90;
-export const CARD_H = 126;
+export { CARD_H, CARD_R, CARD_W };
 
 /**
  * The back colours, one to a seat, in the seats' order: a seat's own is its player's unless they, or someone else,
@@ -246,7 +246,7 @@ const watchSheets = (f: () => void) => (sheetWatchers.add(f), () => void sheetWa
 warm();
 watchPrefs(() => warm());
 
-const Paper = ({ fill }: { fill?: string }) => (fill ? <rect width={CARD_W} height={CARD_H} rx="7" fill={fill} /> : null);
+const Paper = ({ fill }: { fill?: string }) => (fill ? <rect width={CARD_W} height={CARD_H} rx={CARD_R} fill={fill} /> : null);
 
 // Where the face sits on each suit mark (in the mark's own box of -50..50), and how wide apart its eyes are.
 const FACE: Record<Suit, { y: number; eyes: number; k: number }> = { H: { y: 2, eyes: 13, k: 1 }, D: { y: -2, eyes: 9, k: 0.85 }, S: { y: 10, eyes: 13, k: 1 }, C: { y: 9, eyes: 15, k: 0.9 } };
@@ -297,7 +297,7 @@ function ClassicLarge({ suit, rank, night, four }: { suit: Suit; rank: number; n
   const mark = (x: number, y: number, size: number) => <path d={CLASSIC_SUIT[suit]} fill={colour} transform={`translate(${x} ${y}) scale(${size / 1000})`} />;
   return (
     <svg viewBox={`0 0 ${CARD_W} ${CARD_H}`}>
-      <rect x="0.5" y="0.5" width={CARD_W - 1} height={CARD_H - 1} rx="6" fill={night ? '#16181d' : 'white'} stroke={night ? '#4a4f5c' : 'black'} strokeWidth="0.6" />
+      <rect x="0.5" y="0.5" width={CARD_W - 1} height={CARD_H - 1} rx={CARD_R} fill={night ? '#16181d' : 'white'} stroke={night ? '#4a4f5c' : 'black'} strokeWidth="0.6" />
       <path d={CLASSIC_FIGURE[rank]} fill="none" stroke={colour} strokeWidth="95" strokeLinecap="square" strokeMiterlimit="1.5" transform="translate(24 29) scale(0.04)" />
       {mark(67, 27, 36)}
       {mark(45, 89, 56)}

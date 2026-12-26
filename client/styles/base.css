@@ -1,6 +1,8 @@
 /* The page itself: colours, the felt, what every button and field starts from, and the connection banner over every screen. */
 
 :root {
+  /* A card's corner, on anything its shape: a twentieth of its width (cards/Face.tsx `CARD_R`). */
+  --card-corner: 5% / calc(5% * 90 / 126);
   --felt: #17464f;
   --felt-light: #1f5a63;
   --felt-dark: #0e2c33;
@@ -126,7 +128,7 @@ button {
   align-items: center;
   gap: 10px;
   padding: 12px 20px 12px 14px;
-  border-radius: 7px;
+  border-radius: 5px;
   background: var(--card);
   color: var(--ink);
   font: 600 17px/1.25 var(--ui);
