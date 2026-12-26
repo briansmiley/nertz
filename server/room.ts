@@ -864,7 +864,7 @@ export class Room {
   summary(): TableSummary {
     return {
       code: this.code,
-      names: this.table.filter(taking).map((p) => p.name),
+      names: this.table.filter(taking).sort((a, b) => Number(!!a.bot) - Number(!!b.bot)).map((p) => p.name),
       seats: this.capacity,
       watching: this.players.filter((p) => !seated(p) && p.conn).length,
       round: this.round,

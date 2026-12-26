@@ -23,8 +23,8 @@ describe('Room.summary', () => {
     expect(room.summary()).toEqual({ code: 'ABCD', names: ['Ann', 'Bob'], seats: MAX_PLAYERS, watching: 1, round: 0, playing: false });
 
     room.join(dee, 'Dee', 'tok-dee');
+    room.handle(ann, { t: 'addBot', level: 'slow' }); // (seated before Dee, and named after)
     room.handle(dee, { t: 'sit', on: true });
-    room.handle(ann, { t: 'addBot', level: 'slow' });
     room.handle(ann, { t: 'start' });
     expect(room.summary()).toMatchObject({ names: ['Ann', 'Bob', 'Dee', expect.stringMatching(/^🤖 /u)], watching: 1, round: 1, playing: true });
     const bot = room.summary().names[3];
