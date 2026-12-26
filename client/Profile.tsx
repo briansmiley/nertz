@@ -40,16 +40,6 @@ const AMONG_DRAWN: Record<RecordAmong, { title: string; draw: React.JSX.Element 
       </>
     ),
   },
-  '1v1': {
-    title: '1v1',
-    draw: (
-      <>
-        <Person x={0.9} />
-        <path d="M12.7 7.5 11.3 15.5" />
-        <Person x={14.1} />
-      </>
-    ),
-  },
   mixed: {
     title: 'Humans and bots',
     draw: (
@@ -315,7 +305,14 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
           <Figures figures={recordOf(known.stats, rate, known.among === 'real')} />
           {known.versus && (
             <div className="versus">
-              <h3>You vs {known.name ?? 'them'}</h3>
+              <h3>
+                <span>You vs {known.name ?? 'them'}</span>
+                {known.versus.alone.contested > 0 && (
+                  <span className="alone">
+                    1v1 <b><WinLoss result={known.versus.alone} rate={rate} /></b>
+                  </span>
+                )}
+              </h3>
               <Figures figures={versusOf(known.versus, rate, known.among === 'real')} />
             </div>
           )}

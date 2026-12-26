@@ -99,14 +99,14 @@ describe('rounds kept', () => {
     rounds.keep(round([hand(0, 'bob', 20), hand(1, 'ada', -4), hand(2, null, 1)], undefined, 2)); // bob ahead
     rounds.keep(round([hand(0, 'ada', 3), hand(1, 'bob', 3), hand(2, null, 9, 'slow')], undefined, 3)); // level, with a bot
     rounds.keep(round([hand(0, 'ada', 7), hand(1, null, 3)], undefined, 4)); // (without bob)
-    expect(rounds.record('bob', 'ada').versus).toEqual({ contested: 3, won: 1, tied: 1, edge: 0, points: 11, theirs: 28, snipes: 0, sniped: 0 });
-    expect(rounds.record('ada', 'bob').versus).toEqual({ contested: 3, won: 1, tied: 1, edge: 0, points: 28, theirs: 11, snipes: 0, sniped: 0 });
+    expect(rounds.record('bob', 'ada').versus).toEqual({ contested: 3, won: 1, tied: 1, alone: { contested: 1, won: 1, tied: 0 }, edge: 0, points: 11, theirs: 28, snipes: 0, sniped: 0 });
+    expect(rounds.record('ada', 'bob').versus).toEqual({ contested: 3, won: 1, tied: 1, alone: { contested: 1, won: 0, tied: 0 }, edge: 0, points: 28, theirs: 11, snipes: 0, sniped: 0 });
     expect(rounds.comparisons('ada')).toEqual(new Map([['bob', { contested: 3, won: 1, tied: 1 }]]));
     // Of one kind: no bots (the first two); two people and a bot (the third); one person and bots (none of theirs).
-    expect(rounds.record('bob', 'ada', 'humans').versus).toEqual({ contested: 2, won: 1, tied: 0, edge: 0, points: 8, theirs: 25, snipes: 0, sniped: 0 });
-    expect(rounds.record('bob', 'ada', 'mixed').versus).toEqual({ contested: 1, won: 0, tied: 1, edge: 0, points: 3, theirs: 3, snipes: 0, sniped: 0 });
-    expect(rounds.record('bob', 'ada', 'bots').versus).toEqual({ contested: 0, won: 0, tied: 0, edge: 0, points: 0, theirs: 0, snipes: 0, sniped: 0 });
-    expect(rounds.record('cy', 'ada').versus).toEqual({ contested: 0, won: 0, tied: 0, edge: 0, points: 0, theirs: 0, snipes: 0, sniped: 0 });
+    expect(rounds.record('bob', 'ada', 'humans').versus).toEqual({ contested: 2, won: 1, tied: 0, alone: { contested: 1, won: 1, tied: 0 }, edge: 0, points: 8, theirs: 25, snipes: 0, sniped: 0 });
+    expect(rounds.record('bob', 'ada', 'mixed').versus).toEqual({ contested: 1, won: 0, tied: 1, alone: { contested: 0, won: 0, tied: 0 }, edge: 0, points: 3, theirs: 3, snipes: 0, sniped: 0 });
+    expect(rounds.record('bob', 'ada', 'bots').versus).toEqual({ contested: 0, won: 0, tied: 0, alone: { contested: 0, won: 0, tied: 0 }, edge: 0, points: 0, theirs: 0, snipes: 0, sniped: 0 });
+    expect(rounds.record('cy', 'ada').versus).toEqual({ contested: 0, won: 0, tied: 0, alone: { contested: 0, won: 0, tied: 0 }, edge: 0, points: 0, theirs: 0, snipes: 0, sniped: 0 });
     // Gone, an account's rounds are nobody's: nobody has played them against it.
     rounds.forget('bob');
     expect(rounds.record('bob', 'ada').versus).toMatchObject({ contested: 0 });
@@ -136,19 +136,6 @@ describe('rounds kept', () => {
     expect(rounds.stats('ada', 'mixed')).toMatchObject({ rounds: 1, points: 2, won: 0, ahead: 0.5 });
     expect(rounds.stats('ada', 'humans')).toMatchObject({ rounds: 2, points: 7, won: 1, ahead: 1 });
     expect(rounds.stats('bob', 'mixed')).toMatchObject({ rounds: 0 });
-  });
-
-  it('counts as 1v1 the rounds of two people and no bot, which are among the humans ones too', () => {
-    const rounds = openRounds(db);
-    rounds.keep(round([hand(0, 'ada', 4), hand(1, 'bob', 3)])); // ada and bob
-    rounds.keep(round([hand(0, 'ada', 1), hand(1, null, 6)], undefined, 2)); // ada and a guest
-    rounds.keep(round([hand(0, 'ada', 9), hand(1, 'bob', 2), hand(2, null, 1)], undefined, 3)); // three people
-    rounds.keep(round([hand(0, 'ada', 9), hand(1, 'bob', 2), hand(2, null, 1, 'slow')], undefined, 4)); // two people and a bot
-    rounds.keep(round([hand(0, 'ada', 5), hand(1, null, 2, 'slow')], undefined, 5)); // a person and a bot
-    rounds.keep(round([hand(0, 'ada', 3)], undefined, 6)); // ada alone
-    expect(rounds.stats('ada', '1v1')).toMatchObject({ rounds: 2, contested: 2, points: 5, won: 1 });
-    expect(rounds.stats('ada', 'humans')).toMatchObject({ rounds: 4, points: 17 });
-    expect(rounds.record('bob', 'ada', '1v1').versus).toMatchObject({ contested: 1, won: 1, points: 4, theirs: 3 });
   });
 
   it('keeps the round and every hand of it, or none of it', () => {
@@ -902,7 +889,6 @@ describe('over the wire', () => {
     await bob.signIn(BOB);
     expect(await (await ada.ask('/stats')).json()).toEqual({ rounds: 0, contested: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 });
     expect(await (await ada.ask('/stats?among=humans')).json()).toMatchObject({ rounds: 0 });
-    expect(await (await ada.ask('/stats?among=1v1')).json()).toMatchObject({ rounds: 0 });
     expect((await ada.ask('/stats?among=no-bots')).status).toBe(400); // (as it once was said)
     expect((await ada.ask('/stats?among=robots')).status).toBe(400);
     expect((await guest.ask('/stats')).status).toBe(401);
@@ -1297,7 +1283,7 @@ describe('over the wire', () => {
       name: 'Bob',
       picture: null, // (none put up: Google's is never shown to anyone else)
       stats: await (await bob.ask('/stats')).json(),
-      versus: { contested: 1, won: Number(line(a) > line(b)), tied: Number(line(a) === line(b)), edge: expect.any(Number), points: line(a), theirs: line(b), snipes: 0, sniped: 0 },
+      versus: { contested: 1, won: Number(line(a) > line(b)), tied: Number(line(a) === line(b)), alone: { contested: 0, won: 0, tied: 0 }, edge: expect.any(Number), points: line(a), theirs: line(b), snipes: 0, sniped: 0 },
     });
     expect(await (await bob.ask(`/stats/${adas}?among=humans`)).json()).toMatchObject({ versus: { contested: 1, points: line(b), theirs: line(a), snipes: 0, sniped: 0 } });
     // One's own: one's record, and nobody to be against.

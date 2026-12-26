@@ -411,11 +411,10 @@ export const GAME_KINDS = ['humans', 'mixed', 'bots'] as const;
 export const AMONG = ['all', ...GAME_KINDS] as const;
 export type Among = (typeof AMONG)[number];
 /**
- * Which rounds a record is over: those played here (`Among`, or '1v1': those of `humans` with two hands), or ('real')
- * those of games played with real cards and written down (`RealGame`). The two are kept apart: no real round is among
- * any of the others, 'all' included.
+ * Which rounds a record is over: those played here (`Among`), or ('real') those of games played with real cards and
+ * written down (`RealGame`). The two are kept apart: no real round is among any of the others, 'all' included.
  */
-export const RECORD_AMONG = ['all', 'humans', '1v1', 'mixed', 'bots', 'real'] as const;
+export const RECORD_AMONG = [...AMONG, 'real'] as const;
 export type RecordAmong = (typeof RECORD_AMONG)[number];
 
 /** The most a real game is written down with: players, rounds, and a score either way. */
@@ -530,6 +529,8 @@ export interface Stats extends Wins {
 
 /** How one person has done against another, over the rounds they both played signed in (of those `RecordAmong` says). */
 export interface Versus extends Results {
+  /** Of those rounds, the ones with nobody else in them. */
+  alone: Results;
   /**
    * How far ahead of the other they finished, on average over those rounds: the places between them over the size of
    * the table less one, a tie counting half (−1 to 1; 0 with no rounds).
