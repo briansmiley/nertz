@@ -83,7 +83,7 @@ export function Vouch({ account, change, vouched, cancel }: { account: Account; 
             </p>
           </form>
         ) : (
-          <Code key={sends} to={account.email ?? ''} busy={busy} word="Next" enter={enter} typing={() => setTrouble(null)}>
+          <Code key={sends} to={account.email ?? ''} busy={busy} word="Next" trouble={trouble} enter={enter} typing={() => setTrouble(null)}>
             <button type="button" disabled={busy} onClick={() => void send()}>
               Send again
             </button>
@@ -96,7 +96,7 @@ export function Vouch({ account, change, vouched, cancel }: { account: Account; 
           </Code>
         )}
       </div>
-      <Trouble said={trouble} />
+      {by === 'password' && <Trouble said={trouble} />}
     </>
   );
 }

@@ -1,6 +1,7 @@
 // Installing the game from its own menu (Menu.tsx `Install`). Chrome and those built on it let a page ask: they offer it
 // an install once it may be asked for (`beforeinstallprompt`), and never where the game is installed already. Every other
 // browser has a way of its own or none, and is only told of (`howTo`). Chrome's own popup is left to come up as it would.
+// And closing it, once installed, from the same menu (`closeGame`).
 import { iPhone } from './device';
 import { store } from './store';
 
@@ -15,10 +16,16 @@ const at = store<Offer | 'none' | 'done'>('none');
 /** Whether there is anything to install: not in the installed game itself, nor once it has just been. */
 export const useInstallable = (): boolean => at.use() !== 'done';
 
+/** Whether this window is the installed game's own (`startInstall`): not so in a tab it has just been installed from. */
+let installed = false;
+
 /** Listens for the offer, from before the page is first drawn: it comes once, whenever the browser likes. */
 export function startInstall(): void {
   // (Asked now, before the page can have taken the whole screen for itself, which would read as the installed game's.)
-  if (window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone === true) at.set('done');
+  if (window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone === true) {
+    installed = true;
+    at.set('done');
+  }
   window.addEventListener('beforeinstallprompt', (e) => at.set(e as Offer));
   window.addEventListener('appinstalled', () => at.set('done'));
 }
@@ -32,6 +39,24 @@ export async function install(): Promise<boolean> {
     () => true,
     () => false,
   );
+}
+
+/**
+ * Whether the game has to offer a way to close it: on its first page, installed on Android, where it has the whole screen
+ * and nothing of the system's shows. A desktop window has its own close button, and an iPhone lets no page close itself.
+ */
+export const closable = (): boolean => installed && /Android/.test(navigator.userAgent) && location.pathname === '/';
+
+/** The window was asked to close and is still there, which the menu then says. */
+export const stayed = store(false);
+
+/**
+ * Closes the installed game. The browser allows it only while the window's history has a single entry (going back does
+ * not shorten it), and otherwise does nothing: whether it is closing, `closed` says at once.
+ */
+export function closeGame(): void {
+  window.close();
+  stayed.set(!window.closed);
 }
 
 /**

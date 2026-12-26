@@ -3,10 +3,11 @@
 // table's actions; Play offline or online, at a table or at none, which has its name on it (which are there, open or
 // not, and what each does, is actions.ts); and under them for an
 // admin how much the game is played (Usage.tsx), which opens in the same place, where feedback has no button of its own
-// the way to it, likewise (and to the score sheet, while a round is on), and at the far end leaving the table. Install
+// the way to it, likewise (and to the score sheet, while a round is on), and at the far end leaving the table, or on
+// the first page closing the installed game. Install
 // (install.ts) is at the left of where you play, which is then at the right, a rule between; with no such line, it is first in the last.
 // Sound on or off is beside its heading in the settings (Settings.tsx).
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { isLive } from '../shared/engine';
 import { SPEEDS, speedText } from '../shared/protocol';
@@ -15,7 +16,7 @@ import { answer, press, useAsked, type ActionId, type TableAction } from './acti
 import { aid, speedOf, testing, useSight, type Aid } from './aids';
 import { post } from './net';
 import { useEscape } from './dismiss';
-import { howTo, install, useInstallable } from './install';
+import { howTo, install, stayed, useInstallable } from './install';
 import { store } from './store';
 import { useAboveKeyboard } from './viewport';
 import { Again, BotOut, Bug, Chair, Chart, DealAgain, Door, Flag, Freeze, Globe, GlobeOff, PauseIcon, Play, Redeal, ScorePad, SeeBots, Slower } from './icons';
@@ -38,11 +39,13 @@ export function useCovered(): boolean {
   return slip !== null || sheet;
 }
 
-/** Each action's icon, before its name. */
-/** The ones whose name is on the button, beside the icon: where you play is not a thing a picture says. */
-const SAID: ReadonlySet<ActionId> = new Set(['offline', 'online']);
+/** The ones whose name is on the button, beside the icon: where you play is not a thing a picture says, nor, on the first page, what the door leaves. */
+const SAID: ReadonlySet<ActionId> = new Set(['offline', 'online', 'close']);
+/** The ways out, at the far end of the last line. */
+const OUT: ReadonlySet<ActionId> = new Set(['leave', 'close']);
 
-export const ICONS: Record<ActionId, () => React.JSX.Element> = { pause: PauseIcon, resume: Play, vote: Flag, redeal: Redeal, reset: Again, stand: Chair, offline: GlobeOff, online: Globe, leave: Door };
+/** Each action's icon, before its name. */
+export const ICONS: Record<ActionId, () => React.JSX.Element> = { pause: PauseIcon, resume: Play, vote: Flag, redeal: Redeal, reset: Again, stand: Chair, offline: GlobeOff, online: Globe, leave: Door, close: Door };
 
 /** Back to the menu, at the head of a slip it led to. (No tip: the chevron says it, and a tip would box it.) */
 export function Back({ onClick }: { onClick: () => void }) {
@@ -72,7 +75,7 @@ function Install({ how, setHow }: { how: boolean; setHow: (how: boolean) => void
 
 /**
  * Your settings (`children`) over the lines of what to do. The vote leaves the slip up (its tally is on
- * it); anything else puts it away (`onDone`) or opens feedback (`onFeedback`) or the score sheet (`onScores`), or for an admin how much the game is
+ * it), and so does closing the game (if it cannot, that is said on it); anything else puts it away (`onDone`) or opens feedback (`onFeedback`) or the score sheet (`onScores`), or for an admin how much the game is
  * played (`onUsage`, none for anyone else). One that cannot be undone puts it away and asks (`Sure`).
  */
 export function Menu({ room, actions, onScores, onFeedback, onUsage, onDone, children }: { room: RoomView | null | undefined; actions: TableAction[]; onScores?: () => void; onFeedback?: () => void; onUsage?: () => void; onDone: () => void; children: ReactNode }) {
@@ -91,7 +94,7 @@ export function Menu({ room, actions, onScores, onFeedback, onUsage, onDone, chi
           e.currentTarget.blur(); // keep Space for the cards
           if (a.coming) return; // (not yet: it stays, and so does the menu; its name is still its tip)
           press(a.id, room ?? null);
-          if (a.id !== 'vote') onDone(); // (the vote stays up: its tally is the answer)
+          if (a.id !== 'vote' && a.id !== 'close') onDone(); // (those stay up: the answer is on the menu)
         }}
       >
         <Icon />
@@ -101,9 +104,9 @@ export function Menu({ room, actions, onScores, onFeedback, onUsage, onDone, chi
     );
   };
   /** The table's own, and on a line to itself where you play: its words want the room. */
-  const table = actions.filter((a) => a.id !== 'leave' && !SAID.has(a.id));
-  const where = actions.filter((a) => SAID.has(a.id));
-  const leave = actions.find((a) => a.id === 'leave');
+  const table = actions.filter((a) => !OUT.has(a.id) && !SAID.has(a.id));
+  const where = actions.filter((a) => !OUT.has(a.id) && SAID.has(a.id));
+  const out = actions.filter((a) => OUT.has(a.id));
   const installs = useInstallable();
   const [how, setHow] = useState(false);
   const button = installs && <Install how={how} setHow={setHow} />;
@@ -112,6 +115,8 @@ export function Menu({ room, actions, onScores, onFeedback, onUsage, onDone, chi
       {howTo()}
     </p>
   );
+  const stays = stayed.use();
+  useEffect(() => () => stayed.set(false), []); // (said until the menu is put away)
   return (
     <section className="slip menu" id="menu" aria-label="Menu">
       {children}
@@ -129,7 +134,7 @@ export function Menu({ room, actions, onScores, onFeedback, onUsage, onDone, chi
             {told}
           </div>
         )}
-        {(!!onScores || !!onUsage || !!onFeedback || !!leave || (installs && !where.length)) && (
+        {(!!onScores || !!onUsage || !!onFeedback || out.length > 0 || (installs && !where.length)) && (
           <div className="line">
             {!where.length && button}
             {onScores && (
@@ -148,9 +153,14 @@ export function Menu({ room, actions, onScores, onFeedback, onUsage, onDone, chi
                   <Bug />
                 </button>
               )}
-              {leave && act(leave)}
+              {out.map(act)}
             </span>
             {!where.length && told}
+            {stays && (
+              <p className="how" role="status" ref={seen}>
+                Use Android’s Back until it closes.
+              </p>
+            )}
           </div>
         )}
       </div>

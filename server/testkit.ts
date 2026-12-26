@@ -355,8 +355,8 @@ export function fakeResend({ refuse = false } = {}): Sent[] {
   return sent;
 }
 
-/** The code in the last email sent to `to`. */
-export const codeIn = (sent: readonly Sent[], to: string): string => /\b(\d{6})\b/.exec([...sent].reverse().find((m) => m.to.includes(to))?.subject ?? '')![1]!;
+/** The code in the last email sent to `to`: what its subject starts with, if that is one. */
+export const codeIn = (sent: readonly Sent[], to: string): string => /^([A2-9JQK]{6}) /.exec([...sent].reverse().find((m) => m.to.includes(to))?.subject ?? '')![1]!;
 
 /** A browser's part, done by hand: cookies kept between requests, sent from the app's own pages, redirects not followed. */
 export class Browser {

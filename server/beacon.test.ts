@@ -247,7 +247,7 @@ describe('pings, counted', () => {
       tables = [];
       await vi.advanceTimersByTimeAsync(PING_GONE_MS + PING_CHECK_MS);
       expect(push.mock.calls[2]).toEqual([DEVICE, { names: [], codes: [], url: '/', quiet: true }]);
-      expect(sent(push.mock.calls[2]![1])).toEqual({ title: "No one's at a table now", body: '', url: '/', quiet: true });
+      expect(sent(push.mock.calls[2]![1])).toEqual({ title: "No one's at a table now", body: '', url: '/', quiet: true, over: true });
       tables = [table('ABCD', 'cyd')]; // (and nothing more is said until someone comes whom they may be pinged of)
       await vi.advanceTimersByTimeAsync(PING_GONE_MS * 3);
       expect(push).toHaveBeenCalledTimes(3);
