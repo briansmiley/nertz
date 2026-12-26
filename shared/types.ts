@@ -529,6 +529,8 @@ export interface Stats extends Wins {
 
 /** How one person has done against another, over the rounds they both played signed in (of those `RecordAmong` says). */
 export interface Versus extends Results {
+  /** Of those rounds, the ones with nobody else in them. */
+  alone: Results;
   /**
    * How far ahead of the other they finished, on average over those rounds: the places between them over the size of
    * the table less one, a tie counting half (−1 to 1; 0 with no rounds).

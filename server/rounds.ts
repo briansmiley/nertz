@@ -181,11 +181,11 @@ const counted = (id: string): string =>
   `($among = 'all' or $among = (select case when sum(k.bot is not null) = 0 then 'humans' when sum(k.bot is null) >= 2 then 'mixed' else 'bots' end
                                   from hand k where k.round = ${id}))`;
 
-/** A score against one of the others: a round only one of them has a score in counts for none of the three. */
-const results = (score: string, against: string, prefix = '') => `
-  count(*) filter (where ${score} is not null and ${against} is not null) as ${prefix}contested,
-  count(*) filter (where ${score} > ${against}) as ${prefix}won,
-  count(*) filter (where ${score} = ${against}) as ${prefix}tied`;
+/** A score against one of the others, over the rounds `of` says: a round only one of them has a score in counts for none of the three. */
+const results = (score: string, against: string, prefix = '', of = 'true') => `
+  count(*) filter (where ${of} and ${score} is not null and ${against} is not null) as ${prefix}contested,
+  count(*) filter (where ${of} and ${score} > ${against}) as ${prefix}won,
+  count(*) filter (where ${of} and ${score} = ${against}) as ${prefix}tied`;
 
 /** How many finished below this score, a tie counting half (less the half for the hand itself). */
 const below = (score: string) => `sum((o.delta < ${score}) + (o.delta = ${score}) * 0.5) - 0.5`;
@@ -231,6 +231,7 @@ const playedAway = { made: '0', suffered: '0', onThem: '0', onYou: '0' };
 
 // Edge: the places between the two over the size of the table less one, averaged over their rounds together.
 const against = (s: typeof playedHere) => `${results('score', 'delta', 'vs_')},
+  ${results('score', 'delta', 'alone_', 'others = 1')},
   coalesce(avg((visitorPlace - ownerPlace) / others), 0) as edge,
   coalesce(sum(score), 0) as yours, coalesce(sum(delta) filter (where score is not null), 0) as theirs,
   ${s.onThem} as onThem, ${s.onYou} as onYou`;
@@ -243,9 +244,10 @@ const figures = (source: string, s: typeof playedHere) => `${source}
     from placed`;
 
 /** The visitor against the owner, from the same row as the record. */
-type Comparison = { vs_contested: number; vs_won: number; vs_tied: number; edge: number; yours: number; theirs: number; onThem: number; onYou: number };
+type Comparison = { vs_contested: number; vs_won: number; vs_tied: number; alone_contested: number; alone_won: number; alone_tied: number; edge: number; yours: number; theirs: number; onThem: number; onYou: number };
 const comparison = (v: Comparison): Versus => ({
   contested: v.vs_contested, won: v.vs_won, tied: v.vs_tied,
+  alone: { contested: v.alone_contested, won: v.alone_won, tied: v.alone_tied },
   edge: v.edge, points: v.yours, theirs: v.theirs, snipes: v.onThem, sniped: v.onYou,
 });
 
