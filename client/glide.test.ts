@@ -40,7 +40,7 @@ it('a draw is shown in this window\'s own time: a card off the stock every step,
   expect([waits.at, changesIn(waits, 3)]).toEqual([3, Infinity]);
 });
 
-it('the cards of a draw off the stock so far are held above it, and the rest still lie on it, all face-down; down, the hand is drawn as it is', () => {
+it('the cards of a draw off the stock so far are held above it, and the rest still lie on it, all face-down; down, the hand is drawn as it is, the group landing', () => {
   const p = drawn();
   const group = ids(p.waste.slice(-3)); // in the order dealt
   for (const k of [1, 2, 3] as const) {
@@ -50,7 +50,8 @@ it('the cards of a draw off the stock so far are held above it, and the rest sti
     expect(hand.waste).toEqual(p.waste.slice(0, -3));
     expect([...hand.held!, ...hand.stock.slice(p.stock.length)].every(isHidden)).toBe(true);
   }
-  for (const lies of [record(p, 'gliding'), record(p, 'over'), new Map()]) expect(dealt(p, lies)).toBe(p);
+  expect(dealt(p, record(p, 'gliding'))).toEqual({ ...p, landing: 3 });
+  for (const lies of [record(p, 'over'), new Map()]) expect(dealt(p, lies)).toBe(p);
   // The record is of that draw and no other: of the round still on screen when the next is dealt, say.
   const other: Glides = new Map([['another', { ...fresh, at: 2 }]]);
   expect([dealt(p, other), onItsWay(other, p)]).toEqual([p, null]);

@@ -60,9 +60,10 @@ export function changesIn({ at, ran }: Glide, n: number): number {
 
 const unknown = (c: AnyCard): AnyCard => ({ id: c.id, owner: c.owner, hidden: true as const });
 
-/** A hand as it is drawn: while its group is being counted off, the cards off so far are held above the stock, and the rest still lie on it, all face-down. */
+/** A hand as it is drawn: while its group is being counted off, the cards off so far are held above the stock, and the rest still lie on it, all face-down; down, they are the top of the waste, `landing` until they lie on it. */
 export function dealt(p: PlayerState, glides: Glides): DrawnHand {
   const off = onItsWay(glides, p)?.at;
+  if (off === 'gliding') return { ...p, landing: p.draw!.n };
   if (typeof off !== 'number') return p;
   const group = p.waste.slice(-p.draw!.n).map(unknown);
   return { ...p, stock: [...p.stock, ...group.slice(off).reverse()], waste: p.waste.slice(0, -group.length), held: group.slice(0, off) };

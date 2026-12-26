@@ -1652,6 +1652,14 @@ describe('the stock and the waste', () => {
 });
 
 describe('a group dealt off the stock', () => {
+  it('takes nothing out from under the top of the waste while it glides there', () => {
+    const g = inPlay(seats(5), lcg(7));
+    const p = g.players[0]!;
+    const at = (drawn: number, landing?: number) =>
+      computeLayout(1280, 800, g, 0, { hands: g.players.map((q) => (q === p ? { ...p, stock: p.stock.slice(drawn), waste: p.stock.slice(0, drawn), ...(landing && { landing }) } : q)) }).cards.filter((c) => c.mine && c.pile === 'waste');
+    for (const drawn of [4, 8, 15]) expect(at(drawn + 3, 3).slice(0, -3)).toEqual(at(drawn));
+  });
+
   /**
    * Seat 0's draw (one step, the whole group) as a window deals it out (glide.ts), `k` steps in: `k` cards off
    * the stock so far (1 to 3), or at the fourth step, the group down. The table laid out so, in a window `W` by `H`.
