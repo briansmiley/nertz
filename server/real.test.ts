@@ -610,7 +610,8 @@ describe('real games, over the wire', () => {
       { ...SENT, rounds: [[1, 2, 3]] },
       { ...SENT, rounds: [[null, null, null, null]] },
       { ...SENT, rounds: [[1.5, 2, 3, 4]] },
-      { ...SENT, rounds: [[100, 2, 3, 4]] },
+      { ...SENT, rounds: [[53, 2, 3, 4]] },
+      { ...SENT, rounds: [[-27, 2, 3, 4]] },
       { ...SENT, rounds: [['1', 2, 3, 4]] },
       { players: SENT.players },
       { ...SENT, draft: undefined },
@@ -625,7 +626,7 @@ describe('real games, over the wire', () => {
     for (const sent of refused) expect((await post(ada, sent)).status, JSON.stringify(sent)).toBe(400);
     expect(await games(ada)).toEqual([]);
     // (Two guests may share a name; whoever wrote it down need not be in it.)
-    expect((await post(ada, { draft: SENT.draft, players: [{ name: 'Dee' }, { name: 'Dee' }], rounds: [[1, -99]], finished: true })).status).toBe(200);
+    expect((await post(ada, { draft: SENT.draft, players: [{ name: 'Dee' }, { name: 'Dee' }], rounds: [[52, -26]], finished: true })).status).toBe(200);
     expect(await games(ada)).toMatchObject([{ yours: {}, players: [{ name: 'Dee', you: false, who: null }, { name: 'Dee', you: false, who: null }] }]);
   });
 

@@ -1,7 +1,7 @@
 // The players of a real game (client/Real.tsx): who is offered for one being written and in what order, whether taking
 // one out is asked about first, and what each comes to.
 import { cleanName } from '../shared/protocol';
-import { MAX_REAL_SCORE, type RealLine, type RealPerson, type RealRounds } from '../shared/types';
+import { isRealScore, type RealLine, type RealPerson, type RealRounds } from '../shared/types';
 import type { Offer } from './Combo';
 
 /** Those of these what is typed is in: in their name, and after them in their handle (of two of one name, it is what tells them apart). */
@@ -52,7 +52,7 @@ export function toAdd(free: Offer[], typed: string): { offers: Offer[]; more: nu
 export function scoreOf(typed: string): number | null | undefined {
   if (typed === '') return null;
   const n = /^\s*[-\u2212]?\d+\s*$/.test(typed) ? Number(typed.replace('\u2212', '-')) + 0 : NaN; // (+ 0: no minus nought)
-  return Math.abs(n) <= MAX_REAL_SCORE ? n : undefined;
+  return isRealScore(n) ? n : undefined;
 }
 
 /** Whether the player at `seat` has a score in any round: taken out, there is something to lose. */
