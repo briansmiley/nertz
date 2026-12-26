@@ -14,12 +14,14 @@ import { written } from '../shared/numbers';
 import { MAX_NAME_LENGTH } from '../shared/protocol';
 import { MAX_REAL_GAMES, MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, type Account, type RealGame, type RealLine, type RealPerson, type RealRounds } from '../shared/types';
 import { uuid } from '../shared/ids';
+import type { Rect } from './layout';
 import { deleteReal, guestGames, leaveReal, linkGuests, saveReal, useKnown, useKnownNow, useReal, useRealGame, writer } from './account';
 import { holdPage, keptAs, showPage } from './address';
 import { Combo, type Offer } from './Combo';
 import { Asked, Back } from './Menu';
 import { setPrefs, usePrefs } from './prefs';
 import { useDismiss, useModalFocus } from './dismiss';
+import { aboveKeyboard, height, useAboveKeyboard } from './viewport';
 import { bestOf, called, comesTo, found, hasScore, latestFirst, offered, scoreOf, toAdd } from './realPlayers';
 import { owed, saver, scored, sheetOf, writtenOf, type Player, type RealSheet, type Saver, type Saving, type Standing, type Written } from './realSheet';
 
@@ -128,14 +130,35 @@ function Score({ label, n, set }: { label: string; n: number | null; set: (n: nu
 
 /**
  * The `paper` as its room changes: as many columns as go in its width with none shown in part (styles/real.css `--fit`),
- * and the score being written still in sight, with the window turned or a keyboard up.
+ * and the score being written still in sight, with the window turned, or a phone's keyboard up. The keyboard only covers
+ * the page: for as long as it does, the page has as much room again at its foot (`--keyboard`), the sheet is shorter by as
+ * much (styles/real.css), and all of it, its names too, is brought clear of the keyboard, from one score to the next.
  */
 function useRoom(paper: RefObject<HTMLDivElement | null>): void {
   useLayoutEffect(() => {
-    const keep = (): void => {
+    /** As much as the keyboard covers given back at the page's foot, and what is scrolled to kept within `left`, what it leaves: as it was, for no keyboard. */
+    const clear = (left: Rect | null): void => {
+      document.documentElement.style.setProperty('--keyboard', left ? `${height() - left.h}px` : '');
+      document.body.style.scrollPadding = left ? `${left.y}px 0 ${height() - left.y - left.h + BAR_PX}px` : '';
+    };
+    const keep = (e?: Event): void => {
+      const seen = window.visualViewport;
       const at = document.activeElement;
       // (Pinched in, what is seen is for whoever pinched it to move.)
-      if (at?.matches('input') && paper.current?.contains(at) && Math.abs((window.visualViewport?.scale ?? 1) - 1) < 0.01) at.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const writing = !!at?.matches('input') && !!paper.current?.contains(at) && Math.abs((seen?.scale ?? 1) - 1) < 0.01;
+      const left = seen && aboveKeyboard(height(), seen);
+      // (Gone from the scores to something else on the page, it does not move under the press: the keyboard goes first.)
+      if (writing || !left) clear(left);
+      if (writing && left) paper.current!.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      // (With no keyboard, the browser itself shows what is gone to.)
+      if (writing && (left || e?.type !== 'focusin')) at.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
+    // (And a moment later: an iPhone may still be moving what is seen, to show the field as it was before.)
+    let later: ReturnType<typeof setTimeout> | undefined;
+    const soon = (e: Event): void => {
+      keep(e);
+      clearTimeout(later);
+      later = setTimeout(keep, 350, e);
     };
     const fit = (): void => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -145,15 +168,21 @@ function useRoom(paper: RefObject<HTMLDivElement | null>): void {
     fit();
     const seen = new ResizeObserver(fit);
     seen.observe(paper.current!);
-    window.addEventListener('resize', keep);
-    window.visualViewport?.addEventListener('resize', keep);
+    window.addEventListener('resize', soon);
+    window.visualViewport?.addEventListener('resize', soon);
+    document.addEventListener('focusin', soon);
     return () => {
       seen.disconnect();
-      window.removeEventListener('resize', keep);
-      window.visualViewport?.removeEventListener('resize', keep);
+      clearTimeout(later);
+      window.removeEventListener('resize', soon);
+      window.visualViewport?.removeEventListener('resize', soon);
+      document.removeEventListener('focusin', soon);
+      clear(null);
     };
   }, []);
 }
+/** What a score is kept clear of besides the keyboard: the bar an iPhone floats over it, which may lie on what is said to be seen. */
+const BAR_PX = 60;
 /** The margin a round's number is in, and the narrowest a column of scores is. */
 const [MARGIN_REM, COLUMN_REM] = [1.7, 3.5];
 
@@ -172,11 +201,11 @@ type Dropping = { player: number } | { round: number };
  * others, so that the one being written in is never found to be another's score.
  */
 function Sheet({ players, rounds, guests = true, leaves = true, beside, copy, edit }: { players: { id: string; name: string; handle?: string | null; you?: boolean; who?: string | null }[]; rounds: RealRounds; guests?: boolean; leaves?: boolean; beside?: { other: Written | null; unlike: Set<string> }; copy?: number; edit?: { score: (round: number, seat: number, n: number | null) => void; drop: (what: Dropping) => void; who: (seat: number) => Offer[]; as: (seat: number, who: Offer) => void } }) {
-  /** What is up over it: whether to take something out; who a column is; or what can be done with the one whose name was pressed, under that name on the page. */
-  const { asked, ask } = useQuestion<{ drop: Dropping } | { who: number } | { pressed: number; at: DOMRect }>(says({ players, rounds }));
+  /** What is up over it: whether to take something out; who a column is; or what can be done with the one whose name was pressed, under that name (`by`). */
+  const { asked, ask } = useQuestion<{ drop: Dropping } | { who: number } | { pressed: number; by: Element }>(says({ players, rounds }));
   const dropping = asked && 'drop' in asked ? asked.drop : null;
   const asking = asked && 'who' in asked ? asked.who : null;
-  const pressed = asked && 'pressed' in asked ? { seat: asked.pressed, at: asked.at } : null;
+  const pressed = asked && 'pressed' in asked ? { seat: asked.pressed, by: asked.by } : null;
   const { realAverage: average } = usePrefs();
   const feet = players.map((_, seat) => comesTo(rounds, seat, average));
   const best = bestOf(rounds, players.length, average);
@@ -210,7 +239,7 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, copy, ed
             {players.map((p, seat) => (
               <th key={p.id} scope="col" className={`${p.you ? 'yours' : ''}${guests && p.who === null ? ' guest' : ''}${beside?.unlike.has(p.id) ? ' marked' : ''}`}>
                 {edit || (p.handle && leaves) ? (
-                  <button type="button" className="nm" data-tip={p.name} onClick={(e) => (edit ? ask({ pressed: seat, at: e.currentTarget.getBoundingClientRect() }) : showPage(p.handle!))}>
+                  <button type="button" className="nm" data-tip={p.name} onClick={(e) => (edit ? ask({ pressed: seat, by: e.currentTarget }) : showPage(p.handle!))}>
                     {p.name}
                   </button>
                 ) : (
@@ -259,7 +288,7 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, copy, ed
       {pressed && edit && players[pressed.seat] && (
         <NameMenu
           name={players[pressed.seat]!.name}
-          at={pressed.at}
+          by={pressed.by}
           page={leaves && players[pressed.seat]!.handle ? () => showPage(players[pressed.seat]!.handle!) : undefined}
           change={whoAt(pressed.seat).length ? () => ask({ who: pressed.seat }) : undefined}
           remove={() => drop({ player: pressed.seat })}
@@ -283,9 +312,11 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, copy, ed
   );
 }
 
-/** What can be done with a player of a sheet being written, under their name (`at`): gone to their page, said to be someone else, taken out. Esc, or a press anywhere else, is none of them. */
-function NameMenu({ name, at, page, change, remove, close }: { name: string; at: DOMRect; page?: () => void; change?: () => void; remove: () => void; close: () => void }) {
+/** What can be done with a player of a sheet being written, under their name (`by`), wherever a keyboard going leaves that: gone to their page, said to be someone else, taken out. Esc, or a press anywhere else, is none of them. */
+function NameMenu({ name, by, page, change, remove, close }: { name: string; by: Element; page?: () => void; change?: () => void; remove: () => void; close: () => void }) {
   const list = useRef<HTMLDivElement>(null);
+  useAboveKeyboard(true);
+  const at = by.getBoundingClientRect();
   useDismiss(list, true, close);
   useModalFocus(list, true);
   const line = (word: string, then: () => void) => (

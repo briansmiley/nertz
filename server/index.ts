@@ -15,7 +15,7 @@ import { profileHandler } from './profile';
 import { realHandler } from './real';
 import { byPush, openBeacon, pushFromEnv, type Calling, type Push, type PushOptions } from './beacon';
 import { openPictures } from './pictures';
-import { givePasswords, isSeeded, seed } from './seed';
+import { givePasswords, isSeeded, seed, writeReal } from './seed';
 import { dataFromEnv, openDb, transaction } from './db';
 import { sweepAccounts } from './forget';
 import { openReports } from './reports';
@@ -396,6 +396,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         const handle = handleOf(path.slice(DEV_AS_PATH.length + 1));
         const allowed = localDev(req) || (deployedForTesting() && !!handle && isSeeded(accounts?.whose(handle)?.id ?? ''));
         if (!accounts || !handle || !allowed) return json(res, 404, null);
+        const as = accounts.whose(handle);
+        if (rounds && as) writeReal(rounds, as, Number(new URL(req.url ?? '/', 'http://localhost').searchParams.get('real')));
         accounts
           .signInAs(handle)
           .then((cookies) => (cookies ? res.writeHead(302, { location: landing(req), 'set-cookie': cookies, 'cache-control': 'no-store' }).end() : json(res, 404, null)))

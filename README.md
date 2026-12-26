@@ -64,7 +64,9 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
     yours again, as it would be anyone's who was first at it and here.
 - `/dev/as/<handle>`: signs the window in as a made-up account (server/seed.ts) and goes home, or to `?to=<path>`:
   `/dev/as/main?to=/u/main/following` is Main's Following list, signed in as Main (`/followers`, who follows Main;
-  `/real`, a real game to write down, as Log a real game on Main's page opens; `/games`, all Main's real games). Main
+  `/real`, a real game to write down, as Log a real game on Main's page opens; `/games`, all Main's real games). With
+  `&real=12`, twelve rounds of it are written already, unless there is one being written
+  (`/dev/as/main?to=/u/main/real&real=12`). Main
   follows 21 of the others and 14 follow Main, not all of them followed back; they have pictures or not, pages private or not (`jen`, `anastasia`, `wren`), names short and as long as
   a name can be (`bartholomew`, `maximiliano`), and one none. Main, Rosie and nine others have some months of rounds behind them, and real games with guests in them,
   up to today, for anything about records (played beforehand by scripts/seed-rounds.ts). To look at anything of accounts (pages, following,

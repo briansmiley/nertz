@@ -8,11 +8,12 @@
 // no secret, and is only ever these accounts' (shorter than anyone may set, so no real account can have it), given only
 // where `/dev/as/` signs in as them. Made again from nothing each time: every account here, and only these,
 // is `seed-<handle>`, as every sitting made here is `seed-<n>` (a round someone plays as one of them stays), and nothing else in the database is touched. A handle someone real has already is left theirs: the one made here is then `seed-<handle>`.
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { hashPassword } from 'better-auth/crypto';
 import sharp from 'sharp';
 import { transaction, type Db } from './db';
-import type { BotLevel, Crop, RoundEnd } from '../shared/types';
+import { MAX_REAL_ROUNDS, type BotLevel, type Crop, type RoundEnd } from '../shared/types';
 import type { Pictures } from './pictures';
 import { openRounds, type Rounds } from './rounds';
 
@@ -185,7 +186,7 @@ function playRounds(db: Db, now = Date.now()): void {
       );
     }
   }
-  writeReal(db, rounds, real, names, now);
+  keepReal(db, rounds, real, names, now);
 }
 
 /** The draft, revision and columns of each real game made here are drawn as a browser's are, so that it can be edited, and all start with this. */
@@ -193,7 +194,7 @@ const REAL_ID = '5eed0000-0000-4000-8000-';
 const realId = (game: number, column = 0): string => REAL_ID + String(game * 100 + column).padStart(12, '0');
 
 /** Their real games, afresh: also one edited or deleted since, or that someone took themselves off. One written down since stays. */
-function writeReal(db: Db, rounds: Rounds, games: SeededReal[], names: Map<string, string>, now: number): void {
+function keepReal(db: Db, rounds: Rounds, games: SeededReal[], names: Map<string, string>, now: number): void {
   for (const table of ['real_game', 'real_gone']) db.prepare(`delete from ${table} where logged_by like 'seed-%' and draft like '${REAL_ID}%'`).run();
   for (const [n, { ago, who, rounds: scores }] of games.entries()) {
     const players = who.map((w, column) => {
@@ -218,4 +219,12 @@ export async function givePasswords(db: Db): Promise<void> {
     db.prepare("delete from account where userId like 'seed-%'").run();
     db.prepare(`insert into account (id, accountId, providerId, userId, password, createdAt, updatedAt) select id, id, 'credential', id, ?, ?, ? from "user" where id like 'seed-%'`).run(hash, now, now);
   });
+}
+
+/** A real game for whoever `by` is to go on writing (`/dev/as/<handle>?real=<n>`): `n` rounds of five players, them and four guests. None, if they are writing one already. */
+export function writeReal(rounds: Rounds, by: { id: string; name: string | null }, n: number): void {
+  if (!(n >= 1) || rounds.realWriting(by.id)) return;
+  const players = [by.name ?? 'You', 'Rosie', 'Manish', 'Bartholomew Fitzroy', 'Jo'].map((name, i) => ({ id: randomUUID(), name, who: i ? null : by.id }));
+  const scores = Array.from({ length: Math.min(Math.floor(n), MAX_REAL_ROUNDS) }, (_, r) => players.map((_, seat) => ((r * 7 + seat * 11) % 31) - 8));
+  rounds.saveReal(by.id, { draft: randomUUID(), was: null, rev: randomUUID(), players, rounds: scores, finished: false }, (who) => ({ account: who }));
 }
