@@ -21,7 +21,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH } from '../shared/paths';
 import { cleanName, isObj } from '../shared/protocol';
-import { MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, MAX_REAL_SCORE, type RealGame, type RealPerson } from '../shared/types';
+import { isRealScore, MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, type RealGame, type RealPerson } from '../shared/types';
 import type { Accounts } from './accounts';
 import { json, preamble } from './http';
 import type { Named, RealSheet, Rounds } from './rounds';
@@ -49,7 +49,7 @@ export function realSheet(v: unknown): RealSheet | null {
     if (!isObj(p) || !name || !drawn(p.id) || players.some((q) => q.id === p.id) || (p.who !== null && typeof p.who !== 'string')) return null;
     players.push({ id: p.id, name, who: p.who as string | null });
   }
-  const score = (n: unknown): n is number | null => n === null || (Number.isInteger(n) && Math.abs(n as number) <= MAX_REAL_SCORE);
+  const score = (n: unknown): n is number | null => n === null || (typeof n === 'number' && isRealScore(n));
   const rounds = v.rounds as unknown[];
   if (!rounds.every((r): r is (number | null)[] => Array.isArray(r) && r.length === players.length && r.every(score))) return null;
   if (finished && !rounds.some((r) => r.some((n) => n !== null))) return null;

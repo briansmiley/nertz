@@ -432,10 +432,11 @@ export const RECORD_SPANS = {
 export type RecordSpan = keyof typeof RECORD_SPANS;
 export const isRecordSpan = (v: unknown): v is RecordSpan => typeof v === 'string' && Object.hasOwn(RECORD_SPANS, v);
 
-/** The most a real game is written down with: players, rounds, and a score either way. */
+/** The most a real game is written down with: players and rounds. */
 export const MAX_REAL_PLAYERS = 12;
 export const MAX_REAL_ROUNDS = 100;
-export const MAX_REAL_SCORE = 99;
+/** Whether a round can come to `n` for someone: every card of theirs in the middle at most, and at least none, with a whole nertz pile (13) left. */
+export const isRealScore = (n: number): boolean => Number.isInteger(n) && n >= -26 && n <= 52;
 /** The most real games listed at once (`GET /real`): more are asked for past them. */
 export const REAL_LISTED = 50;
 /** The most real games one writer has kept: some ten years of two a week. (They are in the one file everything kept is in, and anyone signed in can write them.) */
