@@ -1,4 +1,4 @@
-// The browser's offer to install the game (client/install.ts), over a window of the test's own.
+// The browser's offer to install the game, and closing it once installed (client/install.ts), over a window of the test's own.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 // (The hook, read outside a component: just what it says now.)
@@ -50,6 +50,35 @@ it('is not there in the installed game', () => {
   mod.startInstall();
   shown = false;
   expect(mod.useInstallable()).toBe(false);
+});
+
+it('is to be closed from its menu on the first page of the installed game on Android alone: not in a tab, even one just installed from, nor on another page, nor on Windows or an iPhone', () => {
+  const on = (userAgent: string, pathname = '/') => (vi.stubGlobal('navigator', { userAgent }), vi.stubGlobal('location', { pathname }));
+  const ANDROID = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36';
+  on(ANDROID);
+  expect(mod.closable()).toBe(false);
+  page.dispatchEvent(new Event('appinstalled'));
+  expect(mod.closable()).toBe(false);
+  shown = true;
+  mod.startInstall();
+  shown = false;
+  expect(mod.closable()).toBe(true);
+  on(ANDROID, '/decks');
+  expect(mod.closable()).toBe(false);
+  on('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36');
+  expect(mod.closable()).toBe(false);
+  on('Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1');
+  expect(mod.closable()).toBe(false);
+});
+
+it('asked to close, says it stayed only if the browser would not have it', () => {
+  const window = Object.assign(page, { closed: false, close: vi.fn() });
+  mod.closeGame();
+  expect(window.close).toHaveBeenCalledTimes(1);
+  expect(mod.stayed.get()).toBe(true);
+  window.close.mockImplementation(() => void (window.closed = true));
+  mod.closeGame();
+  expect(mod.stayed.get()).toBe(false);
 });
 
 it('says how, by the system: an iPad is not the Mac it says it is, and a desktop browser that cannot install is sent to one that can', () => {

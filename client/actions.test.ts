@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { applyIntent, deal, finishDeal, RESHUFFLES_BEFORE_VOTE, resolveEndVote, seatedPeople, startCountdown } from '../shared/engine';
 import { inPlay, lcg, roomOf } from '../shared/testkit';
 import type { GameState, PlayerView, RoomView } from '../shared/types';
-import { answer, askedFor, ballot, canPause, canRedeal, canReset, canResume, openAction, pauseKeyAction, press, standing, tableActions } from './actions';
+import { actionsAt, answer, askedFor, ballot, canPause, canRedeal, canReset, canResume, openAction, pauseKeyAction, press, standing, tableActions } from './actions';
 
 const redeal = vi.hoisted(() => vi.fn());
+const install = vi.hoisted(() => ({ closable: vi.fn(() => false), closeGame: vi.fn() }));
 vi.mock('./net', async (orig) => ({ ...(await orig<typeof import('./net')>()), redeal }));
+vi.mock('./install', () => install);
 
 const live = inPlay([0, 1, 2], lcg(7));
 const voting = (g: GameState, seat: number): GameState => {
@@ -79,6 +81,20 @@ describe("the table's actions", () => {
     expect(canReset(roomOf(live, 0))).toBe(false); // (not during a round)
     expect(canRedeal(room)).toBe(false);
     expect(canPause(room)).toBe(false);
+  });
+});
+
+describe('closing the installed game', () => {
+  it('is there at no table, after where you play, and only where the game has to offer it', () => {
+    expect(actionsAt(null).map((a) => a.id)).toEqual(['offline']);
+    press('close', null);
+    expect(install.closeGame).not.toHaveBeenCalled();
+    install.closable.mockReturnValue(true);
+    expect(actionsAt(null).map((a) => a.id)).toEqual(['offline', 'close']);
+    press('close', null);
+    expect(install.closeGame).toHaveBeenCalledOnce();
+    expect(ids(roomOf(live, 0))).not.toContain('close');
+    install.closable.mockReturnValue(false);
   });
 });
 

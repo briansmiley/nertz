@@ -648,7 +648,7 @@ input.choosepicture {
 }
 
 /* The way back to the home pad: as at the head of a slip. */
-.profile .back {
+.profile button.back {
   position: static;
   display: grid;
   flex: none;
@@ -742,7 +742,7 @@ input.choosepicture {
   height: 1.5rem;
 }
 
-/* An email and its button; then the code and its, and under them where it went. For a password, the email over the
+/* An email and its button; then the code and its, and over them where it went. For a password, the email over the
    password and its button. */
 .profile .mail form {
   display: grid;
@@ -759,13 +759,101 @@ input.choosepicture {
   grid-column: 1 / -1;
 }
 
+/* A code's places, right across, each a card, face-down until it is typed; under them, where it went and the button. */
 .profile .mail .code {
-  /* Exactly six digits (each with its letter-spacing) and the pad's side padding; the button stays at the far right. */
-  width: calc(6ch + 1.8em + 0.2rem);
-  max-width: 100%;
-  justify-self: start;
-  font-size: 1.7rem;
-  letter-spacing: 0.3em;
+  position: relative;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.profile .mail .code ~ * {
+  grid-row: 3;
+  align-self: center;
+}
+
+/* What the cards are for: where their code went. */
+.profile .mail .to {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.profile .mail .trouble {
+  color: var(--red);
+}
+
+.profile .mail .code ~ .sent {
+  grid-column: 1;
+}
+
+/* (As wide while a code is being tried, when it says only "…", so that the address beside it does not wrap anew.) */
+.profile .mail .code ~ .go {
+  min-width: 5.5rem;
+}
+
+.profile .code .place {
+  position: relative;
+  aspect-ratio: 90 / 126;
+  border-radius: 4px;
+  background: var(--paper); /* (no ruled lines behind a card as it turns) */
+  perspective: 300px;
+}
+
+/* (A layer of its own, being only six: made and unmade at each turn, Safari stalls on it.) */
+.profile .code .turn {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+
+.profile .code .front,
+.profile .code .back {
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+/* (About half as large as on the table, so its edge is too.) */
+.profile .code .back {
+  border-width: 2.5px;
+  transform: none;
+}
+
+/* A place still empty: the card's edge, and what is inside it faint. */
+.profile .code .back::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--card);
+  opacity: 0.55;
+}
+
+/* Where the next one goes (the last place, once all are in): ringed, and darker while they are being typed. */
+.profile .code .next {
+  outline: 2px solid rgba(27, 39, 51, 0.4);
+  outline-offset: 1px;
+}
+
+.profile .code:focus-within .next {
+  outline-color: var(--ink);
+}
+
+/* The field itself: only its presses and its keys are wanted. (Not `opacity: 0`: iOS then offers no Paste.) */
+.profile .mail .code input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  caret-color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.profile .mail .code input::selection {
+  background: transparent;
 }
 
 /* Chrome on iOS colours a field it fills (or offers to) from a script, in the field's own style, which neither
@@ -783,6 +871,12 @@ input.choosepicture {
   -webkit-background-clip: text;
   background-clip: text;
   transition: background-color 600000s 0s;
+}
+
+/* (A code filled in is seen as its cards alone.) */
+.profile .mail .code input:-webkit-autofill,
+.profile .mail .code input:autofill {
+  opacity: 0;
 }
 
 .profile .sent {

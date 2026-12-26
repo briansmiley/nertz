@@ -12,8 +12,8 @@
 //
 // And what a browser shows is kept true: while someone has been pinged, how things stand for them is looked at again
 // every so often, and once it has been otherwise for a while (`PING_GONE_MS`: not for a window that dropped and came
-// back) the notification is written over, quietly: with who is playing now, or that nobody is, but not to someone at a
-// table themselves, wherever it is: that would be untrue, and their own table is no news. Only while the server
+// back) the notification is written over, quietly, with who is playing now; or taken away, if nobody is, but not for someone
+// at a table themselves, wherever it is: they are looking at the game already. Only while the server
 // is up to see it: with nobody connected at all it sleeps (fly.toml), so the last to leave is often not told of. And
 // never to an iPhone, which makes a sound for every push: a sound should mean someone is playing.
 //
@@ -71,12 +71,13 @@ export const said = ({ names }: Pick<Ping, 'names'>): string => {
   return `${more.length === 0 ? `${first} and ${second}` : more.length === 1 ? `${first}, ${second} and ${more[0]}` : `${first}, ${second} and ${more.length} others`} are playing`;
 };
 
-/** A ping as it goes to a browser (public/sw.js shows it). */
-export const sent = (ping: Ping): { title: string; body: string; url: string; quiet?: true } => ({
+/** A ping as it goes to a browser (public/sw.js shows it). `over`: nobody is at a table, and the one showing goes. */
+export const sent = (ping: Ping): { title: string; body: string; url: string; quiet?: true; over?: true } => ({
   title: said(ping),
   body: ping.codes.length === 0 ? '' : ping.codes.length === 1 ? `Table ${ping.codes[0]}` : `${ping.codes.length} tables`,
   url: ping.url,
   ...(ping.quiet && { quiet: true as const }),
+  ...(ping.codes.length === 0 && { over: true as const }),
 });
 
 /** A push service's refusal of a ping, by its status alone: its own error names the browser's address, which is not for the log. */

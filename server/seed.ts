@@ -2,16 +2,19 @@
 // (`SEED=1`, server/index.ts), beside everyone real, and so on every preview, which starts from a copy of staging's
 // database and pictures (.github/workflows/preview.yml): Main, and others around them,
 // each with a picture or not, a page anyone's or theirs alone, a name short or as long as a name can be, or none, and
-// who follows whom: Main follows most of them, and many follow Main, not all of them followed back. Signed in as any of
+// who follows whom: Main follows most of them, and many follow Main, not all of them followed back; and some months of
+// rounds between them, up to today (`playRounds`). Signed in as any of
 // them at `/dev/as/<handle>` (server/index.ts), or on the sign-in screen with `<handle>@seed.test` and SEED_PASSWORD (Use a password): it is
 // no secret, and is only ever these accounts' (shorter than anyone may set, so no real account can have it), given only
 // where `/dev/as/` signs in as them. Made again from nothing each time: every account here, and only these,
-// is `seed-<handle>`, and nothing else in the database is touched. A handle someone real has already is left theirs: the one made here is then `seed-<handle>`.
+// is `seed-<handle>`, as every sitting made here is `seed-<n>` (a round someone plays as one of them stays), and nothing else in the database is touched. A handle someone real has already is left theirs: the one made here is then `seed-<handle>`.
+import { readFileSync } from 'node:fs';
 import { hashPassword } from 'better-auth/crypto';
 import sharp from 'sharp';
 import { transaction, type Db } from './db';
-import type { Crop } from '../shared/types';
+import type { BotLevel, Crop, RoundEnd } from '../shared/types';
 import type { Pictures } from './pictures';
+import { openRounds, type Rounds } from './rounds';
 
 /** Whose account `npm run seed` signs you in as first, and whom the follows are about. */
 export const MAIN = 'main';
@@ -124,9 +127,85 @@ export async function seed(db: Db, pictures: Pictures): Promise<string> {
     for (const [a, b] of [['rosie', 'aella'], ['aella', 'rosie'], ['drake', 'becca'], ['jen', 'rosie'], ['kai', 'yuki']] as const) follow.run(idOf(a), idOf(b));
   });
   await givePasswords(db);
+  playRounds(db);
   for (const { picture } of had) pictures.remove(picture);
   return (db.prepare('select handle from profile where account = ?').get(idOf(MAIN)) as { handle: string }).handle;
 }
+
+/** A sitting of theirs, played beforehand (scripts/seed-rounds.ts, which writes seed-rounds.json). */
+export interface SeededSitting {
+  /** How many days ago it ended. */
+  ago: number;
+  /** Who sat in each seat: a handle, or `bot:<level>`. */
+  who: string[];
+  /** `hands`: by seat, the cards they put in the middle and those left in their nertz pile. `snipes`: by whom, of whom, with which card. */
+  rounds: { ms: number; end: RoundEnd; reshuffles: number; hands: [played: number, nertzLeft: number][]; snipes: [by: number, of: number, card: string][] }[];
+}
+
+/** A game of theirs with real cards, written down by whoever is first in it. */
+export interface SeededReal {
+  /** How many days ago it was. */
+  ago: number;
+  /** Its columns: a handle, or `guest:<name>`. */
+  who: string[];
+  /** By column, the score of each: null for one who sat it out. */
+  rounds: (number | null)[][];
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Between the end of one round of a sitting and the start of the next. */
+const BETWEEN_MS = 30_000;
+
+/** Their rounds and real games afresh, dated back from `now`: with each other, with bots, two at a table and more, thicker on the ground lately. They have no log to play back. */
+function playRounds(db: Db, now = Date.now()): void {
+  const { sittings, real } = JSON.parse(readFileSync(new URL('seed-rounds.json', import.meta.url), 'utf8')) as { sittings: SeededSitting[]; real: SeededReal[] };
+  const names = new Map(SEEDED.map((s) => [s.handle, s.name ?? '']));
+  db.prepare("delete from round where game like 'seed-%'").run();
+  const rounds = openRounds(db);
+  for (const [n, { ago, who, rounds: played }] of sittings.entries()) {
+    let at = now - ago * DAY_MS - played.reduce((ms, r) => ms + r.ms + BETWEEN_MS, 0);
+    for (const [i, { ms, end, reshuffles, hands, snipes }] of played.entries()) {
+      at += ms + BETWEEN_MS;
+      rounds.keep(
+        {
+          game: `seed-${n}`,
+          code: 'SEED',
+          number: i + 1,
+          end,
+          ms,
+          reshuffles,
+          hands: hands.map(([put, nertzLeft], seat) => {
+            const handle = who[seat]!;
+            const bot = handle.startsWith('bot:') ? (handle.slice(4) as BotLevel) : null;
+            return { seat, player: seat, name: bot ? BOT_NAMES[seat]! : names.get(handle)!, account: bot ? null : idOf(handle), bot, out: null, played: put, nertzLeft, delta: put - 2 * nertzLeft };
+          }),
+          snipes: snipes.map(([by, of, card]) => ({ by, of, card })),
+        },
+        Math.round(at),
+      );
+    }
+  }
+  writeReal(db, rounds, real, names, now);
+}
+
+/** The draft, revision and columns of each real game made here are drawn as a browser's are, so that it can be edited, and all start with this. */
+const REAL_ID = '5eed0000-0000-4000-8000-';
+const realId = (game: number, column = 0): string => REAL_ID + String(game * 100 + column).padStart(12, '0');
+
+/** Their real games, afresh: also one edited or deleted since, or that someone took themselves off. One written down since stays. */
+function writeReal(db: Db, rounds: Rounds, games: SeededReal[], names: Map<string, string>, now: number): void {
+  for (const table of ['real_game', 'real_gone']) db.prepare(`delete from ${table} where logged_by like 'seed-%' and draft like '${REAL_ID}%'`).run();
+  for (const [n, { ago, who, rounds: scores }] of games.entries()) {
+    const players = who.map((w, column) => {
+      const guest = w.startsWith('guest:');
+      return { id: realId(n, column), name: guest ? w.slice(6) : names.get(w)!, who: guest ? null : idOf(w) };
+    });
+    rounds.saveReal(players[0]!.who!, { draft: realId(n), was: null, rev: realId(n), players, rounds: scores, finished: true }, (account) => ({ account }), Math.round(now - ago * DAY_MS));
+  }
+}
+
+/** What the bots in those are called, by seat. */
+const BOT_NAMES = ['🤖 Ada', '🤖 Ben', '🤖 Cleo', '🤖 Dot', '🤖 Ezra', '🤖 Fig', '🤖 Gem'];
 
 /**
  * Gives each account made here, and nobody else, SEED_PASSWORD, afresh: by the seed, and at a preview's boot, whose copy

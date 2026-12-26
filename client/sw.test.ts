@@ -330,12 +330,19 @@ describe('a ping', () => {
     await w.ping('push', { title: 'Bob is playing', body: 'Table ABCD', url: '/?room=ABCD', quiet: true });
     expect(w.says()).toEqual(['Bob is playing']);
     expect(w.shown.map(([, said]) => (said as { silent: boolean }).silent)).toEqual([false, true]);
-    await w.ping('push', { title: "No one's at a table now", body: '', url: '/', quiet: true });
-    expect(w.says()).toEqual(["No one's at a table now"]);
     // Put away, or seen: one that sets it right is shown (a push has to show something), and closed at once.
     for (const one of await w.registration.getNotifications()) one.close();
-    await w.ping('push', { title: "No one's at a table now", body: '', url: '/', quiet: true });
-    expect([w.says(), w.shown.length]).toEqual([[], 4]);
+    await w.ping('push', { title: 'Cyd is playing', body: 'Table ABCD', url: '/?room=ABCD', quiet: true });
+    expect([w.says(), w.shown.length]).toEqual([[], 3]);
+  });
+
+  it('goes once nobody is at a table, by one that takes its place and is closed', async () => {
+    const w = worker(down);
+    await w.ping('push', { title: 'Ada is playing', body: 'Table ABCD', url: '/?room=ABCD' });
+    await w.ping('push', { title: "No one's at a table now", body: '', url: '/', quiet: true, over: true });
+    expect([w.says(), w.shown.length]).toEqual([[], 2]);
+    await w.ping('push', { title: 'Bob is playing', body: 'Table ABCD', url: '/?room=ABCD' });
+    expect(w.says()).toEqual(['Bob is playing']);
   });
 
   it('tapped with those playing at more than one table, opens the list of who is where', async () => {

@@ -62,7 +62,7 @@
 
 /* What to do, across the foot under a rule, a button each, its name a tooltip: the table's on a line of their own,
    Play offline or online on the next, and under them, ruled off, the rest of yours from the left and leaving
-   at the far right. */
+   (or closing the installed game) at the far right. */
 .acts {
   flex: none;
   border-top: 1px solid var(--rule);
