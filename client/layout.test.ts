@@ -1644,7 +1644,8 @@ describe('the stock and the waste', () => {
         if (i === 0) continue;
         const was = tops[i - 1]!;
         expect(t.stock).toBeGreaterThan(was.stock);
-        expect(t.waste).toBeLessThan(was.waste);
+        if (i === 1) expect(t.waste).toBe(was.waste); // (the first three lie on the foot itself)
+        else expect(t.waste).toBeLessThan(was.waste);
         if (i > 1) expect(was.waste - t.waste).toBeCloseTo(t.stock - was.stock, 9);
       }
     }
@@ -1652,6 +1653,14 @@ describe('the stock and the waste', () => {
 });
 
 describe('a group dealt off the stock', () => {
+  it('changes no edge of the waste it lands on: your cards that show one stay as they lie', () => {
+    const g = inPlay(seats(5), lcg(7));
+    const p = g.players[0]!;
+    const edges = (drawn: number) =>
+      computeLayout(1280, 800, { ...g, players: g.players.map((q) => (q === p ? { ...p, stock: p.stock.slice(drawn), waste: p.stock.slice(0, drawn) } : q)) }, 0).cards.filter((c) => c.mine && c.pile === 'waste' && !c.flush);
+    for (const drawn of [3, 9, 15]) expect(edges(drawn + 3).slice(0, -1)).toEqual(edges(drawn));
+  });
+
   /**
    * Seat 0's draw (one step, the whole group) as a window deals it out (glide.ts), `k` steps in: `k` cards off
    * the stock so far (1 to 3), or at the fourth step, the group down. The table laid out so, in a window `W` by `H`.
@@ -1687,8 +1696,8 @@ describe('a group dealt off the stock', () => {
     const L = flip(1280, 720, start, 4);
     const landed = three.map((id) => at(L, id)!);
     expect(landed.every((c) => c.pile === 'waste' && c.x === L.me!.waste.x && c.rot === 0)).toBe(true);
-    expect(landed[0]!.y).toBe(L.me!.waste.y); // the first on the pile's foot, and each higher than the one under it
-    expect(landed[2]!.y < landed[1]!.y && landed[1]!.y < landed[0]!.y).toBe(true);
+    expect(landed.every((c) => c.y === L.me!.waste.y)).toBe(true); // three cards lie as one, on the pile's foot,
+    expect(landed.map((c) => c.flush)).toEqual([three[1], three[2], undefined]); // and only the top one shows an edge
     expect(landed[2]!.face).toBe('up');
     expect(landed[2]!.z).toBeGreaterThan(Math.max(landed[0]!.z, landed[1]!.z)); // the last card dealt covers the other two
   });

@@ -83,6 +83,8 @@ export interface Placed {
   from?: { x: number; y: number; rot: number };
   /** A card of the deck being dealt that lies in the stock under an edge: there to be dealt, but not seen till it is the top (client/Table.tsx). */
   hid?: true;
+  /** The card squarely on top of it in the waste, by id: under that one it casts no shadow, since no edge of it shows. */
+  flush?: string;
 }
 
 /** A centre pile's place on this screen: where its card lies, and its tilt in degrees. */
@@ -563,10 +565,14 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
     put(c, stockX + h.w * (HELD.x + o.x), ny - ch * (HELD.y - o.y), 20 + Math.max(p.stock.length, n) + IN_HAND.counting + (held.length - 1 - k), 'stock', false); // well above the stock and the waste
     out.at(-1)!.rot = (h.flip ? -1 : 1) * o.rot;
   });
-  // The waste is one squared-up pile on the stock's own foot, and grows as the stock shrinks, showing the same edges: of
-  // its cards only the top one is seen. (The few under it are drawn too, so there is something there when it leaves.)
+  // The waste is one squared-up pile on the stock's own foot, and grows as the stock shrinks, showing the same edges.
+  // Every three cards of it lie as one, and only the top one of them shows an edge: the others lie `flush` under it, or
+  // their shadows would all fall in one place. (The few under the top are drawn too, so there is something there when it leaves.)
   p.waste.forEach((c, i) => {
-    if (i >= n - WASTE_SHOWN || i % shows === 0) put(c, wasteX, stacked(i), 20 + i, 'waste', true);
+    const nth = i % STOCK_PER_EDGE;
+    if (i < n - WASTE_SHOWN && i % shows !== STOCK_PER_EDGE - 1) return;
+    put(c, wasteX, stacked(i - nth), 20 + i, 'waste', true);
+    if (nth < STOCK_PER_EDGE - 1 && i < n - 1) out.at(-1)!.flush = p.waste[i + 1]!.id;
   });
 
   return {
