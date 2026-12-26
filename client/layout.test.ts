@@ -1712,7 +1712,7 @@ describe('a group dealt off the stock', () => {
   });
 
   it('moves the cards that stay on the stock once in a draw, not at each card counted off', () => {
-    const start = inPlay(seats(2), lcg(7));
+    const start = inPlay(seats(4), lcg(7)); // (a stock of 29, short of the most edges shown)
     const stays = start.players[0]!.stock.slice(0, -6).map((c) => c.id); // (those still under an edge or more of it after the draw)
     const lie = (L: Layout) => new Map(stays.flatMap((id) => at(L, id) ?? []).map((c) => [c.card.id, c.y]));
     const seen = [computeLayout(1280, 720, start, 0), ...[1, 2, 3, 4].map((k) => flip(1280, 720, start, k))].map(lie);
