@@ -133,7 +133,7 @@ describe('your cards and what stands round them', () => {
           const others = L.opponents.map(tagged);
           const yours: Record<string, Rect[]> = {
             count: [countBox(me.count, W, H, L.keep)],
-            cards: [...drawn(L, true), me.nertz, ...me.workAt, me.stockPad, me.waste],
+            cards: [...drawn(L, true), me.nertz, ...me.workAt, me.stock, me.waste],
             tray: [{ x: L.tray.x, y: L.tray.y, w: W - L.tray.x, h: L.tray.h }],
           };
           const hit = Object.entries(yours).filter(([, rs]) => rs.some((r) => others.some((o) => meets(r, o))));
@@ -293,7 +293,7 @@ describe('your cards and what stands round them', () => {
           expect(me.waste.x - me.stock.x, where).toBeCloseTo(usual.me!.waste.x - usual.me!.stock.x);
           expect(me.nertz.x + me.nertz.w, where).toBeCloseTo(me.box.x + me.box.w);
           expect(me.count.x, where).toBeLessThan(me.nertz.x);
-        } else expect([me.stock, me.stockPad, me.waste, me.box], where).toEqual([usual.me!.stock, usual.me!.stockPad, usual.me!.waste, usual.me!.box]);
+        } else expect([me.stock, me.waste, me.box], where).toEqual([usual.me!.stock, usual.me!.waste, usual.me!.box]);
         expect([L.opponents, L.middle, L.tray], where).toEqual([usual.opponents, usual.middle, usual.tray]);
         const piles = [me.nertz, ...me.workAt, me.stock, me.waste];
         expect(piles.some((a, i) => piles.some((b, j) => j > i && meets(a, b))), where).toBe(false);

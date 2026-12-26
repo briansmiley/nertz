@@ -1596,31 +1596,34 @@ describe('the deal', () => {
     }
   });
 
-  it('lays the deck still to be dealt out as the top of the stock, seen just as a stock holding its cards is, and lower as each leaves', () => {
+  it('lays the deck still to be dealt out on top of the stock, level with the row, and dealing it moves nothing under it', () => {
     const g: GameState = { ...inPlay(seats(4), lcg(7)), status: { at: 'dealing' } };
     for (const [W, H] of [[393, 852], [1280, 800]] as const) {
-      const tops: number[] = [];
+      const over = computeLayout(W, H, g, 0); // (every card dealt)
       for (let left = DEAL_MS; left >= 0; left -= 50) {
         const dealt = { ...g, players: g.players.map((p) => undealt(p, left)) };
         const L = computeLayout(W, H, dealt, 0);
-        // As a stock with those cards on top would be: the same cards seen where they are seen, nothing more.
-        const stock = computeLayout(W, H, { ...dealt, players: dealt.players.map(({ deck: _, ...p }) => p) }, 0);
-        expect(L.cards.filter((c) => !c.hid), `${W}x${H}, ${left}ms left`).toEqual(stock.cards);
         if (left === DEAL_MS) expect(L.opponents.some((o) => o.turn !== 0)).toBe(W > H); // (a desktop seats hands down its sides, turned)
         // And every card of the deck is there, unseen in the stock, to be dealt from where it lies in it.
         for (const p of dealt.players) {
           const deck = p.stock.slice(p.stock.length - (p.deck ?? 0));
-          expect(deck.every((c) => L.cards.some((l) => l.card.id === c.id && l.pile === 'stock'))).toBe(true);
+          const lies = new Map(L.cards.map((c) => [c.card.id, c]));
+          const { stock: place } = [L.me!, ...L.opponents].find((o) => o.seat === p.seat)!;
+          for (const [i, c] of deck.entries()) {
+            const l = lies.get(c.id)!;
+            expect([l.pile, !!l.hid], `${W}x${H}, ${left}ms left`).toEqual(['stock', i < deck.length - 1]); // (the top is the one that shows)
+            expect(l.x).toBeCloseTo(place.x, 6);
+            expect(l.y).toBeCloseTo(place.y, 6);
+          }
+          for (const c of over.cards.filter((c) => c.pile === 'stock' && c.card.owner === p.seat)) {
+            const l = lies.get(c.card.id);
+            if (l) expect([l.x, l.y]).toEqual([c.x, c.y]);
+          }
           const all = [...p.stock, ...p.work.flatMap((w) => w.cards), ...p.nertz];
           expect(all).toHaveLength(g.players[p.seat]!.stock.length + LEAVING);
           expect(new Set(all.map((c) => c.id)).size).toBe(all.length); // each once: in the deck or in its pile, however far the deal has got
         }
-        const mine = dealt.players[0]!;
-        tops.push(L.cards.find((c) => c.card.id === mine.stock.at(-1)!.id)!.y);
-        if (left === DEAL_MS) expect(tops[0]).toBeCloseTo(L.me!.stock.y, 9); // the whole deck on it: a full stock, level with the row
       }
-      expect(tops.every((y, i) => i === 0 || y >= tops[i - 1]!)).toBe(true); // lower as the cards leave it
-      expect(tops.at(-1)).toBeGreaterThan(tops[0]!);
     }
   });
 });
@@ -1690,11 +1693,30 @@ describe('a group dealt off the stock', () => {
     expect(reached).toBe(true); // (at one size at least: where the felt is smaller, the group stops short of it)
   });
 
-  it('keeps the outline under the stock where its bottom card lies, the size of a card', () => {
-    const g = inPlay(seats(2), lcg(7));
-    const L = computeLayout(1280, 720, g, 0);
-    const bottom = at(L, g.players[0]!.stock[0]!.id)!;
-    expect(L.me!.stockPad).toMatchObject({ x: bottom.x, y: bottom.y, w: L.me!.stock.w, h: L.me!.stock.h });
+  it('keeps the top of the stock level with its outline and the waste however few cards are left, a pile showing one edge fewer for every three gone', () => {
+    const g = inPlay(seats(4), lcg(7));
+    const left = (n: number): GameState => ({ ...g, players: g.players.map((p) => ({ ...p, stock: p.stock.slice(0, n), waste: p.stock.slice(n) })) as GameState['players'] });
+    for (const [W, H] of [[393, 852], [852, 393], [1280, 720]] as const) {
+      for (let n = g.players[0]!.stock.length; n >= 0; n--) {
+        const L = computeLayout(W, H, left(n), 0);
+        for (const o of [L.me!, ...L.opponents]) {
+          const row = o.turn ? 'x' : 'y'; // (a hand down the side is turned a quarter)
+          expect(o.stock[row], `${W}x${H}, ${n} left`).toBeCloseTo(o.waste[row], 6);
+          const pile = L.cards.filter((c) => c.card.owner === o.seat && c.pile === 'stock').sort((a, b) => b.z - a.z);
+          expect(pile.length > 0).toBe(n > 0);
+          for (const v of ['x', 'y'] as const) if (n > 0) expect(pile[0]![v], `${W}x${H}, ${n} left`).toBeCloseTo(o.stock[v], 6);
+          if (o === L.me) expect(new Set(pile.map((c) => c.y)).size).toBe(Math.ceil(n / 3));
+        }
+      }
+    }
+  });
+
+  it('moves the cards that stay on the stock once in a draw, not at each card counted off', () => {
+    const start = inPlay(seats(2), lcg(7));
+    const stays = start.players[0]!.stock.slice(0, -6).map((c) => c.id); // (those still under an edge or more of it after the draw)
+    const lie = (L: Layout) => new Map(stays.flatMap((id) => at(L, id) ?? []).map((c) => [c.card.id, c.y]));
+    const seen = [computeLayout(1280, 720, start, 0), ...[1, 2, 3, 4].map((k) => flip(1280, 720, start, k))].map(lie);
+    for (const id of seen[0]!.keys()) expect(new Set(seen.flatMap((s) => s.get(id) ?? [])).size, id).toBe(2);
   });
 });
 

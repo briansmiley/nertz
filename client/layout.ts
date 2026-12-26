@@ -133,8 +133,6 @@ export interface Seat {
   /** Drop area of each work pile: its whole column. Neighbours never touch. */
   workHit: Rect[];
   stock: CardRect;
-  /** Where the stock's bottom card lies (the stack stands a little below the row, its top level with it when full): the outline under it. */
-  stockPad: CardRect;
   waste: CardRect;
   /** Bounding box of the whole hand. */
   box: Rect;
@@ -338,7 +336,7 @@ export function drawnMini(w: number, was?: boolean): boolean {
 const LEAN = 0.55;
 /** The stock shows one edge for every this many cards left, so you can see it getting thin. */
 const STOCK_PER_EDGE = 3;
-/** A stock this many edges high (or higher: the deck being dealt) has its top card level with the other piles. */
+/** ...and no more than this many, however high it is. */
 const STOCK_FULL_EDGES = 10;
 const WASTE_SHOWN = 4;
 /** Where a group is held while it is counted off the stock, in card widths / heights from the stock's place. */
@@ -466,7 +464,7 @@ function pilesOf(h: Pick<HandSpec, 'x' | 'y' | 'w' | 'gap' | 'wide' | 'rows' | '
   return { nertzX: h.x + row.nertz, rowY: h.y, workXs: row.work.map((x) => h.x + x), stockX: h.x + row.stock, wasteX: h.x + row.waste, wide: row.wide };
 }
 
-/** How far below the row the bottom card of a full stock lies, for cards `w` wide (its top card is level with the row). */
+/** How far below the row the bottom card of a full stock lies, for cards `w` wide (its top card is always level with the row). */
 const stockDrop = (w: number): number => STOCK_FULL_EDGES * 2 * LEAN * (w / CARD_W);
 
 interface Open {
@@ -527,10 +525,10 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
     return rect(x, h.y - rise + (at.at(-1) ?? 0));
   });
 
-  // Every third card shows an edge (every twelfth in someone else's, which is drawn small: fewer cards to draw), and so
-  // does the top one. A card's height in the stack depends only on how many cards lie under it, so taking cards off
-  // the top never moves the ones that stay: the stack just gets lower. The top is always drawn, so each card of a
-  // draw is on the table, on top, before it lifts off.
+  // The stock's top card is level with the row, as the nertz pile's and the waste's are, and the edges under it go as it
+  // empties. Every third card shows one (every twelfth in someone else's, which is drawn small: fewer cards to draw).
+  // A card lies by whole edges below the top, so a draw of three moves those that stay once, by one edge, and not at
+  // each card counted off. The top is always drawn, so each card of a draw is on the table, on top, before it lifts off.
   //
   // A group in flight (this window deals its cards one at a time, face-down: `held`) is counted off the stock into the
   // hand, as with real cards: each card, as it is dealt, lifts off by itself onto a small face-down stack held just
@@ -540,12 +538,12 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
   //
   // While the round is dealt, the deck still to be dealt lies on the stock as more of it (`undealt`), and its cards are
   // dealt off it one by one. Those that show no edge lie in it unseen (`hid`), each seen once it is the top.
-  // (Over a full stock the cards are level with its top, and lie under it: the top is the one that shows.)
+  // (They are level with the stock's own top, so dealing them off moves nothing under them.)
   const top = p.stock.length - 1;
   const deck = p.stock.length - (p.deck ?? 0);
-  const stockLow = stockDrop(h.w); // where the bottom card of the stock lies, below the row
+  const edgeOf = (j: number) => Math.floor(j / STOCK_PER_EDGE);
   p.stock.forEach((c, j) => {
-    const edges = Math.max(0, STOCK_FULL_EDGES - j / STOCK_PER_EDGE);
+    const edges = clamp(edgeOf(deck - 1) - edgeOf(j), 0, STOCK_FULL_EDGES);
     const edge = j === top || (j % (h.mine ? STOCK_PER_EDGE : 4 * STOCK_PER_EDGE) === 0 && edges > 0);
     if (edge || j >= deck) put(c, stockX, ny + edges * lean * 2, 20 + j, 'stock', false);
     if (!edge && j >= deck) out.at(-1)!.hid = true;
@@ -572,7 +570,6 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
     workAt,
     workHit,
     stock: rect(stockX, ny),
-    stockPad: rect(stockX, ny + stockLow),
     waste: rect(wasteX, ny),
     box: h.rows ? h.rows.box : { x: h.x, y: h.y, w: span, h: ch + h.workRoom },
     flip: !!h.flip,
@@ -612,7 +609,6 @@ function turnHand(seat: Seat, cards: Placed[], turn: 90 | -90, ox: number, oy: n
     workAt: seat.workAt.map(card),
     workHit: seat.workHit.map(area),
     stock: card(seat.stock),
-    stockPad: card(seat.stockPad),
     waste: card(seat.waste),
     box: { x: ox, y: oy, w: deep, h: span },
     turn,

@@ -376,8 +376,8 @@ describe('Nertz is called, and has yet to be heard in this window', () => {
   it('nothing else is started: no deal off the stock, no pile fanned out, no look in the tray', () => {
     const t = seatAt(table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 'CK'] }, {}], { tray: [pile('S13', 1)] }), { ...phone, scene: { tapToMove: false } });
     t.plays(1, called);
-    t.down(middleOf(t.L.me!.stockPad), 'stock');
-    t.up(middleOf(t.L.me!.stockPad));
+    t.down(middleOf(t.L.me!.stock), 'stock');
+    t.up(middleOf(t.L.me!.stock));
     t.tap(t.at('0:H4'));
     t.tap({ x: t.L.tray.x + 3, y: t.L.tray.y + t.L.tray.h / 2 });
     expect([t.hand, t.sent, t.did]).toEqual([null, [], []]);
