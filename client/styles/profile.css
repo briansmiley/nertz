@@ -481,7 +481,7 @@ input.choosepicture {
 }
 
 /* (The figures alone: faded with them, the list of how far back would be seen through, and lie under the versus.) */
-.profile .stats[aria-busy='true'] dd {
+.profile .stats[aria-busy='true'] :is(dd, .alone) {
   opacity: 0.65;
 }
 
