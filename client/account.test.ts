@@ -235,12 +235,12 @@ describe('the record the server says is theirs', () => {
 
 describe("someone's page, as the server says it", () => {
   const stats = { rounds: 3, contested: 3, won: 2, nertz: 0, points: 12, bestPoints: 9, cards: 30, nertzLeft: 6, ahead: 0.5, snipes: 1, sniped: 2 };
-  const versus = { contested: 2, won: 1, tied: 1, edge: 0.5, points: 10, theirs: 4, snipes: 0, sniped: 0 };
+  const versus = { contested: 2, won: 1, tied: 1, alone: { contested: 1, won: 1, tied: 0 }, edge: 0.5, points: 10, theirs: 4, snipes: 0, sniped: 0 };
 
   it('is their name, their record and yours against them; on your own, nobody to be against', () => {
     const picture = '/pictures/0123456789abcdef.webp';
     const old = { rounds: 2, ahead: 1, behind: 0, edge: 0.5, points: 10, theirs: 4, snipes: 0, sniped: 0 };
-    expect(readPage(200, { name: 'Bob', picture, stats, versus: old })).toEqual({ name: 'Bob', picture, stats, versus });
+    expect(readPage(200, { name: 'Bob', picture, stats, versus: old })).toEqual({ name: 'Bob', picture, stats, versus: { ...versus, alone: { contested: 0, won: 0, tied: 0 } } });
     expect(readPage(200, { name: 'Bob', picture, stats, versus, extra: 'x' })).toEqual({ name: 'Bob', picture, stats, versus });
     expect(readPage(200, { name: 'Ada', picture: null, stats, versus: null })).toEqual({ name: 'Ada', picture: null, stats, versus: null });
     expect(readPage(200, { name: null, stats, versus })).toEqual({ name: null, picture: null, stats, versus });
@@ -253,6 +253,7 @@ describe("someone's page, as the server says it", () => {
     expect(readPage(200, null)).toBe('none');
     expect(readPage(200, { name: 'Bob', stats: { ...stats, won: '1' }, versus })).toBe('none');
     expect(readPage(200, { name: 'Bob', stats, versus: { ...versus, won: 0.5 } })).toBe('none');
+    expect(readPage(200, { name: 'Bob', stats, versus: { ...versus, alone: { contested: 1, won: 2, tied: 0 } } })).toBe('none');
     expect(readPage(200, { name: 'Bob', stats })).toBe('none');
     expect(readPage(200, { name: 7, stats, versus })).toBe('none');
   });
