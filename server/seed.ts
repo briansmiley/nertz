@@ -14,7 +14,7 @@ import sharp from 'sharp';
 import { transaction, type Db } from './db';
 import type { BotLevel, Crop, RoundEnd } from '../shared/types';
 import type { Pictures } from './pictures';
-import { openRounds } from './rounds';
+import { openRounds, type Rounds } from './rounds';
 
 /** Whose account `npm run seed` signs you in as first, and whom the follows are about. */
 export const MAIN = 'main';
@@ -142,13 +142,23 @@ export interface SeededSitting {
   rounds: { ms: number; end: RoundEnd; reshuffles: number; hands: [played: number, nertzLeft: number][]; snipes: [by: number, of: number, card: string][] }[];
 }
 
+/** A game of theirs with real cards, written down by whoever is first in it. */
+export interface SeededReal {
+  /** How many days ago it was. */
+  ago: number;
+  /** Its columns: a handle, or `guest:<name>`. */
+  who: string[];
+  /** By column, the score of each: null for one who sat it out. */
+  rounds: (number | null)[][];
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Between the end of one round of a sitting and the start of the next. */
 const BETWEEN_MS = 30_000;
 
-/** Their rounds afresh, dated back from `now`: with each other, with bots, two at a table and more, thicker on the ground lately. They have no log to play back. */
+/** Their rounds and real games afresh, dated back from `now`: with each other, with bots, two at a table and more, thicker on the ground lately. They have no log to play back. */
 function playRounds(db: Db, now = Date.now()): void {
-  const sittings = JSON.parse(readFileSync(new URL('seed-rounds.json', import.meta.url), 'utf8')) as SeededSitting[];
+  const { sittings, real } = JSON.parse(readFileSync(new URL('seed-rounds.json', import.meta.url), 'utf8')) as { sittings: SeededSitting[]; real: SeededReal[] };
   const names = new Map(SEEDED.map((s) => [s.handle, s.name ?? '']));
   db.prepare("delete from round where game like 'seed-%'").run();
   const rounds = openRounds(db);
@@ -174,6 +184,23 @@ function playRounds(db: Db, now = Date.now()): void {
         Math.round(at),
       );
     }
+  }
+  writeReal(db, rounds, real, names, now);
+}
+
+/** The draft, revision and columns of each real game made here are drawn as a browser's are, so that it can be edited, and all start with this. */
+const REAL_ID = '5eed0000-0000-4000-8000-';
+const realId = (game: number, column = 0): string => REAL_ID + String(game * 100 + column).padStart(12, '0');
+
+/** Their real games, afresh: also one edited or deleted since, or that someone took themselves off. One written down since stays. */
+function writeReal(db: Db, rounds: Rounds, games: SeededReal[], names: Map<string, string>, now: number): void {
+  for (const table of ['real_game', 'real_gone']) db.prepare(`delete from ${table} where logged_by like 'seed-%' and draft like '${REAL_ID}%'`).run();
+  for (const [n, { ago, who, rounds: scores }] of games.entries()) {
+    const players = who.map((w, column) => {
+      const guest = w.startsWith('guest:');
+      return { id: realId(n, column), name: guest ? w.slice(6) : names.get(w)!, who: guest ? null : idOf(w) };
+    });
+    rounds.saveReal(players[0]!.who!, { draft: realId(n), was: null, rev: realId(n), players, rounds: scores, finished: true }, (account) => ({ account }), Math.round(now - ago * DAY_MS));
   }
 }
 

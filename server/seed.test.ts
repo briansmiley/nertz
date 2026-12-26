@@ -9,6 +9,7 @@ import { openAccounts } from './accounts';
 import { openDb } from './db';
 import { startServer, type NertzServer } from './index';
 import { openPictures } from './pictures';
+import { realSheet } from './real';
 import { openRounds } from './rounds';
 import { MAIN, SEED_PASSWORD, SEEDED, seed } from './seed';
 import { ACCOUNTS, Browser } from './testkit';
@@ -57,6 +58,32 @@ describe('seed', () => {
     rounds.keep({ game: 'played', code: 'ABCD', number: 1, end: { by: 'nertz', seat: 0, out: [0] }, ms: 1000, reshuffles: 0, hands: [hand(0, main), hand(1, null)], snipes: [] });
     await seed(db, pictures);
     expect(rounds.stats(main).rounds).toBe(had.rounds + 1);
+    db.close();
+  });
+
+  it('gives Main real games, with guests in them, as they were each time: edited, deleted or not', async () => {
+    const db = openDb(join(dir, 'nertz.db'));
+    await openAccounts(db, ACCOUNTS);
+    const pictures = openPictures(join(dir, 'pictures'));
+    await seed(db, pictures);
+    const rounds = openRounds(db);
+    const main = `seed-${MAIN}`;
+    const had = rounds.real(main);
+    expect(had.length).toBeGreaterThan(10);
+    expect(had.filter((g) => g.players.some((p) => p.handle === null)).length).toBeGreaterThan(5);
+    expect(rounds.stats(main, 'real').rounds).toBeGreaterThan(50);
+
+    const theirs = had.map((g) => rounds.realGame(main, g.id)!).filter((g) => g.yours);
+    const [edited, deleted] = [theirs[0]!, theirs[1]!];
+    // (As its writer's browser would send it: a sheet a server takes.)
+    const sent = { draft: edited.yours!.draft, was: edited.yours!.rev, rev: 'abcdef0123456789', players: edited.players.map(({ id, name, who }) => ({ id, name, who })), rounds: edited.rounds.slice(1), finished: true };
+    expect(realSheet(sent)).not.toBeNull();
+    rounds.saveReal(main, sent, (account) => ({ account }));
+    expect(rounds.realGame(main, edited.id)!.rounds).toHaveLength(edited.rounds.length - 1);
+    rounds.dropReal(main, deleted.id, deleted.yours!.rev);
+    rounds.saveReal(main, { ...sent, draft: '0123456789abcdef', was: null, rev: '0123456789abcdef' }, (account) => ({ account }));
+    await seed(db, pictures);
+    expect(rounds.real(main)).toHaveLength(had.length + 1);
     db.close();
   });
 

@@ -1,10 +1,10 @@
 // `npx tsx scripts/seed-rounds.ts`: plays the rounds the made-up accounts have behind them (server/seed.ts), each person
-// a bot of about their strength (server/simulate.ts), and writes how they came out to server/seed-rounds.json. Kept
+// a bot of about their strength (server/simulate.ts), and the real games they wrote down, and writes how they came out to server/seed-rounds.json. Kept
 // there, not played at each boot: it is some seconds' work, and more on staging's machine. The same rounds every time.
 import { writeFileSync } from 'node:fs';
 import { scoreRound } from '../shared/engine';
 import type { BotLevel, GameState } from '../shared/types';
-import type { SeededSitting } from '../server/seed';
+import type { SeededReal, SeededSitting } from '../server/seed';
 import { round, seeded } from '../server/simulate';
 
 const STRENGTH: Record<string, BotLevel> = {
@@ -15,6 +15,8 @@ const SITTINGS = 100;
 const DAYS = 150;
 
 const rng = seeded(2026);
+/** How many days ago: more of them lately than long ago. */
+const ago = (): number => Number((0.05 + DAYS * rng() ** 2).toFixed(2));
 const upTo = (n: number): number => Math.floor(rng() * n);
 /** `n` of the others, Rosie the likeliest. */
 const some = (n: number): string[] => {
@@ -53,9 +55,41 @@ const sittings: SeededSitting[] = Array.from({ length: SITTINGS }, () => {
     }
     rounds.push({ ms: Math.round(ms), end: over.status.end, reshuffles: over.reshuffles, hands: scoreRound(over).map((s) => [s.played, s.nertzLeft]), snipes });
   }
-  // (More of them lately than long ago.)
-  return { ago: Number((0.05 + DAYS * rng() ** 2).toFixed(2)), who, rounds };
+  return { ago: ago(), who, rounds };
 }).sort((a, b) => b.ago - a.ago);
 
-writeFileSync(new URL('../server/seed-rounds.json', import.meta.url), `[\n${sittings.map((s) => JSON.stringify(s)).join(',\n')}\n]\n`);
-console.log(`${sittings.length} sittings, ${sittings.reduce((n, s) => n + s.rounds.length, 0)} rounds`);
+// Games with real cards, whoever wrote each down first in it: Main nearly always, with people who follow Main back (the
+// only ones Main could put in one) and guests, who are only a name. Now and then someone sits a round out.
+const GUESTS = ['Jo', 'Grandma', 'Uncle Pete', 'Sam', 'Theo', 'Maximiliana Fernández'];
+const REAL_TABLES: string[][] = [
+  ['main', 'rosie'],
+  ['main', 'rosie', 'guest:Jo'],
+  ['main', 'guest:Grandma', 'guest:Uncle Pete'],
+  ['main', 'aella', 'drake', 'guest:Sam'],
+  ['main', 'rosie', 'aella', 'becca', 'guest:Jo'],
+  ['main', 'guest:Theo'],
+  ['main', 'manish', 'yuki', 'guest:Jo', 'guest:Sam', 'guest:Theo'],
+  ['rosie', 'main', 'aella', 'guest:Jo'],
+  ['main', 'rosie', 'drake', 'becca', 'manish', 'yuki', ...GUESTS.slice(0, 4).map((g) => `guest:${g}`)],
+  ['rosie', 'aella', 'guest:Sam'],
+  ['main', 'becca', 'guest:Grandma', 'guest:Maximiliana Fernández'],
+];
+const REAL_GAMES = 22;
+const real: SeededReal[] = Array.from({ length: REAL_GAMES }, (_, g) => {
+  const who = REAL_TABLES[g % REAL_TABLES.length]!;
+  const rounds: SeededReal['rounds'] = [];
+  for (const most = 3 + upTo(8); rounds.length < most; ) {
+    let last: GameState | null = null;
+    round(who.map((w) => STRENGTH[w] ?? 'medium'), ++seed, (state) => (last = state));
+    const over = last as GameState | null;
+    if (over?.status.at !== 'over') continue;
+    const out = who.length > 2 && rng() < 0.12 ? upTo(who.length) : -1;
+    rounds.push(scoreRound(over).map((s, seat) => (seat === out ? null : s.delta)));
+  }
+  return { ago: ago(), who, rounds };
+}).sort((a, b) => b.ago - a.ago);
+
+const lines = (all: unknown[]): string => `[\n${all.map((s) => JSON.stringify(s)).join(',\n')}\n]`;
+writeFileSync(new URL('../server/seed-rounds.json', import.meta.url), `{"sittings": ${lines(sittings)},\n"real": ${lines(real)}}\n`);
+const count = (all: { rounds: unknown[] }[]): number => all.reduce((n, s) => n + s.rounds.length, 0);
+console.log(`${sittings.length} sittings, ${count(sittings)} rounds; ${real.length} real games, ${count(real)} rounds`);
