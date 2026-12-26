@@ -14,9 +14,9 @@ function seenIn(el: HTMLElement): [top: number, bottom: number] {
 /**
  * One of a few choices. The one chosen; pressed, all of them on a slip over what is under it (above it where there is
  * no room below; where there is room on neither side, the side with more, scrolling), put away by choosing, by Esc, or
- * by a press anywhere else. `label` names what is being chosen, `said` an option in words, `show` how it is drawn (its
- * words, unless told otherwise); `lead` goes before the one chosen. With none chosen (`value` null: choosing does
- * something there and then), it stands under its `label`.
+ * by a press anywhere else. `label` names what is being chosen, `said` an option in words (what a screen reader says),
+ * `show` how it is drawn (its words, unless told otherwise); `lead` goes before the one chosen. With none chosen
+ * (`value` null: choosing does something there and then), it stands under its `label`.
  */
 export function Dropdown<T extends string>({
   value,
@@ -100,7 +100,7 @@ export function Dropdown<T extends string>({
       {open && (
         <div ref={list} className={up ? 'up' : undefined} role="listbox" aria-label={label}>
           {options.map((o) => (
-            <button key={o} type="button" role="option" aria-selected={o === value} tabIndex={-1} onClick={() => (choose(o), shut())}>
+            <button key={o} type="button" role="option" aria-label={said(o)} aria-selected={o === value} tabIndex={-1} onClick={() => (choose(o), shut())}>
               {show(o)}
             </button>
           ))}
