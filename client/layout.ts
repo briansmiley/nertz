@@ -476,10 +476,9 @@ interface Open {
 
 /**
  * A hand as it is drawn. While the round is dealt, the top `deck` cards of its stock are the deck still to be dealt
- * (`undealt`). While a draw is counted off, `held` are the cards of it off the stock so far, in the order dealt, and while
- * they glide onto the waste, the top `landing` of it are those still in the air (glide.ts `dealt`).
+ * (`undealt`). While a draw is counted off, `held` are the cards of it off the stock so far, in the order dealt (glide.ts `dealt`).
  */
-export type DrawnHand = PlayerState & { deck?: number; held?: readonly AnyCard[]; landing?: number };
+export type DrawnHand = PlayerState & { deck?: number; held?: readonly AnyCard[] };
 
 function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
   const s = h.w / CARD_W;
@@ -565,10 +564,9 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
     out.at(-1)!.rot = (h.flip ? -1 : 1) * o.rot;
   });
   // The waste is one squared-up pile on the stock's own foot, and grows as the stock shrinks, showing the same edges: of
-  // its cards only the top one is seen. (The few under it are drawn too, so there is something there when it leaves:
-  // their shadows darken the pile's edge, so they stay until what glides onto them lies there.)
+  // its cards only the top one is seen. (The few under it are drawn too, so there is something there when it leaves.)
   p.waste.forEach((c, i) => {
-    if (i >= n - (p.landing ?? 0) - WASTE_SHOWN || i % shows === 0) put(c, wasteX, stacked(i), 20 + i, 'waste', true);
+    if (i >= n - WASTE_SHOWN || i % shows === 0) put(c, wasteX, stacked(i), 20 + i, 'waste', true);
   });
 
   return {
