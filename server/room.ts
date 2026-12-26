@@ -170,7 +170,7 @@ export const BOT_NAMES = [
   '🤖 Fay', '🤖 Fig', '🤖 Finn', '🤖 Flo', '🤖 Fergus', '🤖 Frida', '🤖 Fry',
   '🤖 Gem', '🤖 Gil', '🤖 Gus', '🤖 Gwen', '🤖 Gordo', '🤖 Greta', '🤖 Gort',
   '🤖 Hal', '🤖 Hank', '🤖 Hope', '🤖 Hugo', '🤖 Hattie', '🤖 Hector',
-  '🤖 Ian', '🤖 Ida', '🤖 Iggy', '🤖 Ivy', '🤖 Igor', '🤖 Inez',
+  '🤖 Ian', '🤖 Ida', '🤖 Ivy', '🤖 Igor', '🤖 Inez',
   '🤖 Jax', '🤖 Jem', '🤖 Joy', '🤖 Jude', '🤖 Jasper', '🤖 Junipe', '🤖 Jean', '🤖 Jay',
   '🤖 Kai', '🤖 Kay', '🤖 Kira', '🤖 Kit', '🤖 Kermit', '🤖 Kiki', '🤖 Kat',
   '🤖 Lena', '🤖 Leo', '🤖 Liv', '🤖 Lou', '🤖 Lupin', '🤖 Luella',
