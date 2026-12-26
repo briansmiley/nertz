@@ -201,10 +201,12 @@
 
 /* The sheet: as wide as the pad, and as high as lets all of it and the line under it be in sight; past either, it
    scrolls under its names and the rounds' numbers. Sideways it comes to rest at a column, each as wide as lets a whole
-   number of them in (`--fit`, Real.tsx): a score cut short could be read as another. (What is written in is scrolled to clear of both.) */
+   number of them in (`--fit`, Real.tsx): a score cut short could be read as another. (What is written in is scrolled to
+   clear of both; over a phone's keyboard, `--keyboard`, the sheet is shorter by it, so that the names are in sight too, on a phone on its side as well.) */
 .real-sheet {
   min-width: 0;
-  max-height: max(11rem, calc(100dvh - 7rem));
+  --left: calc(100dvh - var(--keyboard, 0px));
+  max-height: max(min(11rem, var(--left) - 4rem), var(--left) - 7rem);
   isolation: isolate;
   overflow: auto;
   scroll-snap-type: x mandatory;

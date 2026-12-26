@@ -291,6 +291,7 @@
   max-width: 68rem;
   margin: 0 auto;
   padding: 2rem clamp(1.25rem, 4vw, 3rem);
+  border-bottom: var(--keyboard, 0px) solid transparent; /* (under a real game's sheet, while a phone's keyboard covers it: Real.tsx `useRoom`) */
 }
 
 .hero {

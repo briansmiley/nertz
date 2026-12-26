@@ -63,6 +63,21 @@ describe('real games kept', () => {
     expect(rounds.logs(null)).toHaveLength(1);
   });
 
+  it('go as far back as a record is asked to: games by the day, and rounds one by one, a game\'s last the latest', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const now = 100 * DAY;
+    const rounds = openRounds(db);
+    save(rounds, 'ada', 'd1', PLAYERS, ROUNDS, true, { at: now - DAY });
+    save(rounds, 'ada', 'd2', PLAYERS, [[90, 1, 1], ...Array.from({ length: 8 }, () => [1, 2, 0])], true, { at: now - 20 * DAY }); // (kept later, played before)
+    expect(rounds.stats('ada', 'real', 'all', now)).toMatchObject({ rounds: 12, points: 116 });
+    expect(rounds.stats('ada', 'real', '7d', now)).toMatchObject({ rounds: 3, points: 18 });
+    expect(rounds.stats('ada', 'real', '30d', now)).toMatchObject({ rounds: 12 });
+    expect(rounds.record('bob', 'ada', 'real', '10r', now)).toMatchObject({ stats: { rounds: 10, points: 31 }, versus: { contested: 10, points: 25, theirs: 31 } });
+    // Ten more without bob: ada's latest, and none of the latest ten the two were both in.
+    save(rounds, 'ada', 'd3', [PLAYERS[0]!, PLAYERS[2]!], Array.from({ length: 10 }, () => [7, 0]), true, { at: now });
+    expect(rounds.record('ada', 'bob', 'real', '10r', now)).toMatchObject({ stats: { rounds: 10, points: 70 }, versus: { contested: 10, points: 31, theirs: 25 } });
+  });
+
   it('a score alone adds to points alone, and a tie below first is level only between those two', () => {
     const rounds = openRounds(db);
     save(rounds, 'ada', 'd1', PLAYERS, [[8, null, null], [3, 3, 4]], true);

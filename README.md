@@ -64,9 +64,12 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
     yours again, as it would be anyone's who was first at it and here.
 - `/dev/as/<handle>`: signs the window in as a made-up account (server/seed.ts) and goes home, or to `?to=<path>`:
   `/dev/as/main?to=/u/main/following` is Main's Following list, signed in as Main (`/followers`, who follows Main;
-  `/real`, a real game to write down, as Log a real game on Main's page opens; `/games`, all Main's real games). Main
+  `/real`, a real game to write down, as Log a real game on Main's page opens; `/games`, all Main's real games). With
+  `&real=12`, twelve rounds of it are written already, unless there is one being written
+  (`/dev/as/main?to=/u/main/real&real=12`). Main
   follows 21 of the others and 14 follow Main, not all of them followed back; they have pictures or not, pages private or not (`jen`, `anastasia`, `wren`), names short and as long as
-  a name can be (`bartholomew`, `maximiliano`), and one none. To look at anything of accounts (pages, following,
+  a name can be (`bartholomew`, `maximiliano`), and one none. Main, Rosie and nine others have some months of rounds behind them, and real games with guests in them,
+  up to today, for anything about records (played beforehand by scripts/seed-rounds.ts). To look at anything of accounts (pages, following,
   pictures, names at a table), sign in as one. On staging and previews they are there already (staging makes them at
   each boot, and a preview copies staging), and only they can be signed in as; locally, `npm run seed` makes them in
   `data/` (again, afresh, any time), and anyone there can be. Never on production. Each also signs in on the ordinary
@@ -1178,7 +1181,7 @@ first, 0 for last and ½ for the middle of a table of any size (an average place
 six). Your page shows it as a percentage, and the sums as so much a round.
 
 `GET /stats/<handle>?among=...` is someone's page (`Page`): the name they go by, their picture, their record, and the asker's against
-them (`Versus`: the rounds both played signed in, how many each finished ahead in, the edge (how far ahead of the other the asker finished on average: the places between them over the table less one, a tie counting half, shown as a signed percentage), and each one's points over them; null
+them (`Versus`: the rounds both played signed in, how many each finished ahead in, and in those with nobody else in them (`alone`: shown as 1v1 beside your names, once there are any), the edge (how far ahead of the other the asker finished on average: the places between them over the table less one, a tie counting half, shown as a signed percentage), and each one's points over them; null
 on one's own page). The handle may come in any case. 401 for nobody signed in, before anything is looked up, so nobody else can tell whether a handle is
 anyone's; 404 for a handle that is nobody's (an account deleted takes its page with it), and for a private page asked
 for by anyone but its owner, so that it cannot be told from one that is nobody's.

@@ -3,12 +3,15 @@ import { tmpdir } from 'node:os';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AUTH_PATH, DEV_AS_PATH, PEOPLE_PATH, PROFILE_PATH } from '../shared/paths';
+import { AUTH_PATH, DEV_AS_PATH, PEOPLE_PATH, PROFILE_PATH, REAL_WRITING_PATH } from '../shared/paths';
+import type { RealGame } from '../shared/types';
 import { MIN_PASSWORD_LENGTH } from '../shared/protocol';
 import { openAccounts } from './accounts';
 import { openDb } from './db';
 import { startServer, type NertzServer } from './index';
 import { openPictures } from './pictures';
+import { realSheet } from './real';
+import { openRounds } from './rounds';
 import { MAIN, SEED_PASSWORD, SEEDED, seed } from './seed';
 import { ACCOUNTS, Browser } from './testkit';
 
@@ -33,6 +36,55 @@ describe('seed', () => {
     // A password for each of them, and for nobody else.
     expect(count(`select count(*) n from account where providerId = 'credential' and userId like 'seed-%'`)).toBe(SEEDED.length);
     expect(count(`select count(*) n from account where userId not like 'seed-%'`)).toBe(0);
+    db.close();
+  });
+
+  it('gives them rounds of every kind, some lately, once however often it is run; one played since as one of them stays', async () => {
+    const db = openDb(join(dir, 'nertz.db'));
+    await openAccounts(db, ACCOUNTS);
+    const pictures = openPictures(join(dir, 'pictures'));
+    await seed(db, pictures);
+    const rounds = openRounds(db);
+    const main = `seed-${MAIN}`;
+    const had = rounds.stats(main);
+    for (const kind of ['humans', 'mixed', 'bots'] as const) expect(rounds.stats(main, kind).rounds).toBeGreaterThan(10);
+    expect(rounds.record('seed-rosie', main, 'humans').versus!.contested).toBeGreaterThan(20);
+    const since = (days: number): number => (db.prepare('select count(*) n from round where created_at > ?').get(Date.now() - days * 24 * 60 * 60 * 1000) as { n: number }).n;
+    expect(since(0)).toBe(0);
+    expect(since(7)).toBeGreaterThan(20);
+    expect(since(30)).toBeGreaterThan(since(7));
+    expect(since(365)).toBeGreaterThan(since(30));
+
+    const hand = (seat: number, account: string | null) => ({ seat, player: seat, name: 'x', account, bot: null, out: null, played: 5, nertzLeft: 0, delta: 5 });
+    rounds.keep({ game: 'played', code: 'ABCD', number: 1, end: { by: 'nertz', seat: 0, out: [0] }, ms: 1000, reshuffles: 0, hands: [hand(0, main), hand(1, null)], snipes: [] });
+    await seed(db, pictures);
+    expect(rounds.stats(main).rounds).toBe(had.rounds + 1);
+    db.close();
+  });
+
+  it('gives Main real games, with guests in them, as they were each time: edited, deleted or not', async () => {
+    const db = openDb(join(dir, 'nertz.db'));
+    await openAccounts(db, ACCOUNTS);
+    const pictures = openPictures(join(dir, 'pictures'));
+    await seed(db, pictures);
+    const rounds = openRounds(db);
+    const main = `seed-${MAIN}`;
+    const had = rounds.real(main);
+    expect(had.length).toBeGreaterThan(10);
+    expect(had.filter((g) => g.players.some((p) => p.handle === null)).length).toBeGreaterThan(5);
+    expect(rounds.stats(main, 'real').rounds).toBeGreaterThan(50);
+
+    const theirs = had.map((g) => rounds.realGame(main, g.id)!).filter((g) => g.yours);
+    const [edited, deleted] = [theirs[0]!, theirs[1]!];
+    // (As its writer's browser would send it: a sheet a server takes.)
+    const sent = { draft: edited.yours!.draft, was: edited.yours!.rev, rev: 'abcdef0123456789', players: edited.players.map(({ id, name, who }) => ({ id, name, who })), rounds: edited.rounds.slice(1), finished: true };
+    expect(realSheet(sent)).not.toBeNull();
+    rounds.saveReal(main, sent, (account) => ({ account }));
+    expect(rounds.realGame(main, edited.id)!.rounds).toHaveLength(edited.rounds.length - 1);
+    rounds.dropReal(main, deleted.id, deleted.yours!.rev);
+    rounds.saveReal(main, { ...sent, draft: '0123456789abcdef', was: null, rev: '0123456789abcdef' }, (account) => ({ account }));
+    await seed(db, pictures);
+    expect(rounds.real(main)).toHaveLength(had.length + 1);
     db.close();
   });
 
@@ -130,6 +182,17 @@ describe('signing in as anyone', () => {
     expect(await to(`?to=${encodeURIComponent('/u/main/following')}`)).toBe('/u/main/following');
     expect(await to(`?to=${encodeURIComponent('/?screen=sheet&seated=5')}`)).toBe('/?screen=sheet&seated=5');
     for (const away of ['//evil.example/', 'https://evil.example/', '/\\evil.example', 'u/main', '/ /x']) expect(await to(`?to=${encodeURIComponent(away)}`)).toBe('/');
+  });
+
+  it('has a real game partly written, if asked, unless one is being written already', async () => {
+    const res = await as(`${MAIN}?real=12`);
+    const cookie = res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const writing = async (): Promise<RealGame> => ((await (await fetch(`http://127.0.0.1:${server.port}${REAL_WRITING_PATH}`, { headers: { cookie } })).json()) as { game: RealGame }).game;
+    const game = await writing();
+    expect(game.rounds).toHaveLength(12);
+    expect(game.players.map((p) => p.you)).toEqual([true, false, false, false, false]);
+    await as(`${MAIN}?real=3`);
+    expect((await writing()).id).toBe(game.id);
   });
 
   it('on staging or a preview, is there only for the made-up accounts', async () => {

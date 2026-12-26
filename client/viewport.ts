@@ -31,7 +31,7 @@ export const width = (): number => Math.max(window.innerWidth, document.document
  * `innerHeight` with what is seen (for its keyboard, and for a pinch), so the larger of that and the page's own
  * height is taken. (The other way about, `innerHeight` is the larger while a phone's browser has put its bars away.)
  */
-const height = (): number => Math.max(window.innerHeight, document.documentElement.clientHeight);
+export const height = (): number => Math.max(window.innerHeight, document.documentElement.clientHeight);
 
 /**
  * The part of the window a phone's keyboard leaves to be seen, or null while no keyboard is up. `H`: the window's
