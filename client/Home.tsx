@@ -57,7 +57,7 @@ function Tables({ onPick }: { onPick: (code: string) => void }) {
                 {/* (a name's spaces do not break: no bot's 🤖 is left at the end of a line without its name) */}
                 <button
                   type="button"
-                  data-tip={t.names.map((name) => name.replaceAll(' ', '\u00a0')).join(', ') + (t.watching ? ` · ${t.watching} watching` : '')}
+                  data-tip={[t.names.map((name) => name.replaceAll(' ', '\u00a0')).join(', '), t.watching && `${t.watching} watching`].filter(Boolean).join(' · ')}
                   onClick={() => onPick(t.code)}
                 >
                   <b>{t.code}</b>
