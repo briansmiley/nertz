@@ -54,7 +54,7 @@ function Tables({ onPick }: { onPick: (code: string) => void }) {
           <ul>
             {known.tables.map((t) => (
               <li key={t.code}>
-                <button type="button" data-tip={t.watching ? `${t.watching} watching` : undefined} onClick={() => onPick(t.code)}>
+                <button type="button" data-tip={[t.names.join(', '), ...(t.watching ? [`${t.watching} watching`] : [])].join(' · ')} onClick={() => onPick(t.code)}>
                   <b>{t.code}</b>
                   <span className="names">{t.names.join(', ')}</span>
                   <span>

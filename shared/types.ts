@@ -608,7 +608,7 @@ export interface Usage {
  */
 export interface TableSummary {
   code: string;
-  /** Those at the table, by seat. */
+  /** Those at the table: people first, then bots, each by seat. */
   names: string[];
   /** How many it seats. */
   seats: number;
