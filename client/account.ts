@@ -516,7 +516,7 @@ export function readPage(status: number, body: unknown): Page | 'nobody' | 'fail
 
 /** The rounds a record is over, as chosen: which, how fast the bots in them were, and how far back. */
 export type Over = { among: RecordAmong; level: RecordLevel; span: RecordSpan };
-const asked = ({ among, level, span }: Over): string => `among=${among}&level=${level}&span=${span}`;
+const overQuery = ({ among, level, span }: Over): string => `among=${among}&level=${level}&span=${span}`;
 /** Keep the last figures up, with the choice of rounds they came from, until the next answer or a failure. */
 type Counted<T> = T & Over;
 const record = store<{ of: string; stats: Counted<Stats> | null } | null>(null);
@@ -528,7 +528,7 @@ export function useStats(over: Over): Counted<Stats> | null {
   const { among, level, span } = over;
   // (And afresh as a real game is written down or taken off: `realChanges`.)
   useAnswer(
-    who && `${STATS_PATH}?${asked(over)}`,
+    who && `${STATS_PATH}?${overQuery(over)}`,
     (status, body) => readStats(status, body),
     (stats) => who && record.set({ of: who, stats: stats && { ...stats, among, level, span } }),
     { again: `${who} ${realChanges.use()}` },
@@ -545,7 +545,7 @@ export function usePage(handle: string, over: Over): [page: TheirPage | undefine
   const [tries, setTries] = useState(0);
   const { among, level, span } = over;
   useAnswer(
-    `${STATS_PATH}/${handle}?${asked(over)}`,
+    `${STATS_PATH}/${handle}?${overQuery(over)}`,
     (status, body) => readPage(status, body),
     (page) => setPage({ of: handle, who, page: typeof page === 'object' ? { ...page, among, level, span } : page }),
     { again: `${who} ${tries}` },
