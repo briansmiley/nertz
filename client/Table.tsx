@@ -1284,8 +1284,8 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
         /** Not on the finished table under the name of someone who has left since, whose seat this is now. */
         const own = !!p && (placed(o.seat)?.id ?? p.id) === p.id;
         const follows = !!following && !!p?.handle && own;
-        /** A bot's level, on its name and on its badge (which a narrow hand goes without). */
-        const level = p?.bot && `${p.bot} bot`;
+        /** A bot's level, the one word, on its name and on its badge (which a narrow hand goes without). */
+        const level = p?.bot;
         return (
           <div key={o.seat} className={!st ? 'vacant' : idle.has(o.seat) && !where ? 'idle' : undefined}>
             <div
