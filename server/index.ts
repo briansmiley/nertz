@@ -141,7 +141,7 @@ function choosing(req: IncomingMessage, to: string): string | null {
   ].filter(([, v]) => v);
   if (!kept.length) return null;
   const said = (v: unknown): string => JSON.stringify(v).replaceAll('<', '\\u003c');
-  return `<!doctype html><script>for (const [k, v] of ${said(kept)}) localStorage.setItem(k, v); location.replace(${said(to)})</script>`;
+  return `<!doctype html><script>try { for (const [k, v] of ${said(kept)}) localStorage.setItem(k, v) } finally { location.replace(${said(to)}) }</script>`;
 }
 
 /** A request to a server in local development (any NODE_ENV but production), addressed to this machine by name: never one deployed. */
