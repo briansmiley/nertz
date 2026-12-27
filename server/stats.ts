@@ -1,6 +1,7 @@
 // Records, for someone signed in (server/rounds.ts): `GET /stats` is theirs, by their cookie; `GET /stats/<handle>`
 // the page of whoever `handle` is (`Page`): their record, and the asker's against them. Either over the rounds
-// `?among=` says (every one played here, unless it says; `real`, those of real games written down: server/real.ts), as far
+// `?among=` says (every one played here, unless it says; `real`, those of real games written down: server/real.ts), with
+// every bot in them of the level `?level=` says (`RECORD_LEVELS`: any, unless it says), as far
 // back as `?span=` says (`RECORD_SPANS`: all time, unless it says). Only someone signed in sees anyone's: nobody else is told whose a handle is.
 // A page made private is its own alone: to anyone else it is as if it were nobody's.
 // `POST /stats` adds to one's own record a round played offline (client/record.ts): sent by the browser it was played
@@ -22,7 +23,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { NERTZ_SIZE } from '../shared/engine';
 import { LOGS_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
-import { BOT_LEVELS, cleanName, handleOf, isObj, isRoomCode, MAX_PLAYERS } from '../shared/protocol';
+import { BOT_LEVELS, cleanName, handleOf, isObj, isRoomCode, MAX_PLAYERS, RECORD_LEVELS } from '../shared/protocol';
 import { AMONG, isRecordSpan, RECORD_AMONG, type Page, type RoundEnd } from '../shared/types';
 import type { Accounts } from './accounts';
 import { json, jsonIn, preamble, readBytes, TOO_BIG } from './http';
@@ -152,14 +153,15 @@ export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; r
     if (!me) return;
     const among = RECORD_AMONG.find((a) => a === (url.searchParams.get('among') ?? 'all'));
     const span = url.searchParams.get('span') ?? 'all';
-    if (!among || !isRecordSpan(span)) return json(res, 400, null);
+    const level = RECORD_LEVELS.find((l) => l === (url.searchParams.get('level') ?? 'all'));
+    if (!among || !isRecordSpan(span) || !level) return json(res, 400, null);
     /** Whose page is asked for (in any case): none, for one's own record. */
     const handle = url.pathname === STATS_PATH ? null : handleOf(url.pathname.slice(STATS_PATH.length + 1));
     if (handle === null && url.pathname !== STATS_PATH) return json(res, 404, null);
-    if (handle === null) return json(res, 200, rounds.stats(me.id, among, span));
+    if (handle === null) return json(res, 200, rounds.stats(me.id, among, span, Date.now(), level));
     const them = accounts.whose(handle);
     if (!them || (them.private && them.id !== me.id)) return json(res, 404, null);
-    const page: Page = { name: them.name, picture: them.picture, ...rounds.record(them.id, me.id, among, span) };
+    const page: Page = { name: them.name, picture: them.picture, ...rounds.record(them.id, me.id, among, span, Date.now(), level) };
     json(res, 200, page);
   };
 

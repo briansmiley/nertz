@@ -627,9 +627,16 @@ input.choosepicture {
   box-shadow: 0 4px 0 #8f1622;
 }
 
-/* Which rounds are counted (Profile.tsx `Which`, a `.dropdown`; on the Played slip too): the choice's drawing and word. */
-.among {
+/* Which rounds are counted (Profile.tsx `Which`, a `.dropdown`; on the Played slip too): the choice's drawing and word. On a record, how
+   fast the bots were may stand beside it (`Rounds`), as wide whichever is chosen, so that choosing another moves nothing. */
+.against {
+  display: flex;
   justify-self: center;
+  gap: 0.9rem;
+}
+
+.against .level {
+  min-width: 5.2em;
 }
 
 .among .vs {

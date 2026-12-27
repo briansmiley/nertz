@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deal, type Rng } from '../shared/engine';
 import { BOT_LEVELS } from '../shared/protocol';
 import { rig } from '../shared/testkit';
-import type { Account, GameState, Page, RoundResult, Stats, Usage } from '../shared/types';
+import type { Account, BotLevel, GameState, Page, RecordLevel, RecordSpan, RoundResult, Stats, Usage } from '../shared/types';
 import { openDb, type Db } from './db';
 import { startServer, type NertzServer } from './index';
 import type { RoundLog } from './roundlog';
@@ -21,7 +21,7 @@ import { offlineRound } from './stats';
 import { ACCOUNTS, ADA, BOB, Browser, Client, fakeGoogle, FakeConn, roomWith, rows, signedAs, startOver, startRound } from './testkit';
 
 /** A hand of a round, said shortly: who (an account, a bot, or with neither a guest), and what they scored. */
-const hand = (seat: number, who: string | null, delta: number, bot: 'slow' | null = null): RoundRecord['hands'][number] => ({ seat, player: seat + 1, name: who ?? (bot ? 'Bot' : 'Guest'), account: who, bot, out: null, played: Math.max(delta, 0), nertzLeft: Math.max(-delta, 0) / 2, delta });
+const hand = (seat: number, who: string | null, delta: number, bot: BotLevel | null = null): RoundRecord['hands'][number] => ({ seat, player: seat + 1, name: who ?? (bot ? 'Bot' : 'Guest'), account: who, bot, out: null, played: Math.max(delta, 0), nertzLeft: Math.max(-delta, 0) / 2, delta });
 const round = (hands: RoundRecord['hands'], end: RoundRecord['end'] = { by: 'vote', voters: 1 }, number = 1, snipes: RoundRecord['snipes'] = []): RoundRecord => ({ game: 'g1', code: 'TEST', number, end, ms: 60_000, hands, snipes, reshuffles: 0 });
 
 describe('rounds kept', () => {
@@ -165,6 +165,23 @@ describe('rounds kept', () => {
     expect(rounds.stats('ada', 'mixed')).toMatchObject({ rounds: 1, points: 2, won: 0, ahead: 0.5 });
     expect(rounds.stats('ada', 'humans')).toMatchObject({ rounds: 2, points: 7, won: 1, ahead: 1 });
     expect(rounds.stats('bob', 'mixed')).toMatchObject({ rounds: 0 });
+  });
+
+  it('counts the rounds against bots of one level, if asked: those whose every bot was of it, and none of a mix', () => {
+    const rounds = openRounds(db);
+    rounds.keep(round([hand(0, 'ada', 1), hand(1, null, 2, 'slow'), hand(2, null, 0, 'slow')]));
+    rounds.keep(round([hand(0, 'ada', 5), hand(1, null, 2, 'fast')], undefined, 2));
+    rounds.keep(round([hand(0, 'ada', 10), hand(1, null, 2, 'slow'), hand(2, null, 9, 'fast')], undefined, 3));
+    rounds.keep(round([hand(0, 'ada', 20), hand(1, null, 2, 'insane')], undefined, 4));
+    rounds.keep(round([hand(0, 'ada', 40), hand(1, 'bob', 3)], undefined, 5));
+    const bots = (level?: RecordLevel, span: RecordSpan = 'all') => rounds.stats('ada', 'bots', span, undefined, level);
+    expect(bots()).toMatchObject({ rounds: 4, points: 36 });
+    expect(bots('all')).toEqual(bots());
+    expect(bots('slow')).toMatchObject({ rounds: 1, points: 1, won: 0 });
+    expect(bots('fast')).toMatchObject({ rounds: 1, points: 5, won: 1 });
+    expect(bots('medium')).toEqual(rounds.stats('nobody'));
+    expect(bots('slow', '10r')).toEqual(bots('slow'));
+    expect(rounds.record('ada', 'bob', 'bots', 'all', undefined, 'fast')).toMatchObject({ stats: { rounds: 1, points: 5 }, versus: { contested: 0 } });
   });
 
   it('keeps the round and every hand of it, or none of it', () => {
@@ -920,6 +937,7 @@ describe('over the wire', () => {
     expect(await (await ada.ask('/stats?among=humans')).json()).toMatchObject({ rounds: 0 });
     expect((await ada.ask('/stats?among=no-bots')).status).toBe(400); // (as it once was said)
     expect((await ada.ask('/stats?among=robots')).status).toBe(400);
+    for (const level of ['', 'quick', 'insane']) expect((await ada.ask(`/stats?among=bots&level=${level}`)).status).toBe(400); // (insane: not one everyone may play)
     for (const span of ['7d', '30d', '10r', '100r']) expect(await (await ada.ask(`/stats?span=${span}`)).json()).toMatchObject({ rounds: 0 });
     for (const span of ['', '5r', 'toString']) expect((await ada.ask(`/stats?span=${span}`)).status).toBe(400);
     expect((await guest.ask('/stats')).status).toBe(401);
@@ -1016,6 +1034,8 @@ describe('over the wire', () => {
     expect(await (await ada.ask('/stats?among=bots')).json()).toMatchObject({ rounds: 1 });
     expect(await (await ada.ask('/stats?among=humans')).json()).toMatchObject({ rounds: 0 });
     expect(await (await ada.ask('/stats?among=mixed')).json()).toMatchObject({ rounds: 0 });
+    expect(await (await ada.ask('/stats?among=bots&level=slow')).json()).toMatchObject({ rounds: 1 });
+    expect(await (await ada.ask('/stats?among=bots&level=fast')).json()).toMatchObject({ rounds: 0 });
     // How many reshuffles it had is kept with it; from a browser from before it said, it is not known.
     expect((await ada.ask('/stats', { ...offline, id: 'ef'.repeat(12), round: { ...played, number: 2, reshuffles: undefined } })).status).toBe(200);
     expect(rows(join(dir, 'nertz.db'), 'round').map((r) => r.reshuffles)).toEqual([2, null]);
@@ -1329,6 +1349,7 @@ describe('over the wire', () => {
     expect((await ada.ask(`/stats/${bobs}/more`)).status).toBe(404);
     expect((await ada.ask(`/stats/${bobs}?among=robots`)).status).toBe(400);
     expect((await ada.ask(`/stats/${bobs}?span=5r`)).status).toBe(400);
+    expect((await ada.ask(`/stats/${bobs}?among=bots&level=insane`)).status).toBe(400);
     expect((await ada.ask(`/stats/${bobs}`, {})).status).toBe(405);
     // An account gone takes its page with it.
     expect((await bob.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);

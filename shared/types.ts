@@ -416,6 +416,8 @@ export type Among = (typeof AMONG)[number];
  */
 export const RECORD_AMONG = [...AMONG, 'real'] as const;
 export type RecordAmong = (typeof RECORD_AMONG)[number];
+/** How fast the bots were in the rounds a record is over: any, or every one of them of this level (a round of bots of two levels is of neither). */
+export type RecordLevel = 'all' | BotLevel;
 
 /**
  * How far back a record goes: all of it; the last so many days (of 24 hours each, up to now); or the latest so many
