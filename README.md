@@ -1175,7 +1175,7 @@ The choice above the figures is remembered in the browser, and until one is made
 figures are on the way, the last ones for that page stay up, dimmed. They go if the answer fails.
 A record counts rounds played, rounds won, rounds they called Nertz in, points and
 cards played to the middle in all and the most of each in one round, nertz cards left in all, how far ahead they finish,
-and snipes made and suffered. 401 for nobody signed in; 404 where there are no accounts. How far ahead is the share of
+snipes made and suffered, and (but for `humans` and `real`) how they have done against each level of bot (`BotMatchups`). 401 for nobody signed in; 404 where there are no accounts. How far ahead is the share of
 the others in a round who scored less, a tie counting half, averaged over the rounds with someone else in them: 1 for
 first, 0 for last and ½ for the middle of a table of any size (an average place would mean something else at two than at
 six). Your page shows it as a percentage, and the sums as so much a round.

@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { lost, percent, written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
-import { RECORD_AMONG, RECORD_SPANS, type Account, type Person, type PlayerView, type RecordAmong, type RecordSpan, type Results, type Stats, type Versus, type Wins } from '../shared/types';
+import { RECORD_AMONG, RECORD_SPANS, type Account, type BotMatchups, type Person, type PlayerView, type RecordAmong, type RecordSpan, type Results, type Stats, type Versus, type Wins } from '../shared/types';
 import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setBell, setPrivate, signedIn, signOut, useAccount, useBell, useComparisons, usePage, usePeople, useReal, useStats, waysIn, type Over } from './account';
 import { showPage, switchList, type List } from './address';
 import { useSwitch } from './choice';
@@ -282,14 +282,47 @@ function recordOf(stats: Stats, rate: Rate, of: Over, over: Choice): Figure[] {
   return figures;
 }
 
+/** How far ahead of the other someone finishes, as a signed percentage: a dash where they never met. */
+function Edge({ of: { contested, edge } }: { of: Pick<Versus, 'contested' | 'edge'> }) {
+  if (!contested) return '–';
+  const percent = Math.round(edge * 100);
+  return <span className={percent > 0 ? 'vs-you' : percent < 0 ? 'vs-them' : undefined}>{percent > 0 ? '+' : ''}{written(percent)}%</span>;
+}
+
+/** Someone's record against each level of bot, a line each, as against a person: nothing where they have met none. */
+function Bots({ bots, rate }: { bots: BotMatchups[]; rate: Rate }) {
+  if (!bots.some((b) => b.contested)) return null;
+  return (
+    <table className="vsbots">
+      <thead>
+        <tr>
+          <th scope="col">Bots</th>
+          <th scope="col">matchups</th>
+          <th scope="col">
+            <button type="button" className="rate" data-tip={rate.percent ? 'Show wins and losses' : 'Show win percentage'} onClick={rate.flip}>
+              {winLabel(rate, bots.some((b) => b.tied))}
+            </button>
+          </th>
+          <th scope="col" className="explained" data-tip="How far ahead of the bot they finish on average, as a share of the table">edge</th>
+        </tr>
+      </thead>
+      <tbody>
+        {bots.map((b) => (
+          <tr key={b.level}>
+            <th scope="row">{b.level}</th>
+            <td>{b.contested ? written(b.contested) : '–'}</td>
+            <td><WinLoss result={b} rate={rate} /></td>
+            <td><Edge of={b} /></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 /** Yours against someone, as figures: the rounds you both played, how often each of you finished ahead, your points against theirs over them, and your snipes on them against theirs on you. */
 function versusOf(v: Versus, rate: Rate, real: boolean): Figure[] {
-  const percent = Math.round(v.edge * 100);
-  const edge: Figure = [
-    v.contested ? <span className={percent > 0 ? 'vs-you' : percent < 0 ? 'vs-them' : undefined}>{percent > 0 ? '+' : ''}{written(percent)}%</span> : '–',
-    'edge',
-    'How far ahead of them you finish on average, as a share of the table',
-  ];
+  const edge: Figure = [<Edge of={v} />, 'edge', 'How far ahead of them you finish on average, as a share of the table'];
   const points: Figure = [pair(v.contested, v.points, v.theirs), 'points'];
   const snipes: Figure = [pair(v.contested, v.snipes, v.sniped), 'snipes'];
   return [[written(v.contested), v.contested === 1 ? 'round' : 'rounds'], wins(v, rate), edge, points, ...(real ? [] : [snipes])];
@@ -306,6 +339,7 @@ function Record({ over }: { over: Choice }) {
     <div className="stats" aria-busy={!!stats && stale(stats, over)}>
       <Which among={over.among} choose={over.chooseAmong} options={RECORD_AMONG} vs />
       {stats && <Figures figures={recordOf(stats, rate, stats, over)} />}
+      {stats && <Bots bots={stats.bots} rate={rate} />}
     </div>
   );
 }
@@ -337,6 +371,7 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
         <div className="stats" aria-busy={stale(known, over)}>
           <Which among={over.among} choose={over.chooseAmong} options={RECORD_AMONG} vs />
           <Figures figures={recordOf(known.stats, rate, known, over)} />
+          <Bots bots={known.stats.bots} rate={rate} />
           {known.versus && (
             <div className="versus">
               <h3>

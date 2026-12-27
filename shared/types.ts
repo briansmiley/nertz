@@ -541,6 +541,19 @@ export interface Stats extends Wins {
   /** Times they sniped someone, and times someone sniped them. */
   snipes: number;
   sniped: number;
+  /** Against bots of each level everyone may play, slowest first: none where the rounds are of a kind with no bots in them. */
+  bots: BotMatchups[];
+}
+
+/**
+ * How someone has done against the bots of one level, as against one person: every such bot in a round is a matchup of
+ * its own, whoever else was in it. Over every round with a bot in it, as far back as the record goes (`RecordSpan`; the
+ * latest so many are of those rounds), so the same whichever kind with bots in it the record is over.
+ */
+export interface BotMatchups extends Results {
+  level: BotLevel;
+  /** How far ahead of the bot they finished, on average over the matchups (as `Versus.edge`). */
+  edge: number;
 }
 
 /** How one person has done against another, over the rounds they both played signed in (of those `RecordAmong` says). */

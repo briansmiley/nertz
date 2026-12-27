@@ -481,7 +481,7 @@ input.choosepicture {
 }
 
 /* (The figures alone: faded with them, the list of how far back would be seen through, and lie under the versus.) */
-.profile .stats[aria-busy='true'] :is(dd, .alone) {
+.profile .stats[aria-busy='true'] :is(dd, td, .alone) {
   opacity: 0.65;
 }
 
@@ -1356,6 +1356,67 @@ input.choosepicture {
 }
 .vs-level {
   color: var(--ink-soft);
+}
+
+/* Against each level of bot: under the record, a line each. */
+.vsbots {
+  margin-top: 0.5rem;
+  border-top: 1px solid var(--ink);
+  border-collapse: separate;
+  border-spacing: 0;
+  padding-top: 0.4rem;
+  white-space: nowrap;
+}
+
+.vsbots :is(th, td) {
+  padding: 0;
+  text-align: right;
+}
+
+.vsbots th {
+  font: 400 0.8rem/1.3rem var(--ui);
+  color: var(--ink-soft);
+}
+
+.vsbots td {
+  font: 700 1.1rem/1.45rem var(--num);
+  letter-spacing: 0.02em;
+}
+
+.vsbots tr > :first-child {
+  text-align: left;
+}
+
+.vsbots tbody th {
+  font-size: 0.95rem;
+  color: var(--ink);
+}
+
+.vsbots thead th:first-child {
+  font: 600 0.95rem/1.3rem var(--ui);
+  color: var(--ink);
+}
+
+.vsbots .rate {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.vsbots .explained {
+  text-decoration: underline dashed 1px;
+  text-underline-offset: 0.2em;
+  cursor: help;
+}
+
+/* (On the narrowest phones a long record would run into the figures beside it.) */
+@container (max-width: 16rem) {
+  .vsbots td {
+    font-size: 0.95rem;
+  }
 }
 
 /* You against them: a line of its own under their record. */
