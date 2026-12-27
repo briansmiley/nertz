@@ -6,7 +6,7 @@
  * leaving puts it away, and a scroll puts away the pointer's. A touch has no hover: a tap shows nothing, but a finger
  * held still on the element shows its tip over it, clear of the finger, until the next touch. The press that showed it
  * does not also press the element. An element marked `data-tip-tap` (one that does nothing when pressed, a badge) shows
- * its tip on a tap too, the same way.
+ * its tip on a tap too, over it the same way, and that one goes by itself after a moment.
  *
  * The pointer must come to rest: the wait starts again while it moves. By a big element the tip stands where the
  * pointer stopped, and goes again once it moves on.
@@ -35,6 +35,8 @@ const DRIFT = 6;
 /** How long a finger is held, and how far it may wander, for a long press. */
 const HOLD_MS = 500;
 const WANDER = 10;
+/** How long a tip brought by a tap stays. */
+const TAP_MS = 2500;
 
 /** Where the tip goes (its top left corner): under the anchor (over it, `up`, for a finger), or the other side when
  *  only that fits, and centred on it but never closer than MARGIN to the edge of `view`, the part of the page that is
@@ -108,6 +110,8 @@ export function startTips(doc: Document = document): () => void {
   let swallow = false;
   /** What the last finger came down on, for a tap that shows a tip (`data-tip-tap`). */
   let tapped: HTMLElement | null = null;
+  /** Running while a tapped tip is up: puts it away. */
+  let fading = 0;
 
   const cancel = () => {
     if (waiting) win.clearTimeout(waiting.timer);
@@ -116,6 +120,7 @@ export function startTips(doc: Document = document): () => void {
 
   const hide = () => {
     cancel();
+    win.clearTimeout(fading);
     if (!shown) return;
     shown = null;
     bubble.hidden = true;
@@ -232,7 +237,10 @@ export function startTips(doc: Document = document): () => void {
   const click = (e: Event) => {
     if (!swallow) {
       const el = tipOf(e.target);
-      if (tapped && el === tapped && el.dataset.tipTap !== undefined) show(el, 'touch');
+      if (tapped && el === tapped && el.dataset.tipTap !== undefined) {
+        show(el, 'touch');
+        fading = win.setTimeout(hide, TAP_MS);
+      }
       return;
     }
     swallow = false;
