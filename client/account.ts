@@ -19,8 +19,8 @@ import { store } from './store';
 import { alone } from './queue';
 import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, readKey, remembered, revised, shown, writeKey } from './who';
 import { AUTH_PATH, EMAIL_PATH, PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH, VOUCH_PATH } from '../shared/paths';
-import { handleOf, isRoomCode, parseDeckStyle } from '../shared/protocol';
-import { type Change, BEACONS, PING_GAPS, REAL_LISTED, type Account, type Among, type Beacon, type Crop, type Page, type Person, type PingGap, type Played, type RealGame, type RealGameSent, type RealPerson, type RealLine, type RealPlayer, type RecordAmong, type RecordLevel, type RecordSpan, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
+import { handleOf, isRoomCode, levelsFor, parseDeckStyle } from '../shared/protocol';
+import { type Change, BEACONS, PING_GAPS, REAL_LISTED, type Account, type Among, type Beacon, type BotMatchups, type Crop, type Page, type Person, type PingGap, type Played, type RealGame, type RealGameSent, type RealPerson, type RealLine, type RealPlayer, type RecordAmong, type RecordSpan, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts), and nothing about
@@ -469,6 +469,20 @@ function readResults({ contested, won, tied }: Partial<Record<keyof Results, unk
   return { contested, won, tied };
 }
 
+/** A share either way, as an edge is. */
+const signedShare = (n: unknown): n is number => typeof n === 'number' && n >= -1 && n <= 1;
+
+/** Matchups against each level of bot, as the server says them: null for an answer that is not that. */
+function readBots(body: unknown): BotMatchups[] | null {
+  if (!Array.isArray(body)) return null;
+  const bots = body.map((v: Partial<Record<keyof BotMatchups, unknown>> | null): BotMatchups | null => {
+    const level = levelsFor(false).find((l) => l === v?.level);
+    const results = v && readResults(v);
+    return level && results && signedShare(v.edge) ? { level, ...results, edge: v.edge } : null;
+  });
+  return bots.every((b) => b !== null) ? bots : null;
+}
+
 /** What an answer to "what is my record?" comes to: null for none to show (nobody signed in, nothing kept, no good answer). */
 export function readStats(status: number, body: unknown): Stats | null {
   const v = body as Partial<Record<keyof Stats, unknown>> | null;
@@ -480,7 +494,10 @@ export function readStats(status: number, body: unknown): Stats | null {
   // An older server did not say how many rounds had someone to beat.
   const contested = v.contested === undefined ? (ahead === null ? 0 : rounds) : v.contested;
   if (!whole(contested) || contested > rounds || won < 0 || won > contested) return null;
-  return { rounds, contested, won, nertz, points, bestPoints, cards, nertzLeft, ahead, snipes, sniped };
+  // (Nor did one say anything of bots.)
+  const bots = v.bots === undefined ? [] : readBots(v.bots);
+  if (!bots) return null;
+  return { rounds, contested, won, nertz, points, bestPoints, cards, nertzLeft, ahead, snipes, sniped, bots };
 }
 
 /** How you have done against someone, as the server says it: null for an answer that is not that. */
@@ -488,7 +505,6 @@ function readVersus(body: unknown): Versus | null {
   const v = body as Partial<Record<keyof Versus | 'rounds' | 'ahead' | 'behind', unknown>> | null;
   if (!v) return null;
   const { rounds, ahead, behind, edge, points, theirs, snipes, sniped } = v;
-  const signedShare = (n: unknown): n is number => typeof n === 'number' && n >= -1 && n <= 1;
   // An older server said how many each won, with the ties left over.
   const results = v.contested === undefined && whole(rounds) && whole(ahead) && whole(behind)
     ? readResults({ contested: rounds, won: ahead, tied: rounds - ahead - behind })
@@ -514,23 +530,21 @@ export function readPage(status: number, body: unknown): Page | 'nobody' | 'fail
   return { name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), stats, versus };
 }
 
-/** The rounds a record is over, as chosen: which, how fast the bots in them were, and how far back. */
-export type Over = { among: RecordAmong; level: RecordLevel; span: RecordSpan };
-const overQuery = ({ among, level, span }: Over): string => `among=${among}&level=${level}&span=${span}`;
+/** The rounds a record is over, as chosen: which, and how far back. */
+export type Over = { among: RecordAmong; span: RecordSpan };
 /** Keep the last figures up, with the choice of rounds they came from, until the next answer or a failure. */
 type Counted<T> = T & Over;
 const record = store<{ of: string; stats: Counted<Stats> | null } | null>(null);
 
 /** Your record, asked for afresh each time it comes up, the choice changes or a real game is written down or taken off. */
-export function useStats(over: Over): Counted<Stats> | null {
+export function useStats({ among, span }: Over): Counted<Stats> | null {
   const who = signedIn(useAccount())?.id ?? null;
   const known = record.use();
-  const { among, level, span } = over;
   // (And afresh as a real game is written down or taken off: `realChanges`.)
   useAnswer(
-    who && `${STATS_PATH}?${overQuery(over)}`,
+    who && `${STATS_PATH}?among=${among}&span=${span}`,
     (status, body) => readStats(status, body),
-    (stats) => who && record.set({ of: who, stats: stats && { ...stats, among, level, span } }),
+    (stats) => who && record.set({ of: who, stats: stats && { ...stats, among, span } }),
     { again: `${who} ${realChanges.use()}` },
   );
   return known?.of === who ? known.stats : null;
@@ -539,15 +553,14 @@ export function useStats(over: Over): Counted<Stats> | null {
 type TheirPage = Counted<Page> | 'nobody' | 'failed' | 'none';
 
 /** Someone's page as seen by whoever is signed in here. Undefined until known for these two, or while trying again. */
-export function usePage(handle: string, over: Over): [page: TheirPage | undefined, again: () => void] {
+export function usePage(handle: string, { among, span }: Over): [page: TheirPage | undefined, again: () => void] {
   const who = signedIn(useAccount())?.id ?? null;
   const [page, setPage] = useState<{ of: string; who: string | null; page: TheirPage }>();
   const [tries, setTries] = useState(0);
-  const { among, level, span } = over;
   useAnswer(
-    `${STATS_PATH}/${handle}?${overQuery(over)}`,
+    `${STATS_PATH}/${handle}?among=${among}&span=${span}`,
     (status, body) => readPage(status, body),
-    (page) => setPage({ of: handle, who, page: typeof page === 'object' ? { ...page, among, level, span } : page }),
+    (page) => setPage({ of: handle, who, page: typeof page === 'object' ? { ...page, among, span } : page }),
     { again: `${who} ${tries}` },
   );
   const again = (): void => {

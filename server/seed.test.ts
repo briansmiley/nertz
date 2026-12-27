@@ -184,16 +184,6 @@ describe('signing in as anyone', () => {
     for (const away of ['//evil.example/', 'https://evil.example/', '/\\evil.example', 'u/main', '/ /x']) expect(await to(`?to=${encodeURIComponent(away)}`)).toBe('/');
   });
 
-  it('has the rounds a record is over chosen, if asked, before going on; and nothing that is no such choice', async () => {
-    const page = async (q: string): Promise<string> => (await as(`${MAIN}?to=/u/rosie${q}`)).text();
-    const chosen = await page('&among=bots&level=fast');
-    expect(chosen).toContain('[["nertz.among","bots"],["nertz.level","fast"]]');
-    expect(chosen).toContain('location.replace("/u/rosie")');
-    expect(await page('&among=bots&level=</script>')).toContain('[["nertz.among","bots"]]');
-    expect((await as(`${MAIN}?to=/u/rosie&among=robots`)).status).toBe(302);
-    expect(await (await as(`${MAIN}?among=bots&to=/</script>`)).text()).toContain('location.replace("/\\u003c/script>")');
-  });
-
   it('has a real game partly written, if asked, unless one is being written already', async () => {
     const res = await as(`${MAIN}?real=12`);
     const cookie = res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');

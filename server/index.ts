@@ -8,8 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 import { buildIn } from '../shared/build';
 import { AUTH_PATH, DEV_AS_PATH, EMAIL_PATH, FEEDBACK_PATH, HEALTHZ_PATH, LOGS_PATH, PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, PUSH_PATH, REAL_PATH, SESSION_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, VOUCH_PATH, WS_PATH } from '../shared/paths';
-import { CLOSE_OVER, CLOSE_UPDATE, handleOf, HEAR_MS, isRoomCode, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, RECORD_LEVELS, toWire, type ServerMsg } from '../shared/protocol';
-import { RECORD_AMONG, type Account, type Health, type OpenTables } from '../shared/types';
+import { CLOSE_OVER, CLOSE_UPDATE, handleOf, HEAR_MS, isRoomCode, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, toWire, type ServerMsg } from '../shared/protocol';
+import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, currentProfiles, openAccounts, type AccountsOptions, type SignIn } from './accounts';
 import { profileHandler } from './profile';
 import { realHandler } from './real';
@@ -127,21 +127,6 @@ export const deployedForTesting = (env: NodeJS.ProcessEnv = process.env): boolea
 export function landing(req: IncomingMessage): string {
   const to = new URL(req.url ?? '/', 'http://localhost').searchParams.get('to') ?? '';
   return /^\/(?![/\\])/.test(to) && !/[\\\s]/.test(to) ? to : '/';
-}
-
-/**
- * The page `/dev/as/<handle>?among=<which>&level=<level>` answers with, which keeps those as the rounds a record is over in this browser
- * (client/Profile.tsx `useOver`) and goes on to `to`: null where neither is asked for. Anything that is no such choice is not kept.
- */
-function choosing(req: IncomingMessage, to: string): string | null {
-  const asked = new URL(req.url ?? '/', 'http://localhost').searchParams;
-  const kept = [
-    ['nertz.among', RECORD_AMONG.find((a) => a === asked.get('among'))],
-    ['nertz.level', RECORD_LEVELS.find((l) => l === asked.get('level'))],
-  ].filter(([, v]) => v);
-  if (!kept.length) return null;
-  const said = (v: unknown): string => JSON.stringify(v).replaceAll('<', '\\u003c');
-  return `<!doctype html><script>try { for (const [k, v] of ${said(kept)}) localStorage.setItem(k, v) } finally { location.replace(${said(to)}) }</script>`;
 }
 
 /** A request to a server in local development (any NODE_ENV but production), addressed to this machine by name: never one deployed. */
@@ -415,14 +400,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         if (rounds && as) writeReal(rounds, as, Number(new URL(req.url ?? '/', 'http://localhost').searchParams.get('real')));
         accounts
           .signInAs(handle)
-          .then((cookies) => {
-            if (!cookies) return json(res, 404, null);
-            const to = landing(req);
-            const page = choosing(req, to);
-            const headers = { 'set-cookie': cookies, 'cache-control': 'no-store' };
-            if (page) res.writeHead(200, { ...headers, 'content-type': 'text/html; charset=utf-8' }).end(page);
-            else res.writeHead(302, { ...headers, location: to }).end();
-          })
+          .then((cookies) => (cookies ? res.writeHead(302, { location: landing(req), 'set-cookie': cookies, 'cache-control': 'no-store' }).end() : json(res, 404, null)))
           .catch(() => failed(res));
       } else if (path.startsWith(`${AUTH_PATH}/`)) {
         // With no accounts set up there is nothing here: the client takes the 404 to mean nobody can sign in.

@@ -66,9 +66,7 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   `/dev/as/main?to=/u/main/following` is Main's Following list, signed in as Main (`/followers`, who follows Main;
   `/real`, a real game to write down, as Log a real game on Main's page opens; `/games`, all Main's real games). With
   `&real=12`, twelve rounds of it are written already, unless there is one being written
-  (`/dev/as/main?to=/u/main/real&real=12`). With `&among=` (`all`, `humans`, `mixed`, `bots`, `real`) and, for bots,
-  `&level=` (`all`, `slow`, `medium`, `fast`, `faster`), records are over those rounds, as if you had chosen them
-  (`/dev/as/main?to=/u/main&among=bots&level=medium`). Main
+  (`/dev/as/main?to=/u/main/real&real=12`). Main
   follows 21 of the others and 14 follow Main, not all of them followed back; they have pictures or not, pages private or not (`jen`, `anastasia`, `wren`), names short and as long as
   a name can be (`bartholomew`, `maximiliano`), and one none. Main, Rosie and nine others have some months of rounds behind them, and real games with guests in them,
   up to today, for anything about records (played beforehand by scripts/seed-rounds.ts). To look at anything of accounts (pages, following,
@@ -1177,7 +1175,7 @@ The choice above the figures is remembered in the browser, and until one is made
 figures are on the way, the last ones for that page stay up, dimmed. They go if the answer fails.
 A record counts rounds played, rounds won, rounds they called Nertz in, points and
 cards played to the middle in all and the most of each in one round, nertz cards left in all, how far ahead they finish,
-and snipes made and suffered. 401 for nobody signed in; 404 where there are no accounts. How far ahead is the share of
+snipes made and suffered, and (but for `humans` and `real`) how they have done against each level of bot (`BotMatchups`). 401 for nobody signed in; 404 where there are no accounts. How far ahead is the share of
 the others in a round who scored less, a tie counting half, averaged over the rounds with someone else in them: 1 for
 first, 0 for last and ½ for the middle of a table of any size (an average place would mean something else at two than at
 six). Your page shows it as a percentage, and the sums as so much a round.

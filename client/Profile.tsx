@@ -3,8 +3,8 @@
 // opened by pressing their name at a table: their record, yours against them, and following them or not.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { lost, percent, written } from '../shared/numbers';
-import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH, RECORD_LEVELS } from '../shared/protocol';
-import { RECORD_AMONG, RECORD_SPANS, type Account, type Person, type PlayerView, type RecordAmong, type RecordLevel, type RecordSpan, type Results, type Stats, type Versus, type Wins } from '../shared/types';
+import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
+import { RECORD_AMONG, RECORD_SPANS, type Account, type BotMatchups, type Person, type PlayerView, type RecordAmong, type RecordSpan, type Results, type Stats, type Versus, type Wins } from '../shared/types';
 import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setBell, setPrivate, signedIn, signOut, useAccount, useBell, useComparisons, usePage, usePeople, useReal, useStats, waysIn, type Over } from './account';
 import { showPage, switchList, type List } from './address';
 import { useSwitch } from './choice';
@@ -114,14 +114,12 @@ const spanTitle = (span: RecordSpan, short = false): string => {
   return `Last ${days ? `${days}${short ? 'd' : ' days'}` : `${rounds}${short ? '' : ' rounds'}`}`;
 };
 
-/** The rounds a record counts (one choice, for anyone's record), and the ways to choose others. How fast the bots were is chosen only of rounds against bots alone: of any others it is `all`, with no way to choose it. */
-type Choice = Over & { chooseAmong: (a: RecordAmong) => void; chooseLevel: ((l: RecordLevel) => void) | null; chooseSpan: (s: RecordSpan) => void };
+/** The rounds a record counts (one choice, for anyone's record), and the ways to choose others. */
+type Choice = Over & { chooseAmong: (a: RecordAmong) => void; chooseSpan: (s: RecordSpan) => void };
 function useOver(): Choice {
   const [among, chooseAmong] = useRemembered('nertz.among', RECORD_AMONG, 'humans');
-  const [level, chooseLevel] = useRemembered('nertz.level', RECORD_LEVELS, 'all');
   const [span, chooseSpan] = useRemembered('nertz.span', SPANS, 'all');
-  const bots = among === 'bots';
-  return { among, level: bots ? level : 'all', span, chooseAmong, chooseLevel: bots ? chooseLevel : null, chooseSpan };
+  return { among, span, chooseAmong, chooseSpan };
 }
 
 /** A choice of rounds as it is shown: its drawing and its word. */
@@ -137,16 +135,6 @@ const drawn = (a: RecordAmong): React.JSX.Element => (
 /** The rounds to count, of `options`: on a record (`RECORD_AMONG`), and on how much the game is played (`AMONG`, Usage.tsx). */
 export function Which<A extends RecordAmong>({ among, choose, options, vs }: { among: A; choose: (a: A) => void; options: readonly A[]; vs?: boolean }) {
   return <Dropdown className="among" value={among} options={options} choose={choose} label="Which rounds" said={(a) => AMONG_DRAWN[a].title} show={drawn} lead={vs && <span className="vs">vs.</span>} />;
-}
-
-/** Which rounds a record counts, at the head of it: against whom, and how fast the bots were where that is chosen (as when seating one: Seats.tsx `AddBot`). */
-function Rounds({ over: { among, level, chooseAmong, chooseLevel } }: { over: Choice }) {
-  return (
-    <div className="against">
-      <Which among={among} choose={chooseAmong} options={RECORD_AMONG} vs />
-      {chooseLevel && <Dropdown className="level" value={level} options={RECORD_LEVELS} choose={chooseLevel} label="Bot speed" />}
-    </div>
-  );
 }
 
 /** The word under how many rounds a record counts, and there how far back they go: nothing but a caret until it is chosen (`rounds, 7d`, `last 10`). It says what the figures are `of`, until an answer brings those just chosen. */
@@ -167,7 +155,7 @@ function Span({ over: { span, chooseSpan }, of, word }: { over: Choice; of: Reco
 }
 
 /** Whether figures are still those of an earlier choice. */
-const stale = (figures: Over, over: Over): boolean => figures.among !== over.among || figures.level !== over.level || figures.span !== over.span;
+const stale = (figures: Over, over: Over): boolean => figures.among !== over.among || figures.span !== over.span;
 
 /** Whether W–L figures show as a win percentage (one choice, kept in this browser, for every place they are), and the switch for it. */
 type Rate = { percent: boolean; flip: () => void };
@@ -294,14 +282,47 @@ function recordOf(stats: Stats, rate: Rate, of: Over, over: Choice): Figure[] {
   return figures;
 }
 
+/** How far ahead of the other someone finishes, as a signed percentage: a dash where they never met. */
+function Edge({ of: { contested, edge } }: { of: Pick<Versus, 'contested' | 'edge'> }) {
+  if (!contested) return '–';
+  const percent = Math.round(edge * 100);
+  return <span className={percent > 0 ? 'vs-you' : percent < 0 ? 'vs-them' : undefined}>{percent > 0 ? '+' : ''}{written(percent)}%</span>;
+}
+
+/** Someone's record against each level of bot, a line each, as against a person: nothing where they have met none. */
+function Bots({ bots, rate }: { bots: BotMatchups[]; rate: Rate }) {
+  if (!bots.some((b) => b.contested)) return null;
+  return (
+    <table className="vsbots">
+      <thead>
+        <tr>
+          <th scope="col">Bots</th>
+          <th scope="col">matchups</th>
+          <th scope="col">
+            <button type="button" className="rate" data-tip={rate.percent ? 'Show wins and losses' : 'Show win percentage'} onClick={rate.flip}>
+              {winLabel(rate, bots.some((b) => b.tied))}
+            </button>
+          </th>
+          <th scope="col" className="explained" data-tip="How far ahead of the bot they finish on average, as a share of the table">edge</th>
+        </tr>
+      </thead>
+      <tbody>
+        {bots.map((b) => (
+          <tr key={b.level}>
+            <th scope="row">{b.level}</th>
+            <td>{b.contested ? written(b.contested) : '–'}</td>
+            <td><WinLoss result={b} rate={rate} /></td>
+            <td><Edge of={b} /></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 /** Yours against someone, as figures: the rounds you both played, how often each of you finished ahead, your points against theirs over them, and your snipes on them against theirs on you. */
 function versusOf(v: Versus, rate: Rate, real: boolean): Figure[] {
-  const percent = Math.round(v.edge * 100);
-  const edge: Figure = [
-    v.contested ? <span className={percent > 0 ? 'vs-you' : percent < 0 ? 'vs-them' : undefined}>{percent > 0 ? '+' : ''}{written(percent)}%</span> : '–',
-    'edge',
-    'How far ahead of them you finish on average, as a share of the table',
-  ];
+  const edge: Figure = [<Edge of={v} />, 'edge', 'How far ahead of them you finish on average, as a share of the table'];
   const points: Figure = [pair(v.contested, v.points, v.theirs), 'points'];
   const snipes: Figure = [pair(v.contested, v.snipes, v.sniped), 'snipes'];
   return [[written(v.contested), v.contested === 1 ? 'round' : 'rounds'], wins(v, rate), edge, points, ...(real ? [] : [snipes])];
@@ -316,8 +337,9 @@ function Record({ over }: { over: Choice }) {
   if (!had.current) return null;
   return (
     <div className="stats" aria-busy={!!stats && stale(stats, over)}>
-      <Rounds over={over} />
+      <Which among={over.among} choose={over.chooseAmong} options={RECORD_AMONG} vs />
       {stats && <Figures figures={recordOf(stats, rate, stats, over)} />}
+      {stats && <Bots bots={stats.bots} rate={rate} />}
     </div>
   );
 }
@@ -347,8 +369,9 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
       </div>
       {known && (
         <div className="stats" aria-busy={stale(known, over)}>
-          <Rounds over={over} />
+          <Which among={over.among} choose={over.chooseAmong} options={RECORD_AMONG} vs />
           <Figures figures={recordOf(known.stats, rate, known, over)} />
+          <Bots bots={known.stats.bots} rate={rate} />
           {known.versus && (
             <div className="versus">
               <h3>

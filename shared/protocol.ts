@@ -1,7 +1,7 @@
 // Wire protocol (JSON over one websocket) and inbound validation.
 import { parseSocialMsg, type SocialClientMsg, type SocialServerMsg, isId as isPlayerId } from './chat';
 import { TABLE } from './table';
-import type { AnyCard, BotLevel, GameState, PileRef, PlayerView, RecordLevel, RoomView, RoundResult, Seats, Sent } from './types';
+import type { AnyCard, BotLevel, GameState, PileRef, PlayerView, RoomView, RoundResult, Seats, Sent } from './types';
 import { round3 } from './numbers';
 import { BACK_KINDS, BACKS, type Back } from './backs';
 
@@ -366,8 +366,6 @@ export const START_MS = START_BEAT_MS * START_BEATS;
 export const BOT_LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster', 'insane'];
 /** The levels whoever deals may seat a bot of: every one for an admin (server/accounts.ts), and for anyone else all but `insane`, for now. */
 export const levelsFor = (admin: boolean): readonly BotLevel[] => (admin ? BOT_LEVELS : BOT_LEVELS.filter((level) => level !== 'insane'));
-/** The levels a record may be narrowed to: those everyone may play. */
-export const RECORD_LEVELS: readonly RecordLevel[] = ['all', ...levelsFor(false)];
 
 /** How fast a table's time may be made to run, for trying things out (server/room.ts `setPace`): an eighth up to three times. */
 export const SPEEDS = [0.125, 0.25, 0.5, 1, 1.5, 2, 3] as const;

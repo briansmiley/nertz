@@ -10,7 +10,7 @@ import { startServer, type NertzServer } from './index';
 import { openRounds, type Named, type RealSaved, type RoundRecord, type Rounds } from './rounds';
 import { ACCOUNTS, ADA, BOB, Browser, fakeGoogle, rows, type Googler } from './testkit';
 
-const NOUGHTS: Stats = { rounds: 0, contested: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 };
+const NOUGHTS: Stats = { rounds: 0, contested: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0, bots: [] };
 /** Ada, Bob and a guest: Ada first, then Bob with the guest sitting out, then all level. */
 const PLAYERS = [{ name: 'Ada', account: 'ada' }, { name: 'Bob', account: 'bob' }, { name: 'Cy', account: null }];
 const ROUNDS: RealRounds = [[10, 4, -2], [3, 8, null], [5, 5, 5]];
@@ -49,7 +49,7 @@ describe('real games kept', () => {
     const adas = { ...NOUGHTS, rounds: 3, contested: 3, won: 2, points: 18, bestPoints: 10, ahead: 0.5 };
     expect(rounds.stats('ada', 'real')).toEqual(adas);
     expect(rounds.stats('bob', 'real')).toEqual({ ...NOUGHTS, rounds: 3, contested: 3, won: 2, points: 17, bestPoints: 8, ahead: (0.5 + 1 + 0.5) / 3 });
-    for (const among of ['all', 'humans', 'mixed', 'bots'] as const) expect(rounds.stats('ada', among)).toEqual(NOUGHTS);
+    for (const among of ['all', 'humans', 'mixed', 'bots'] as const) expect(rounds.stats('ada', among)).toMatchObject({ ...NOUGHTS, bots: expect.any(Array) });
     const versus = rounds.record('bob', 'ada', 'real').versus;
     expect(versus).toMatchObject({ contested: 3, won: 1, tied: 1, points: 18, theirs: 17, snipes: 0, sniped: 0 });
     expect(versus!.edge).toBeCloseTo(-1 / 6);
