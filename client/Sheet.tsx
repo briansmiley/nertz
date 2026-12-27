@@ -272,7 +272,7 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
           </button>
         </h2>
         {/* Who got Nertz is said in their own lines of the sheet, with the stamp in the Nertz column; only a round that ended some other way gets a sentence. */}
-        {!rows.some((s) => out.includes(s.seat)) && <p className="lead">{end?.by === 'jam' ? 'Stalemate.' : end?.by === 'vote' ? (end.voters > 1 ? 'Stalemate.' : 'Scored as it stands.') : 'Round over.'}</p>}
+        {!rows.some((s) => out.includes(s.seat)) && <p className="lead">{end?.by === 'jam' ? 'Stalemate.' : end?.by === 'vote' ? (end.voters > 1 ? 'Stalemate.' : 'Ended early.') : 'Round over.'}</p>}
         <table className="scores">
           <thead>
             <tr>
