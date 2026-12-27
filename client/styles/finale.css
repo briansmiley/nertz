@@ -312,6 +312,11 @@
   opacity: 0;
 }
 
+/* (Nor is a name that has gone there to be pressed: no tip or score over the sort.) */
+.table.cleared > div > .tag {
+  pointer-events: none;
+}
+
 .table.cleared > .card.hand {
   opacity: 0;
   transition: opacity calc(0.45s * var(--finale-time, 1));

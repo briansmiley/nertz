@@ -1282,7 +1282,10 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
         const where = p && whereabouts(p);
         const hosts = dealer && !!p && !p.bot && where !== 'left' && where !== 'kicked' && !results;
         /** Not on the finished table under the name of someone who has left since, whose seat this is now. */
-        const follows = !!following && !!p?.handle && (placed(o.seat)?.id ?? p.id) === p.id;
+        const own = !!p && (placed(o.seat)?.id ?? p.id) === p.id;
+        const follows = !!following && !!p?.handle && own;
+        /** A bot's level, the one word, on its name and on its badge (which a narrow hand goes without). */
+        const level = p?.bot;
         return (
           <div key={o.seat} className={!st ? 'vacant' : idle.has(o.seat) && !where ? 'idle' : undefined}>
             <div
@@ -1297,14 +1300,14 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
                   </Name>
                 </Named>
               ) : (
-                <Name host={p?.isHost} className="name">
+                <Name host={p?.isHost} className="name" tip={own ? level : undefined}>
                   {name(o.seat)}
                 </Name>
               )}
               {scoreBy(o.seat)}
               {grace.includes(o.seat) && room.timerMs !== null && <GraceRing ms={room.timerMs} label={`Waiting for ${name(o.seat)} to put a card down`} />}
               {p?.bot && !((L.shape === 'tall' || L.cols) && o.box.w < 150) && (
-                <em className="bot" data-tip={p.bot} data-tip-tap="">
+                <em className="bot" data-tip={level} data-tip-tap="">
                   bot
                 </em>
               )}

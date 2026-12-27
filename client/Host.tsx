@@ -10,11 +10,14 @@ import { kick, passHost, sit, useReach } from './net';
  * A name, as a span with `className`; if `host`, the host's mark by it.
  * Used wherever names are listed: the lobby's seats, the score sheet, the names over the hands.
  * `room`: where the mark hands the table on, pressed by whoever hosts it (the lobby and the score sheet).
+ * `tip`: what the name says to a tap, a hold or a mouse (client/tip.ts), for a name that does nothing when pressed.
  */
-export function Name({ host, room, className, children }: { host: boolean | undefined; room?: RoomView; className?: string; children: ReactNode }) {
+export function Name({ host, room, className, tip, children }: { host: boolean | undefined; room?: RoomView; className?: string; tip?: string; children: ReactNode }) {
   return (
     <>
-      <span className={className}>{children}</span>
+      <span className={className} data-tip={tip} data-tip-tap={tip && ''}>
+        {children}
+      </span>
       {host && (room && handsOn(room) ? <HandOn room={room} /> : <HostMark />)}
     </>
   );
