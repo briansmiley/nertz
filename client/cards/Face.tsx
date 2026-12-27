@@ -131,7 +131,7 @@ const CROWN: Record<number, ReactElement> = {
 function Index({ suit, rank, font = INDEX_FONT }: { suit: Suit; rank: number; font?: string }) {
   return (
     <>
-      <text x="13.5" y="23" textAnchor="middle" fontSize={font === INDEX_FONT ? 25 : 21} fontWeight="700" fontFamily={font} letterSpacing={rank === 10 ? -2 : 0}>
+      <text x="13.5" y="23" textAnchor="middle" fontSize={font === INDEX_FONT ? 25 : 21} fontWeight="700" fontFamily={font}>
         {LABEL[rank]}
       </text>
       <Pip suit={suit} x={13.5} y={33} size={14} />
@@ -278,7 +278,7 @@ function Large({ suit, rank, colour, theme }: { suit: Suit; rank: number; colour
   return (
     <svg viewBox={`0 0 ${CARD_W} ${CARD_H}`} fill={colour} className={theme.dark}>
       <Paper fill={theme.paper} />
-      <text x="25" y="45" textAnchor="middle" fontSize={theme.cute ? 44 : 50} fontWeight="700" fontFamily={theme.font} letterSpacing={rank === 10 ? -5 : 0}>
+      <text x="25" y="45" textAnchor="middle" fontSize={theme.cute ? 44 : 50} fontWeight="700" fontFamily={theme.font}>
         {LABEL[rank]}
       </text>
       <Pip suit={suit} x={67} y={27} size={36} />
