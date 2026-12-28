@@ -117,17 +117,17 @@ describe('cleanPrefs: hotkeys', () => {
 });
 
 describe('cleanPrefs: levels', () => {
-  it('default to everything at full but the cards, yours a little under and others\' quieter', () => {
-    expect(cleanPrefs(null).levels).toEqual({ master: 1, mine: 0.8, others: 0.4, voice: 1 });
+  it('defaults to full volume and voice with effects at 80%', () => {
+    expect(cleanPrefs(null).levels).toEqual({ master: 1, effects: 0.8, voice: 1 });
   });
 
   it('keeps levels stored as such, and mends a damaged one', () => {
-    const levels = { master: 0.6, mine: 0.2, others: 0.9, voice: 0.45 };
+    const levels = { master: 0.6, effects: 0.2, voice: 0.45 };
     expect(cleanPrefs({ levels }).levels).toEqual(levels);
-    expect(cleanPrefs({ levels: { ...levels, voice: 7, mine: 'loud' } }).levels).toEqual({ ...levels, voice: 1, mine: DEFAULT_PREFS.levels.mine });
+    expect(cleanPrefs({ levels: { ...levels, voice: 7, effects: 'loud' } }).levels).toEqual({ ...levels, voice: 1, effects: DEFAULT_PREFS.levels.effects });
     expect(cleanPrefs({ levels: { master: -1 } }).levels).toEqual({ ...DEFAULT_PREFS.levels, master: 0 });
     expect(cleanPrefs({ levels: 'all of them' }).levels).toEqual(DEFAULT_PREFS.levels);
-    expect(cleanPrefs(cleanPrefs({ levels: { mine: 0.3, others: 0.7 } }))).toEqual(cleanPrefs({ levels: { mine: 0.3, others: 0.7 } }));
+    for (const mine of [0, 0.3, 1]) expect(cleanPrefs({ levels: { mine, others: 0.7 } }).levels.effects).toBe(mine);
   });
 });
 
@@ -156,16 +156,14 @@ describe('cleanPrefs: the microphone', () => {
 });
 
 describe('loudness', () => {
-  const levels = { master: 0.5, mine: 0.8, others: 0.4, voice: 1 };
+  const levels = { master: 0.5, effects: 0.8, voice: 1 };
   it('is the master times the channel, squared', () => {
-    expect(loudness({ muted: false, levels }, 'mine')).toBeCloseTo(0.16, 9);
-    expect(loudness({ muted: false, levels }, 'others')).toBeCloseTo(0.04, 9);
+    expect(loudness({ muted: false, levels }, 'effects')).toBeCloseTo(0.16, 9);
     expect(loudness({ muted: false, levels }, 'voice')).toBeCloseTo(0.25, 9);
     expect(loudness({ muted: false, levels: { ...levels, master: 0 } }, 'voice')).toBe(0);
   });
   it('mutes the game, not voice chat', () => {
-    expect(loudness({ muted: true, levels }, 'mine')).toBe(0);
-    expect(loudness({ muted: true, levels }, 'others')).toBe(0);
+    expect(loudness({ muted: true, levels }, 'effects')).toBe(0);
     expect(loudness({ muted: true, levels }, 'voice')).toBeCloseTo(0.25, 9);
   });
 });
