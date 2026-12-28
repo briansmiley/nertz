@@ -18,13 +18,13 @@ import type { Heading, Report } from './feedback';
  */
 const MAX_WAITING_IMAGE_BYTES = 200 << 20;
 
-/** How long a report is tried before it is given up on (its Linear issue deleted by hand, say): said in the log, and its pictures let go. */
+/** How long a report is tried before it is given up on (its issue deleted by hand, say): said in the log, and its pictures let go. */
 export const GIVE_UP_MS = 24 * 60 * 60 * 1000;
 
 /** A report's id, as the server makes it (and nothing else does): twelve hex digits. */
 const REPORT_ID = /^[0-9a-f]{12}$/;
 
-/** A new report's id. (Made whether or not there is anywhere to keep it: the logs, Discord and Linear name it too.) */
+/** A new report's id. (Made whether or not there is anywhere to keep it: the logs, Discord and the issue name it too.) */
 export const newReportId = (): string => randomUUID().replaceAll('-', '').slice(0, 12);
 
 /** Screenshot `n` (from 0) of report `id` in `dir` (always a JPEG: feedback.ts accepts no other): its name is made here from the id and `n`, never taken from anyone. */
@@ -37,7 +37,7 @@ export function imageFile(dir: string, id: string, n = 0): string {
 export interface Progress {
   /** What it was titled, whether a bug or an idea, and how much it was judged to matter (if it was judged). */
   heading: Heading | null;
-  /** The issue filed for it: Linear's id for it, and its address. */
+  /** The issue filed for it: its tracker's id for it, and its address. */
   issue: { id: string; url: string } | null;
   /** The id of the Discord message it was posted as. */
   post: string | null;

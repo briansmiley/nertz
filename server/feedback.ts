@@ -1,7 +1,7 @@
 // Bug reports and feature requests: POST /feedback, from the bug button in the corner (client/Feedback.tsx).
 // A report is kept, if there is a database (server/reports.ts): a row of `report`, its screenshots with it, written before
 // the sender is answered; and kept until it has been passed on, so that one the server could not pass on just now (a
-// deploy, Linear or Discord down, past the hour's budget) is passed on later. It is passed on to whichever of these is set up:
+// deploy, the issue tracker or Discord down, past the hour's budget) is passed on later. It is passed on to whichever of these is set up:
 // - FEEDBACK_WEBHOOK: a Discord webhook URL. The report is posted to its channel, the screenshots attached. The post's
 //   id is kept (on the report's row, and as a `**Discord:**` line on the issue).
 // - LINEAR_API_KEY and LINEAR_TEAM (a team's key, like NRZ): an issue is filed in that team, titled "[FEEDBACK] ...",
@@ -12,6 +12,9 @@
 //   Optional, each left alone if unset: LINEAR_PRIORITY (1 urgent, 2 high, 3 medium, 4 low), LINEAR_ASSIGNEE (an
 //   email address, or `me` for whoever the key belongs to), LINEAR_STATE (a status of the team by name, like Todo)
 //   and LINEAR_PROJECT (a project by name).
+// - PLANE_URL, PLANE_API_KEY, PLANE_WORKSPACE (its slug) and PLANE_PROJECT (a project's identifier, like NRZ): the same
+//   issue is filed in Plane, and none in Linear (server/plane.ts). Its labels have to be there already. Optional:
+//   PLANE_MODULE (a module by name) and PLANE_ASSIGNEE (an email address).
 // - ANTHROPIC_API_KEY (optional, alongside any of them): Claude Haiku names each report (the title of the issue and
 //   of the Discord message), says whether it is a bug or an idea, and judges how much it matters (the issue's priority,
 //   over LINEAR_PRIORITY; never Urgent, since it is the player's word). If it cannot, or there is no key, a report is a
@@ -23,6 +26,7 @@ import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_SETTINGS, F
 import type { Account } from '../shared/types';
 import { clientIp, json, READ_MS, readUpTo, TOO_BIG } from './http';
 import { windowed } from './limit';
+import { planeTracker, type PlaneOptions } from './plane';
 import { GIVE_UP_MS, newReportId, type Progress, type Reports, type Sender } from './reports';
 
 /**
@@ -36,12 +40,41 @@ export const senderKey = (r: Pick<Report, 'name'>, account: string | null): stri
     .digest('hex')
     .slice(0, 16);
 
-/** An issue filed for a report: Linear's id for it, its number and address, and the description it was filed with. */
-interface Filed {
+/** An issue filed for a report: the tracker's id for it, its number and address, and its description, as the tracker keeps it. */
+export interface Filed {
   id: string;
   identifier: string;
   url: string;
   description: string;
+}
+
+/** One line of what is said about a report: `**name:** value`. */
+export type Line = readonly [name: string, value: string];
+
+/** Where issues are filed: Linear or Plane. */
+export interface Tracker {
+  name: string;
+  /** Files a report's issue; one filed already, by a try that was cut off, is answered with instead. */
+  file(what: Filing): Promise<Filed>;
+  /** An issue filed before, as it is now. */
+  reopen(id: string): Promise<Filed>;
+  /** Adds the Discord post to an issue, as the last line of what is said about the report. */
+  notePost(issue: Filed, post: string): Promise<void>;
+  /** Whether an issue has that line. */
+  notes(issue: Filed, post: string): boolean;
+}
+
+/** A report, as its issue is filed. */
+export interface Filing {
+  id: string;
+  report: Report;
+  heading: Promise<Heading>;
+  /** What the title says first. */
+  origin: string;
+  about: readonly Line[];
+  setup?: readonly Line[];
+  /** Its labels, besides Bug or Feature. */
+  labels: readonly ('feedback' | 'auto' | 'art')[];
 }
 
 /** A Linear team, as the issues are filed in it: its id, the labels they are given, and what else (`extra`) each is filed with. */
@@ -178,9 +211,12 @@ const pingsSaid = (s: FeedbackSetup): string => `${s.ping !== undefined ? `${s.p
 /** How the sender's setup is opened, collapsed, at the end of the issue: Linear's `>>>`, closed by another. */
 const SETUP_HEAD = ">>> Sender's setup";
 
+/** The lines the sender's setup starts with. */
+const setupLines = (s: FeedbackSetup): Line[] => [['Ping', pingsSaid(s)], ...(s.reconnects !== undefined ? [['Reconnects', `${s.reconnects}`] as const] : []), ...(s.network ? [['Network', s.network] as const] : []), ...(s.fps !== undefined ? [['Frame rate', `${s.fps} fps`] as const] : [])];
+
 /** The sender's setup, all of it, as the issue ends with it: collapsed, out of the way of the report. */
 const setupSection = (s: FeedbackSetup): string => {
-  const said = [`**Ping:** ${pingsSaid(s)}`, s.reconnects !== undefined && `**Reconnects:** ${s.reconnects}`, s.network && `**Network:** ${s.network}`, s.fps !== undefined && `**Frame rate:** ${s.fps} fps`].filter(Boolean).join('  \n');
+  const said = setupLines(s).map(([name, value]) => `**${name}:** ${value}`).join('  \n');
   const voice = s.voice ? `\n\n**Voice:**\n\n\`\`\`\n${s.voice.join('\n')}\n\`\`\`` : '';
   const settings = s.settings ? `\n\n**Settings:**\n\n\`\`\`json\n${JSON.stringify(s.settings, null, 2)}\n\`\`\`` : '';
   return `${SETUP_HEAD}\n\n${said}${voice}${settings}\n\n>>>`;
@@ -237,6 +273,8 @@ export interface FeedbackOptions {
   webhook?: string;
   /** A Linear personal API key, and the key of the team the issues go to. */
   linear?: { key: string; team: string; priority?: number; assignee?: string; state?: string; project?: string };
+  /** Plane, instead of Linear. */
+  plane?: PlaneOptions;
   /** An Anthropic API key: Claude names each report and judges its priority. */
   anthropic?: string;
   /** For tests. */
@@ -304,7 +342,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, b
   const origin = server === 'production' || server === 'local' ? '' : `[${server}] `;
   const webhook = options.webhook ?? process.env.FEEDBACK_WEBHOOK;
   const outward = options.fetch ?? fetch;
-  /** Every call out to Claude, Linear and Discord: given up on after `PATIENCE_MS`, so that one of them stalling holds no report up for long. */
+  /** Every call out to Claude, the issue tracker and Discord: given up on after `PATIENCE_MS`, so that one of them stalling holds no report up for long. */
   const post: typeof fetch = (input, init) => outward(input, { ...init, signal: AbortSignal.timeout(PATIENCE_MS) });
   const anthropicKey = options.anthropic ?? process.env.ANTHROPIC_API_KEY;
   const recent = windowed<string>(RATE_MAX, RATE_WINDOW_MS);
@@ -313,6 +351,12 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, b
     options.linear ??
     (env.LINEAR_API_KEY && env.LINEAR_TEAM
       ? { key: env.LINEAR_API_KEY, team: env.LINEAR_TEAM, priority: /^[1-4]$/.test(env.LINEAR_PRIORITY ?? '') ? Number(env.LINEAR_PRIORITY) : undefined, assignee: env.LINEAR_ASSIGNEE || undefined, state: env.LINEAR_STATE || undefined, project: env.LINEAR_PROJECT || undefined }
+      : undefined);
+
+  const plane =
+    options.plane ??
+    (env.PLANE_URL && env.PLANE_API_KEY && env.PLANE_WORKSPACE && env.PLANE_PROJECT
+      ? { url: env.PLANE_URL, key: env.PLANE_API_KEY, workspace: env.PLANE_WORKSPACE, project: env.PLANE_PROJECT, module: env.PLANE_MODULE || undefined, assignee: env.PLANE_ASSIGNEE || undefined }
       : undefined);
 
   /** One call to Linear's GraphQL API: its `data`, or an error. */
@@ -398,8 +442,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, b
     }
   };
 
-  /** Files the issue; answers with it: its number and address, for the other places to point at. (With the Discord post's line already, if it was posted first.) */
-  const toLinear = async (id: string, r: Report, heading: Promise<Heading>, sender: Sender | null, discord: string | null): Promise<Filed> => {
+  const toLinear = async ({ id, report: r, heading, about, labels }: Filing): Promise<Filed> => {
     const t = await findTeam();
     // Each screenshot goes up to Linear's own storage first, a line of the description each; without one the issue is still filed.
     const pictures: string[] = [];
@@ -417,13 +460,12 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, b
     }
     const picture = pictures.length ? `\n\n${pictures.join('\n')}` : '';
     const { title, kind, priority } = await heading; // (asked for while the team was looked up and the screenshots went up)
-    const from = senderKey(r, sender?.id ?? null);
-    const about = [r.name && `**From:** ${plain(r.name)}`, r.room && `**Table:** ${plain(r.room)}`, r.context && `**Where:** ${plain(r.context)}`, `**Server:** ${plain(server)}`, build && `**Build:** ${build}`, `**Report:** ${id}`, `**Sender:** ${from}`, discord && `**Discord:** ${discord}`].filter(Boolean).join('  \n');
+    const said = about.map(([name, value]) => `**${name}:** ${plain(value)}`).join('  \n');
     // (What a stranger typed is quoted, so that it cannot pass for the issue's own text.)
-    const description = `${r.text.split('\n').map((l) => `> ${l}`).join('\n')}${picture}\n\n${about}${r.setup ? `\n\n${setupSection(r.setup)}` : ''}`;
+    const description = `${r.text.split('\n').map((l) => `> ${l}`).join('\n')}${picture}\n\n${said}${r.setup ? `\n\n${setupSection(r.setup)}` : ''}`;
     const uuid = issueUuid(id);
     try {
-      const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { id: uuid, teamId: t.id, title: `[FEEDBACK] ${origin}${title}`, description, labelIds: [t.labels[kind], t.labels.feedback, ...(sender?.admin ? [t.labels.auto, ...(/(^|\s)#art\b/i.test(r.text) ? [t.labels.art] : [])] : [])], ...t.extra, ...(priority ? { priority } : {}) } });
+      const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { id: uuid, teamId: t.id, title: `[FEEDBACK] ${origin}${title}`, description, labelIds: [t.labels[kind], ...labels.map((l) => t.labels[l])], ...t.extra, ...(priority ? { priority } : {}) } });
       return { ...made.issueCreate.issue, description };
     } catch (e) {
       // (Filed already, perhaps, by a try that never heard it was, and so refused: then that one is it.)
@@ -448,6 +490,19 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, b
     return { ...issue, description: issue.description ?? '' };
   };
 
+  const tracker: Tracker | undefined = plane ? planeTracker(plane, post) : linear ? { name: 'Linear', file: toLinear, reopen, notePost, notes: (issue, posted) => issue.description.includes(`**Discord:** ${posted}`) } : undefined;
+
+  /** A report as its issue says it. (With the Discord post's line already, if it was posted first.) */
+  const filing = (id: string, r: Report, heading: Promise<Heading>, sender: Sender | null, discord: string | null): Filing => ({
+    id,
+    report: r,
+    heading,
+    origin,
+    about: ([['From', r.name], ['Table', r.room], ['Where', r.context], ['Server', server], ['Build', build], ['Report', id], ['Sender', senderKey(r, sender?.id ?? null)], ['Discord', discord]] as const).flatMap(([name, value]) => (value ? [[name, value] as const] : [])),
+    ...(r.setup && { setup: setupLines(r.setup) }),
+    labels: ['feedback', ...(sender?.admin ? (['auto', ...(/(^|\s)#art\b/i.test(r.text) ? (['art'] as const) : [])] as const) : [])],
+  });
+
   /** Posts the report to the webhook's channel, the first screenshot in its embed and any more beside it; answers with the post's id. (`wait`: Discord then answers with the message it made, not a bare 204.) */
   const toDiscord = async (id: string, r: Report, heading: Heading, issue?: Filed): Promise<string> => {
     const files = (r.images ?? []).map((_, i) => `screenshot${i ? `-${i + 1}` : ''}.jpg`);
@@ -460,7 +515,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, b
           ...(issue ? { url: issue.url } : {}), // the title is then a link to the issue
           description: r.text,
           color: heading.kind === 'bug' ? 0xcf2233 : 0xf2b320,
-          fields: [...(r.name ? [{ name: 'From', value: r.name, inline: true }] : []), ...(r.room ? [{ name: 'Table', value: r.room, inline: true }] : []), ...(r.context ? [{ name: 'Where', value: r.context }] : []), { name: 'Server', value: server, inline: true }, ...(build ? [{ name: 'Build', value: build, inline: true }] : []), ...(r.setup ? [{ name: 'Setup', value: setupLine(r.setup) }] : []), ...(r.setup?.voice ? [{ name: 'Voice', value: voiceLines(r.setup.voice) }] : []), ...(issue ? [{ name: 'Linear', value: `[${issue.identifier}](${issue.url})`, inline: true }] : [])],
+          fields: [...(r.name ? [{ name: 'From', value: r.name, inline: true }] : []), ...(r.room ? [{ name: 'Table', value: r.room, inline: true }] : []), ...(r.context ? [{ name: 'Where', value: r.context }] : []), { name: 'Server', value: server, inline: true }, ...(build ? [{ name: 'Build', value: build, inline: true }] : []), ...(r.setup ? [{ name: 'Setup', value: setupLine(r.setup) }] : []), ...(r.setup?.voice ? [{ name: 'Voice', value: voiceLines(r.setup.voice) }] : []), ...(issue ? [{ name: tracker!.name, value: `[${issue.identifier}](${issue.url})`, inline: true }] : [])],
           footer: { text: id },
           ...(file ? { image: { url: `attachment://${file}` } } : {}),
         },
@@ -480,32 +535,32 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, b
 
   let stopped = false;
   /**
-   * Passes a report on from wherever it had got to (`done`): named, filed in Linear, posted to Discord (linking the
+   * Passes a report on from wherever it had got to (`done`): named, filed as an issue, posted to Discord (linking the
    * issue), and the post noted on the issue. Each step is `noted` as soon as it is taken, so that none is taken twice.
    * True once every place it goes has it. Never fails: what goes wrong is logged. Stopped, it posts nothing new of what is `kept`:
    * the next server does. (What is not kept has no next server, so it is posted all the same.)
    */
   const deliver = async (id: string, report: Report, sender: Sender | null, done: Progress, noted: (step: Partial<Progress>) => void, kept: boolean): Promise<boolean> => {
     const note = (step: Partial<Progress>): void => void attempt(id, 'noting how far it got', () => noted(step));
-    // Named while Linear is readied; Linear before Discord, so that the post can point at the issue. If Linear fails, Discord still gets the report.
+    // Named while the tracker is readied; the issue before Discord, so that the post can point at it. If filing fails, Discord still gets the report.
     const heading = done.heading ? Promise.resolve(done.heading) : head(id, report).then((h) => (note({ heading: h }), h));
     let issue: Filed | null = null;
-    if (linear && done.issue) {
-      issue = await reopen(done.issue.id).catch(logged(id, 'reading the issue back'));
-      if (!issue) return (await heading, false); // (Discord waits for Linear to be back, to link the issue)
-    } else if (linear) {
-      issue = await toLinear(id, report, heading, sender, done.post).catch(logged(id, 'filing the issue'));
+    if (tracker && done.issue) {
+      issue = await tracker.reopen(done.issue.id).catch(logged(id, 'reading the issue back'));
+      if (!issue) return (await heading, false); // (Discord waits for the tracker to be back, to link the issue)
+    } else if (tracker) {
+      issue = await tracker.file(filing(id, report, heading, sender, done.post)).catch(logged(id, 'filing the issue'));
       if (issue) note({ issue: { id: issue.id, url: issue.url } });
     }
     const named = await heading;
     const posted = webhook ? (done.post ?? (stopped && kept ? null : await toDiscord(id, report, named, issue ?? undefined).catch(logged(id, 'posting to Discord')))) : null;
     if (posted && posted !== done.post) note({ post: posted });
     // The issue says where the post is, however it got here: filed with the line, noted just now, or (the server stopped, or
-    // Linear failed, between the post and the note) not yet, and noted now. Not passed on until it does.
-    if (issue && posted && !issue.description.includes(`**Discord:** ${posted}`)) {
-      if (!(await notePost(issue, posted).then(() => true, logged(id, 'noting the post on the issue')))) return false;
+    // filing failed, between the post and the note) not yet, and noted now. Not passed on until it does.
+    if (tracker && issue && posted && !tracker.notes(issue, posted)) {
+      if (!(await tracker.notePost(issue, posted).then(() => true, logged(id, 'noting the post on the issue')))) return false;
     }
-    return (!linear || !!issue) && (!webhook || !!posted);
+    return (!tracker || !!issue) && (!webhook || !!posted);
   };
 
   /** Reports whose passing on started in the last hour, from everyone. */
@@ -563,7 +618,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, b
     /** Refused unread: answered once what was sent has come and been let go (answered while a browser is still sending, it would see the connection cut, not the answer), and the connection closed. */
     const refuse = (status: number, message: string): void => void req.once('end', () => answer(status, message, true)).resume();
     if (req.method !== 'POST') return refuse(405, 'Method not allowed');
-    if (!reports && !webhook && !linear) return refuse(503, 'Feedback is not set up on this server.');
+    if (!reports && !webhook && !tracker) return refuse(503, 'Feedback is not set up on this server.');
     // (JSON alone: a page of another site's cannot send that without asking first, and it is not told yes.)
     if (!/^application\/json\s*(;|$)/i.test(req.headers['content-type'] ?? '')) return refuse(415, 'That report could not be read.');
     // (One with no size said is read, and refused once it has said too much: `readUpTo`.)
@@ -599,7 +654,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, b
       reading--;
     }
     if (kept) return (answer(200), startPassingOn());
-    if (!webhook && !linear) return answer(500, 'That report could not be kept. Try again in a moment.');
+    if (!webhook && !tracker) return answer(500, 'That report could not be kept. Try again in a moment.');
     // (Not kept, so passed on from here, now or never: counted against the hour as it starts.)
     if (spent()) return answer(503, 'Too many reports just now. Try again later.');
     passings.count('all', now);

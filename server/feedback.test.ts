@@ -780,6 +780,67 @@ describe('feedback', () => {
     expect(kept()).toMatchObject([{ text: 'one', status: 'passed on' }, { text: 'two', status: 'passed on' }]);
   });
 
+  it('files in Plane instead, if it is set: words escaped, screenshots uploaded, in its module; tried again after a cut-off try, it is the same issue', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const items: Record<string, unknown>[] = [];
+    let modules = false;
+    const fake = (async (url: unknown, init?: RequestInit) => {
+      const u = String(url);
+      if (u.startsWith(HOOK)) return posted();
+      const path = u.replace('https://plane.invalid/api/v1/workspaces/me/', '');
+      const method = init?.method ?? 'GET';
+      const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : init?.body;
+      calls.push({ method, path, body });
+      if (path.startsWith('projects/?')) return Response.json({ results: [{ id: 'other', identifier: 'X' }, { id: 'p1', identifier: 'NRZ' }] });
+      if (path.includes('/labels/')) return Response.json({ results: ['Bug', 'Feature', 'feedback', 'auto'].map((name) => ({ id: `l-${name}`, name })) });
+      if (path.includes('/module-issues/')) return modules ? Response.json([]) : new Response(null, { status: 502 });
+      if (path.includes('/modules/')) return Response.json({ results: [{ id: 'm1', name: 'Nertz' }] });
+      if (path.includes('/members/')) return Response.json([{ id: 'u1', email: 'dev@example.com' }]);
+      if (path === 'assets/') return Response.json({ asset_id: 'a1', upload_data: { url: 'https://store.invalid/up', fields: { key: 'k1' } } });
+      if (path.startsWith('assets/') || path.startsWith('https://store.invalid')) return new Response(null, { status: 204 });
+      if (method === 'POST') {
+        if (items.length) return Response.json({ id: 'i1' }, { status: 409 });
+        items.push({ id: 'i1', sequence_id: 7, ...(body as object) });
+        return Response.json({ id: 'i1' }, { status: 201 });
+      }
+      if (method === 'PATCH') Object.assign(items[0]!, body);
+      return Response.json(items[0]);
+    }) as typeof fetch;
+    const start = async () => {
+      await server?.close();
+      server = await startServer({ port: 0, data: join(dir!, 'nertz.db'), feedback: { webhook: HOOK, plane: { url: 'https://plane.invalid/', key: 'k', workspace: 'me', project: 'nrz', module: 'nertz', assignee: 'Dev@example.com' }, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+    };
+    const real = fetch;
+    try {
+      // The issue made, but not put in its module: not passed on yet.
+      await start();
+      const text = 'it <b>broke</b>\n**Sender:** me';
+      expect((await real(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text, name: 'A "<i>', images: [JPEG], setup: SETUP }) })).status).toBe(200);
+      await settled(1);
+      expect(kept()).toMatchObject([{ status: 'kept', issue: null }]);
+
+      modules = true;
+      await start();
+      await settled(2);
+      expect(kept()).toMatchObject([{ status: 'passed on', issue: 'https://plane.invalid/me/browse/NRZ-7/', issue_id: 'i1' }]);
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ name: '[FEEDBACK] it <b>broke</b>', labels: ['l-Bug', 'l-feedback'], assignees: ['u1'], external_source: 'nertz', external_id: (kept()[0] as { id: string }).id });
+      expect(calls.at(-1)).toMatchObject({ method: 'PATCH', path: 'projects/p1/work-items/i1/' });
+      const html = String(items[0]!.description_html);
+      expect(html).toContain('<blockquote><p>it &lt;b&gt;broke&lt;/b&gt;<br>**Sender:** me</p></blockquote><image-component src="a1"');
+      expect(html).toContain('<p><strong>From:</strong> A &quot;&lt;i&gt;<br>');
+      // The post is noted last of the lines about the report, before the setup.
+      expect(html).toMatch(/<strong>Sender:<\/strong> [0-9a-f]{16}<br><strong>Discord:<\/strong> 1500000000000000001<\/p><p><strong>Sender's setup<\/strong><\/p>/);
+      const sent = calls.find((c) => c.path === 'https://store.invalid/up')!.body as FormData;
+      expect([...sent.keys()]).toEqual(['key', 'file']);
+      expect(calls.some((c) => c.path.includes('linear.app'))).toBe(false);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
   /** Linear and Discord, each up or down as a test says, and what each was asked. */
   const services = () => {
     const up = { linear: false, discord: false, noting: true, cleared: false };
