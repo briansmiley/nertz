@@ -1,5 +1,5 @@
 // The score sheet: of the rounds at the table (`Results`), and of a sitting kept (`Sheet`, client/Usage.tsx).
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { useModalFocus } from './dismiss';
 import { hasSeat } from '../shared/protocol';
 import type { PlayerView, RoomView, RoundLine, RoundResult } from '../shared/types';
@@ -101,7 +101,7 @@ export function Results({ room, onward, onClose, returnTo }: { room: RoomView; o
   /** Whose line of the round this is, if they are still in the room: a line goes by who played it, not by who has its seat now. */
   const of = (s: { id: number }) => room.players.find((p) => p.id === s.id);
   return (
-    <main ref={root} className="solo over" role={onClose && 'dialog'} aria-modal={onClose && true} aria-label={onClose && 'Score sheet'} onClick={(e) => e.target === e.currentTarget && onClose?.()}>
+    <main ref={root} className="solo over" style={{ '--lines': room.rounds.at(-1)?.scores.length ?? 0 } as CSSProperties} role={onClose && 'dialog'} aria-modal={onClose && true} aria-label={onClose && 'Score sheet'} onClick={(e) => e.target === e.currentTarget && onClose?.()}>
       <Pad wide className="results">
         <Sheet
           rounds={room.rounds}
