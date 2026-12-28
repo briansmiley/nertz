@@ -1,5 +1,5 @@
 // The score sheet: of the rounds at the table (`Results`), and of a sitting kept (`Sheet`, client/Usage.tsx).
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { useModalFocus } from './dismiss';
 import { hasSeat } from '../shared/protocol';
 import type { PlayerView, RoomView, RoundLine, RoundResult } from '../shared/types';
@@ -100,8 +100,11 @@ export function Results({ room, onward, onClose, returnTo }: { room: RoomView; o
   const dealt = (p: PlayerView) => !!room.game && inRound(room.game, p.seat);
   /** Whose line of the round this is, if they are still in the room: a line goes by who played it, not by who has its seat now. */
   const of = (s: { id: number }) => room.players.find((p) => p.id === s.id);
+  const lines = room.rounds.at(-1)?.scores ?? [];
+  /** Seated with no line of the latest round: each has one of their own after it (`more`). */
+  const joining = room.players.filter(hasSeat).filter((p) => !lines.some((s) => s.id === p.id));
   return (
-    <main ref={root} className="solo over" role={onClose && 'dialog'} aria-modal={onClose && true} aria-label={onClose && 'Score sheet'} onClick={(e) => e.target === e.currentTarget && onClose?.()}>
+    <main ref={root} className="solo over" style={{ '--lines': lines.length + joining.length } as CSSProperties} role={onClose && 'dialog'} aria-modal={onClose && true} aria-label={onClose && 'Score sheet'} onClick={(e) => e.target === e.currentTarget && onClose?.()}>
       <Pad wide className="results">
         <Sheet
           rounds={room.rounds}
@@ -133,30 +136,27 @@ export function Results({ room, onward, onClose, returnTo }: { room: RoomView; o
           // Whoever is seated with no line of the round is shown under it (`comingIn`). Dealt into it: the round's table (`game`, kept until the next deal) has a hand in their seat and no line has it, so it was theirs, untouched; a line in it is someone else's, who has left that seat since.
           // (A round on, its table is `game`: whoever has a hand in it is playing, which wants no saying.)
           more={(rows, total) =>
-            room.players
-              .filter(hasSeat)
-              .filter((p) => !rows.some((s) => s.id === p.id))
-              .map((p) => (
-                <tr key={`new${p.id}`} className={`joining${p.connected ? '' : ' up'}${p.id === room.me ? ' you' : ''}`}>
-                  <th scope="row">
-                    <span className="who">
-                    {between && !p.bot && (p.id === room.me || deals) && <StandUp room={room} who={p} />}
-                    <Name host={p.isHost} room={between ? room : undefined} className="nm">
-                      <span style={p.connected ? { color: colourOf(p) } : undefined}>
-                        {deals && p.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named handle={p.handle} name={p.name} />}
-                      </span>
-                    </Name>
-                    {!p.connected && <AwayMark />}
-                    <GuestMark who={p} you={p.id === room.me} />
-                    {deals && p.id !== room.me && <Unseat who={p} />}
+            joining.map((p) => (
+              <tr key={`new${p.id}`} className={`joining${p.connected ? '' : ' up'}${p.id === room.me ? ' you' : ''}`}>
+                <th scope="row">
+                  <span className="who">
+                  {between && !p.bot && (p.id === room.me || deals) && <StandUp room={room} who={p} />}
+                  <Name host={p.isHost} room={between ? room : undefined} className="nm">
+                    <span style={p.connected ? { color: colourOf(p) } : undefined}>
+                      {deals && p.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named handle={p.handle} name={p.name} />}
                     </span>
-                  </th>
-                  <td colSpan={3} className="note">
-                    {p.connected && (between || !dealt(p)) && comingIn(p, between && dealt(p) && !rows.some((s) => s.seat === p.seat))}
-                  </td>
-                  {total(p.score, p.rounds, p.calls)}
-                </tr>
-              ))
+                  </Name>
+                  {!p.connected && <AwayMark />}
+                  <GuestMark who={p} you={p.id === room.me} />
+                  {deals && p.id !== room.me && <Unseat who={p} />}
+                  </span>
+                </th>
+                <td colSpan={3} className="note">
+                  {p.connected && (between || !dealt(p)) && comingIn(p, between && dealt(p) && !rows.some((s) => s.seat === p.seat))}
+                </td>
+                {total(p.score, p.rounds, p.calls)}
+              </tr>
+            ))
           }
           under={between && <Watching room={room} />}
         />
