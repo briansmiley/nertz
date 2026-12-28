@@ -26,8 +26,8 @@ import { Voices, type Voice } from './voices';
 const FILES = import.meta.glob<string>('./sounds/*.mp3', { eager: true, query: '?url', import: 'default' });
 
 const MAX_VOICES = 18;
-/** Other players' cards at "100%" are still well under your own. */
-const OTHERS = 0.7;
+/** Other players' cards stay quieter at every effects level. */
+const OTHERS = 0.175;
 
 interface Sample {
   buffer: AudioBuffer;
@@ -55,7 +55,7 @@ const pick = <T>(of: readonly T[]): T => of[Math.floor(Math.random() * of.length
 
 function level(who: Who): number {
   const p = getPrefs();
-  return who === 'other' ? OTHERS * loudness(p, 'others') : loudness(p, 'mine');
+  return loudness(p, 'effects') * (who === 'other' ? OTHERS : 1);
 }
 
 function onset(buffer: AudioBuffer): number {

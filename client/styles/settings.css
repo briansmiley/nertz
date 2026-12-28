@@ -239,7 +239,7 @@ label.check {
   gap: 0.25rem 0.4rem;
 }
 
-/* Three of them (no voice chat to have a level): side by side from the left, not spread to the ends. */
+/* Two controls without voice chat: side by side from the left, not spread to the ends. */
 .mix.few {
   justify-content: flex-start;
   column-gap: 1.4rem;

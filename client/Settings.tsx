@@ -201,7 +201,7 @@ function Specs({ on, disabled, what, onChange }: { on: boolean; disabled: boolea
 }
 
 /** Each level as the row under Sound names it, and in full: Volume (everything), then each channel. */
-const LEVEL_NAMES: Record<keyof Levels, [short: string, full: string]> = { master: ['Volume', 'Volume'], mine: ['Yours', 'Your cards'], others: ['Others', "Other players' cards"], voice: ['Voice', 'Voice chat'] };
+const LEVEL_NAMES: Record<keyof Levels, [short: string, full: string]> = { master: ['Volume', 'Volume'], effects: ['Sound effects', 'Sound effects'], voice: ['Voice', 'Voice chat'] };
 
 /** Volume and the channels' levels in one row, and under it the one slider, for whichever is pressed (Volume at first). */
 /** `voice`: there is voice chat to have a level for. */

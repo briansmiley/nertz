@@ -96,10 +96,8 @@ export interface Prefs {
 export interface Levels {
   /** Everything, voice chat included. */
   master: number;
-  /** The game's sounds at your end of the table: your cards, and those of the whole table (the count, the call of Nertz, a bot's spoken "Nertz"). */
-  mine: number;
-  /** Other players' cards. */
-  others: number;
+  /** All players' cards and game cues. */
+  effects: number;
   /** Other players' voices, in voice chat. */
   voice: number;
 }
@@ -116,7 +114,7 @@ export const GATE_MAX = 0.1;
 export const micGain = (m: Mic): number => m.level ** 2;
 /** The rms under which nothing is sent: 0 with the gate off. Squared likewise, so that the low end, where a room's noise is, has room on the slider. */
 export const gateLevel = (m: Mic): number => GATE_MAX * m.gate ** 2;
-export const CHANNELS = ['mine', 'others', 'voice'] as const satisfies readonly Channel[];
+export const CHANNELS = ['effects', 'voice'] as const satisfies readonly Channel[];
 
 /** A channel's gain as it plays: squared, so that a slider feels even. Muted, the game's channels are silent and voice chat is not. */
 export const loudness = (p: Pick<Prefs, 'muted' | 'levels'>, ch: Channel): number => (p.muted && ch !== 'voice' ? 0 : (p.levels.master * p.levels[ch]) ** 2);
@@ -147,7 +145,7 @@ export const seenLook = (p: Pick<Prefs, 'deck' | 'night' | 'middleFaces'>, look:
 
 const unit = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : fallback);
 
-export const DEFAULT_PREFS: Prefs = { muted: false, levels: { master: 1, mine: 0.8, others: 0.4, voice: 1 }, mic: { level: 1, gate: 0 }, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, colour: null, random: null, botVoice: true, chatOver: true, fastFinale: false, tapToMove: false, nertzLeft: false, ping: false, fps: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, winPercent: false, tableTotal: false, realAverage: false, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
+export const DEFAULT_PREFS: Prefs = { muted: false, levels: { master: 1, effects: 0.8, voice: 1 }, mic: { level: 1, gate: 0 }, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, colour: null, random: null, botVoice: true, chatOver: true, fastFinale: false, tapToMove: false, nertzLeft: false, ping: false, fps: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, winPercent: false, tableTotal: false, realAverage: false, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
 const KEY = 'nertz.prefs';
 
 /** The keys you choose for yourself, in the order they are listed. */
@@ -189,7 +187,7 @@ export const hotkeyName = (code: string | null): string | null => (code && !touc
 function cleanLevels(v: unknown): Levels {
   const d = DEFAULT_PREFS.levels;
   const l = typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {};
-  return { master: unit(l.master, d.master), mine: unit(l.mine, d.mine), others: unit(l.others, d.others), voice: unit(l.voice, d.voice) };
+  return { master: unit(l.master, d.master), effects: unit(l.effects, unit(l.mine, d.effects)), voice: unit(l.voice, d.voice) };
 }
 
 function cleanMic(v: unknown): Mic {
