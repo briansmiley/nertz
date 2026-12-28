@@ -72,6 +72,8 @@ export interface Accounts {
   onEnded(l: () => void): void;
   /** What `account`'s profile says now: null for an account gone. */
   current(account: string): Omit<Account, 'id' | 'admin' | 'password'> | null;
+  /** The address `account` signs in with: null for an account gone. (Not on `Account`, which is said to windows.) */
+  emailOf(account: string): string | null;
   /** Whose page `handle` is, the name they go by, the picture they put up, and whether it is theirs alone: null for nobody's. */
   whose(handle: string): { id: string; name: string | null; picture: string | null; private: boolean } | null;
   /**
@@ -585,6 +587,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     end: (account, id) => (ending.run(account, id), over()),
     onEnded: (l) => void ended.push(l),
     current,
+    emailOf: (account) => (emailOf.get(account) as { email: string } | undefined)?.email ?? null,
     whose: (handle) => {
       const them = whose.get(handle) as { id: string; name: string | null; picture: string | null; private: number } | undefined;
       return them ? { ...them, picture: them.picture && pictureUrl(them.picture), private: them.private === 1 } : null;

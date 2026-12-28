@@ -1390,6 +1390,10 @@ From there it is passed on wherever the server was told, to both if both are set
   Without it, or if Claude does not answer within ten seconds, a report is a bug, titled by its first line. The name,
   table and `Where` a sender gave are escaped in the issue, so that none of it reads as Markdown (or as the server's lines).
 
+Who a report is from (`From`) is the account's word if they were signed in, never the browser's: the name they go by, their
+page, `admin` if they are one, and their email address. A guest is the name they gave and `(guest)`. The address and `admin` are on
+the issue only, and a private page is not named in Discord. (`public/privacy.html` says what is passed on.)
+
 Nothing names a particular server or workspace in the code: `.env.example` lists every name, with what to put there.
 
 What may be sent (`shared/feedback.ts`): 2000 characters, and up to four screenshots, each a JPEG of no more than

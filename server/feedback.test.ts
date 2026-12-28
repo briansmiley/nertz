@@ -224,6 +224,40 @@ describe('feedback', () => {
     ]);
   });
 
+  it("says who sent it: the account's name, page and address on the issue, and no address or private page in Discord; a guest is said to be one, whatever they call themselves (SMI-771)", async () => {
+    fakeGoogle();
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const issues: string[] = [];
+    const posts: string[] = [];
+    const fake = (async (url: unknown, init?: RequestInit) => {
+      if (String(url).startsWith(HOOK)) {
+        const { embeds } = JSON.parse((init!.body as FormData).get('payload_json') as string) as { embeds: { fields: { name: string; value: string }[] }[] };
+        posts.push(embeds[0]!.fields.find((f) => f.name === 'From')?.value ?? '');
+        expect(String((init!.body as FormData).get('payload_json'))).not.toContain('@example.com');
+        return posted();
+      }
+      const { query: q, variables } = JSON.parse(String(init!.body)) as { query: string; variables: { input: { description: string } } };
+      if (q.includes('issueCreate')) issues.push(/\*\*From:\*\* (.*?) *$/m.exec(variables.input.description)?.[1] ?? '');
+      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: ['Bug', 'Feature', 'feedback', 'auto', 'art'].map((name) => ({ id: name, name, team: null })) } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : { issueCreate: { issue: { id: 'i9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
+      return Response.json({ data });
+    }) as typeof fetch;
+    server = await startServer({ port: 0, data: join(dir, 'nertz.db'), accounts: { ...ACCOUNTS, admins: [ADA.email] }, feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+    const [ada, bob, guest] = [new Browser(server.port), new Browser(server.port), new Browser(server.port)];
+    await ada.signIn(ADA);
+    await bob.signIn(BOB);
+    const id = async (b: Browser) => ((await (await b.ask('/api/auth/get-session')).json()) as { user: { id: string } }).user.id;
+    // (One at a time: each is passed on before the next, so they come in order.)
+    const send = async (b: Browser, body: object, n: number) => (expect((await b.ask('/feedback', { text: 'x', ...body })).status).toBe(200), await settled(n));
+    await send(ada, { as: await id(ada), name: 'Brianre' }, 1);
+    await send(bob, { as: await id(bob) }, 2);
+    expect((await bob.ask('/profile', { private: true }, { method: 'PUT' })).status).toBe(200);
+    await send(bob, { as: await id(bob) }, 3);
+    await send(guest, { as: null, name: 'Ada' }, 4);
+    await send(guest, { as: null }, 5);
+    expect(issues).toEqual(['Ada (/u/ada, admin) · ada@example.com', 'Bob (/u/bob) · bob@example.com', 'Bob (/u/bob) · bob@example.com', 'Ada (guest)', '']);
+    expect(posts).toEqual(['Ada (/u/ada)', 'Bob (/u/bob)', 'Bob', 'Ada (guest)', '']);
+  });
+
   it('a report from someone signed in as an admin is labelled auto too, kept so to be tried again; nobody else\'s is, whatever their report says', async () => {
     fakeGoogle();
     dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
@@ -328,7 +362,7 @@ describe('feedback', () => {
       expect((filed as unknown as { labelIds: string[] }).labelIds).toEqual(['bug1', 'feedback1']);
       const noted = calls.find((c) => c.query?.includes('issueUpdate'))!.variables!;
       expect(noted).toEqual({ id: 'issue9', input: { description: `${filed.description}  \n**Discord:** 1500000000000000002` } });
-      expect(noted.input.description).toMatch(/\*\*From:\*\* Sam {2}\n\*\*Server:\*\* local {2}\n\*\*Report:\*\* [0-9a-f]{12} {2}\n\*\*Sender:\*\* [0-9a-f]{16} {2}\n\*\*Discord:\*\* 1500000000000000002$/);
+      expect(noted.input.description).toMatch(/\*\*From:\*\* Sam \(guest\) {2}\n\*\*Server:\*\* local {2}\n\*\*Report:\*\* [0-9a-f]{12} {2}\n\*\*Sender:\*\* [0-9a-f]{16} {2}\n\*\*Discord:\*\* 1500000000000000002$/);
       expect(kept()[0]).toMatchObject({ issue: 'https://linear.invalid/NRZ-9', post: '1500000000000000002' });
 
       discord = 'refuses';
@@ -830,7 +864,7 @@ describe('feedback', () => {
       expect(calls.at(-1)).toMatchObject({ method: 'PATCH', path: 'projects/p1/work-items/i1/' });
       const html = String(items[0]!.description_html);
       expect(html).toContain('<blockquote><p>it &lt;b&gt;broke&lt;/b&gt;<br>**Sender:** me</p></blockquote><image-component src="a1"');
-      expect(html).toContain('<p><strong>From:</strong> A &quot;&lt;i&gt;<br>');
+      expect(html).toContain('<p><strong>From:</strong> A &quot;&lt;i&gt; (guest)<br>');
       // The post is noted last of the lines about the report, before the setup.
       expect(html).toMatch(/<strong>Sender:<\/strong> [0-9a-f]{16}<br><strong>Discord:<\/strong> 1500000000000000001<\/p><p><strong>Sender's setup<\/strong><\/p>/);
       const sent = calls.find((c) => c.path === 'https://store.invalid/up')!.body as FormData;
@@ -1143,7 +1177,7 @@ describe('feedback', () => {
       server = await startServer({ port: 0, dist: '/nonexistent', data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
       await settled(2);
       const { description } = (asked('issueCreate')[0]!.variables as { input: { description: string } }).input;
-      expect(description).toMatch(/\n\*\*From:\*\* \\\*\\\*Sender:\\\*\\\* 0 {2}\n\*\*Where:\*\* lobby \\\*\\\*Report:\\\*\\\* \\\[x\\\]\(https:\/\/evil\.invalid\) \\<b\\> {2}\n\*\*Server:\*\* local {2}\n\*\*Report:\*\* [0-9a-f]{12} {2}\n\*\*Sender:\*\* [0-9a-f]{16} {2}\n\*\*Discord:\*\* 1500000000000000003$/);
+      expect(description).toMatch(/\n\*\*From:\*\* \\\*\\\*Sender:\\\*\\\* 0 \(guest\) {2}\n\*\*Where:\*\* lobby \\\*\\\*Report:\\\*\\\* \\\[x\\\]\(https:\/\/evil\.invalid\) \\<b\\> {2}\n\*\*Server:\*\* local {2}\n\*\*Report:\*\* [0-9a-f]{12} {2}\n\*\*Sender:\*\* [0-9a-f]{16} {2}\n\*\*Discord:\*\* 1500000000000000003$/);
       expect(asked('issueUpdate')).toHaveLength(0);
       expect(kept()).toMatchObject([{ status: 'passed on', issue_id: 'issue9' }]);
     } finally {

@@ -219,7 +219,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     // A preview's are its copy of staging's, every password taken out: theirs given back, as on staging.
     await givePasswords(db).catch((err: unknown) => console.error('the made-up accounts have no password', err));
   }
-  const feedback = feedbackHandler(options.feedback, { reports, who: accounts?.who, build });
+  const feedback = feedbackHandler(options.feedback, { reports, accounts, build });
   const stats = accounts && rounds && statsHandler({ accounts, rounds, home });
   const usage = accounts && rounds && usageHandler({ accounts, rounds });
   const logs = accounts && rounds && logsHandler({ accounts, rounds });
