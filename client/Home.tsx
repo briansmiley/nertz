@@ -37,7 +37,7 @@ function enter(room: string | null, name: string, remember: boolean): void {
 const GUEST_AFTER_MS = 1000;
 
 /** What a table is doing, as its line of the list says it. */
-const roundOf = (t: TableSummary): string => (t.playing ? `round ${t.round}` : t.round > 0 ? `after round ${t.round}` : 'not started');
+const roundOf = (t: TableSummary): string => (t.idle ? 'idle' : t.playing ? `round ${t.round}` : t.round > 0 ? `after round ${t.round}` : 'not started');
 
 /** The tables someone is at just now (server/index.ts `/tables`), how many beside the word; pressed, the list; a line of it, that table. */
 function Tables({ onPick }: { onPick: (code: string) => void }) {
@@ -57,6 +57,7 @@ function Tables({ onPick }: { onPick: (code: string) => void }) {
                 {/* (a name's spaces do not break: no bot's 🤖 is left at the end of a line without its name) */}
                 <button
                   type="button"
+                  className={t.idle ? 'idle' : undefined}
                   data-tip={[t.names.map((name) => name.replaceAll(' ', '\u00a0')).join(', '), t.watching && `${t.watching} watching`].filter(Boolean).join(' · ')}
                   onClick={() => onPick(t.code)}
                 >

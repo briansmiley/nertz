@@ -335,6 +335,16 @@ export const HOLD_LAG_MS = 1000;
 export const QUIET_MS = 2000;
 /** How long a host may be away (no window of theirs here) and keep the table: after it, it falls to its heir (`Room.keepHost`). */
 export const HOST_AWAY_MS = 60_000;
+/** How long a table goes with no person doing anything there before it is idle (`Room.idle`): longer than anyone at it takes over a move or a score sheet, or is gone for on a short break. */
+export const IDLE_MS = 10 * 60_000;
+/**
+ * What a window may send with nobody at it, which so does not say that anyone is there: on every new line, its deck,
+ * its place in voice (`voice`) and what it asks to be shown (`watchBots`); the wiring of voice, with every window that
+ * comes to it (`signal`); and where a card left in hand is, as the table changes under it (`drag`; taking the card up
+ * and letting it go are intents). And, of the intents, that it heard a call.
+ */
+const UNATTENDED: ReadonlySet<ClientMsg['t']> = new Set(['deck', 'voice', 'signal', 'watchBots', 'drag']);
+const attended = (msg: ClientMsg): boolean => !UNATTENDED.has(msg.t) && !(msg.t === 'intent' && msg.intent.k === 'heard');
 /**
  * The most a round's log (server/roundlog.ts) may come to, as it is kept (its events as JSON, about bytes): an ordinary
  * round's are some 50 KB, a full table of the fastest bots runs up about 45 KB a minute. Past it the log is dropped, and
@@ -356,6 +366,8 @@ export class Room {
   rev = 0;
   /** When the table was opened, or brought back by a server started anew (ms epoch). */
   readonly openedAt = Date.now();
+  /** When a person last did something here (ms epoch): came to the table, or anything `attended` since. Never a bot, nor a window back by itself. */
+  private touchedAt = this.openedAt;
   /** The authoritative round, every card known. Null in the lobby; kept through 'results'. Changed only from in here. */
   get game(): GameState | null {
     return this.state;
@@ -524,6 +536,7 @@ export class Room {
     Object.assign(player, { ...(came && { name }), conn, ack: -1, told: 0 });
     this.sign(player, signed);
     this.conns.set(conn, player);
+    if (!back) this.touchedAt = Date.now();
     this.note(player, { k: 'here' });
     this.social.joined(player, () => this.players);
     if (fresh && (sit || (!this.roundOn && this.seatFor(player) !== null))) player.queued = ++this.queue;
@@ -597,6 +610,7 @@ export class Room {
   handle(conn: Conn, msg: Exclude<ClientMsg, { t: 'join' | 'create' | 'ping' | 'leave' }>): void {
     const player = this.conns.get(conn);
     if (!player) return;
+    if (attended(msg)) this.touchedAt = Date.now();
     // Past the allowance a message is dropped, not the socket closed: the sender is sent the table again, so its window stays
     // right. A dropped intent is answered as a refused one is (its ack moves), or the window would go on showing it played.
     if (msg.t !== 'drag' && msg.t !== 'tried' && msg.t !== 'signal' && !(player.changes ??= bucket(this.changes.burst, this.changes.rate)).take()) {
@@ -855,13 +869,18 @@ export class Room {
     }
   }
 
-  /** The room as the home page lists it, for anyone: see `TableSummary`. */
   /** Whether someone signed in as `account` is here just now (seated or watching, with a window open), their page not private. */
   hasHere(account: string): boolean {
     return this.present(account)?.account?.private === false;
   }
 
-  summary(): TableSummary {
+  /** Whether no person has done anything here for `IDLE_MS`, whatever the bots are at. */
+  idle(now = Date.now()): boolean {
+    return now - this.touchedAt >= IDLE_MS;
+  }
+
+  /** The room as the home page lists it, for anyone: see `TableSummary`. */
+  summary(now = Date.now()): TableSummary {
     return {
       code: this.code,
       names: this.table.filter(taking).sort((a, b) => Number(!!a.bot) - Number(!!b.bot)).map((p) => p.name),
@@ -869,6 +888,7 @@ export class Room {
       watching: this.players.filter((p) => !seated(p) && p.conn).length,
       round: this.round,
       playing: this.phase === 'playing',
+      idle: this.idle(now),
     };
   }
 

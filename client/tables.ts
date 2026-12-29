@@ -12,9 +12,9 @@ export function readTables(status: number, body: unknown): OpenTables | null {
   const v = body as Partial<Record<keyof OpenTables, unknown>> | null;
   if (status !== 200 || !v) return null;
   const tables = each(v.tables, (t): TableSummary | null => {
-    const { code, names, seats, watching, round, playing } = (t ?? {}) as Partial<Record<keyof TableSummary, unknown>>;
+    const { code, names, seats, watching, round, playing, idle } = (t ?? {}) as Partial<Record<keyof TableSummary, unknown>>;
     const sat = each(names, (name) => (typeof name === 'string' ? name : null));
-    return typeof code === 'string' && sat && whole(seats) && whole(watching) && whole(round) && typeof playing === 'boolean' ? { code, names: sat, seats, watching, round, playing } : null;
+    return typeof code === 'string' && sat && whole(seats) && whole(watching) && whole(round) && typeof playing === 'boolean' && typeof idle === 'boolean' ? { code, names: sat, seats, watching, round, playing, idle } : null;
   });
   return whole(v.open) && tables ? { open: v.open, tables } : null;
 }
