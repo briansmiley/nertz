@@ -638,8 +638,16 @@
   color: var(--ink);
 }
 
+/* (Within the pill: it lies close to your cards and your name.) */
 .stuck.waits {
-  animation: beckon 0.7s ease-in-out infinite alternate;
+  animation: brighten 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes brighten {
+  to {
+    background: color-mix(in srgb, var(--marigold), var(--card) 65%);
+    border-color: color-mix(in srgb, var(--marigold), var(--card) 65%);
+  }
 }
 
 /* The call. It stands exactly where the nertz pile stood, card-sized. */
