@@ -638,6 +638,10 @@
   color: var(--ink);
 }
 
+.stuck.waits {
+  animation: beckon 0.7s ease-in-out infinite alternate;
+}
+
 /* The call. It stands exactly where the nertz pile stood, card-sized. */
 .nertz {
   position: absolute;
@@ -984,7 +988,8 @@
 /* Reduced motion. A class rather than a media query: the player's own setting (prefs.ts) overrules the system's either way. */
 .calm .nertz,
 .calm .shout span,
-.calm .slot.centre.yours {
+.calm .slot.centre.yours,
+.calm .stuck.waits {
   animation: none;
 }
 

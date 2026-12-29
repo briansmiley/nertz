@@ -670,15 +670,27 @@ export function resolveJam(state: GameState, now: number, played: Iterable<numbe
 }
 
 /**
+ * Every seat in `activeSeats` has said it is stuck, and one of them has a card in hand: it may be the very move they
+ * have just seen, so the stocks are not turned over until it is put down (which takes back their "stuck") or let go.
+ */
+export function reshuffleWaits(state: GameState, activeSeats: Iterable<number>): boolean {
+  const active = new Set(activeSeats);
+  const voters = state.players.filter((p) => active.has(p.seat));
+  return isLive(state) && voters.every((p) => p.stuck) && voters.some((p) => p.holding !== null);
+}
+
+/**
  * If every seat in `activeSeats` (the connected players) has flagged "stuck":
  * - when the table is jammed (`resolveJam`, over the hands still `played`), the round ends there;
  *   With no hand played at all it is jammed whoever has or has not said so.
+ * - while one of them has a card in hand (`reshuffleWaits`), nothing yet (unless told not to wait, `waits` off: a log
+ *   from before there was a wait, server/roundlog.ts).
  * - otherwise every player's waste is turned back onto their stock (restoring the original order; a group in flight
  *   is waste like the rest), then the top stock card moves to the bottom so the next draws come up differently,
  *   all flags clear, and the round has one more reshuffle to its count (`GameState.reshuffles`).
  * Returns the SAME state object when nothing happens (always, unless the round is live).
  */
-export function resolveStuck(state: GameState, now: number, activeSeats: Iterable<number>, played: Iterable<number> = state.players.map((p) => p.seat)): GameState {
+export function resolveStuck(state: GameState, now: number, activeSeats: Iterable<number>, played: Iterable<number> = state.players.map((p) => p.seat), waits = true): GameState {
   if (!isLive(state)) return state;
   const hands = [...played];
   if (hands.length === 0) return resolveJam(state, now, hands); // nobody plays it any more: there is nobody to say so
@@ -687,6 +699,7 @@ export function resolveStuck(state: GameState, now: number, activeSeats: Iterabl
   if (voters.length === 0 || !voters.every((p) => p.stuck)) return state;
   const jammed = resolveJam(state, now, hands);
   if (jammed !== state) return jammed;
+  if (waits && reshuffleWaits(state, active)) return state;
   const players = state.players.map((p): PlayerState => {
     const stock = [...p.stock, ...p.waste.toReversed()];
     // The top card goes to the bottom, so the next pass of threes brings up different cards (and the one after that

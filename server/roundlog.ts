@@ -15,6 +15,8 @@ import type { BotLevel, Card, GameState, Intent, PlayerState, RoundEnd, RoundSco
  * What the room does to a round after anything that can end it or turn its stocks over (server/room.ts `settle`), told
  * only when it did something: asked whether the table is jammed (`jam`: it had been quiet a while), then whether
  * everyone `here` is stuck, of the hands still `played`, then whether all the `people` with a say voted to end it.
+ * `waits`: a reshuffle waits for a card in hand (`reshuffleWaits`). A log without it is from before that, when the
+ * stocks were turned over all the same.
  */
 export interface Settled {
   k: 'settled';
@@ -22,6 +24,7 @@ export interface Settled {
   played: number[];
   here: number[];
   people: number[];
+  waits?: true;
 }
 
 /**
@@ -29,7 +32,8 @@ export interface Settled {
  * out; `unheard`, the call's wait to be heard did (the `heard` after it are the server's word, not the windows');
  * `paused` (by the seat it is told of; by nobody, the server stopping) and `resumed`. Of who is at their cards: `up`
  * from them (for good: stood up, left, sent away; or `standing` for now) and `back`; `away`, their window gone (a
- * `release` and `heard` after any of these are the server's, for them), and `here` again.
+ * `release` and `heard` after any of these are the server's, for them), and `here` again. So are the `release`s
+ * just before a `settled` when a reshuffle has waited its time for cards in hand (server/room.ts `RESHUFFLE_WAIT_MS`).
  * `tried`: what a window said of the card in its hand (`held`) as it put it back, as it came (`seen`: the middle's tops
  * as it took the card up); of any other card, nothing.
  * `judged`: the server's verdict on whether the card in that seat's hand (`held`: the hand of the one sniped, if anyone
@@ -78,7 +82,7 @@ export interface RoundLog {
 
 /** `state` after the room has settled it as `how` says, `now` by the round's clock. */
 export function settled(state: GameState, how: Settled, now: number): GameState {
-  return resolveEndVote(resolveStuck(how.jam ? resolveJam(state, now, how.played) : state, now, how.here, how.played), now, how.people);
+  return resolveEndVote(resolveStuck(how.jam ? resolveJam(state, now, how.played) : state, now, how.here, how.played, how.waits ?? false), now, how.people);
 }
 
 const isIntent = (did: Sent | Step): did is Sent => ['move', 'draw', 'stuck', 'end', 'nertz', 'heard', 'clear', 'hold', 'release'].includes(did.k);
@@ -168,7 +172,8 @@ function stepOf(v: unknown): Step | null {
   switch (v.k) {
     case 'settled': {
       const [played, here, people] = [seatsOf(v.played), seatsOf(v.here), seatsOf(v.people)];
-      return typeof v.jam === 'boolean' && played && here && people ? { k: 'settled', jam: v.jam, played, here, people } : null;
+      if (typeof v.jam !== 'boolean' || !played || !here || !people || (v.waits !== undefined && v.waits !== true)) return null;
+      return { k: 'settled', jam: v.jam, played, here, people, ...(v.waits && { waits: v.waits }) };
     }
     case 'expired':
     case 'unheard':

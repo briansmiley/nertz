@@ -114,9 +114,10 @@ type CodedHand = Partial<Record<PileKey, CodedPile>>;
 /**
  * What a set-up code may say of the whole table in a word, in place of hands: `busy`, a round well under way
  * (`setUpBusy`); `finished`, your King just put on a pile of your spades, with `tray` finished piles in the tray
- * (`finished3`; `setUpFinished`); `jam` and `stuck`, nobody can move (`setUpStuck`).
+ * (`finished3`; `setUpFinished`); `jam` and `stuck`, nobody can move (`setUpStuck`); `held`, as `stuck`, and you say you
+ * are stuck whenever you have a card in hand (server/aids.ts `stuckInHand`).
  */
-export type CodedLayout = { as: 'busy' } | { as: 'jam' | 'stuck' } | { as: 'finished'; tray: number };
+export type CodedLayout = { as: 'busy' } | { as: 'jam' | 'stuck' | 'held' } | { as: 'finished'; tray: number };
 /**
  * For trying things out (`?setup=`): a table as a set-up code gives it. One hand is everyone's; several, one each in
  * seat order; or none, and the table laid out whole (`laid`). `out`: a bot goes out a moment after play opens.
@@ -131,7 +132,7 @@ const RANKS = 'A23456789TJQK';
 // A rank with no suit (or with *) is all four suits: a link often loses a trailing *.
 const CARD = /^(10|[A2-9TJQK])([SHDC*]?)/;
 /** A part of a code that is a word, not a hand (none of them reads as one): `finished` may have the tray's piles after it. */
-const WORD = /^(?:(out|long|left|busy|jam|stuck)|(finished)(\d{0,2}))$/i;
+const WORD = /^(?:(out|long|left|busy|jam|stuck|held)|(finished)(\d{0,2}))$/i;
 
 /**
  * For trying things out (README, "Trying things out"): a table set up from a code in the address, `?setup=10_nA`.
@@ -140,7 +141,7 @@ const WORD = /^(?:(out|long|left|busy|jam|stuck)|(finished)(\d{0,2}))$/i;
  * (A 2-9 T or 10 J Q K) and a suit (S H D C; none, or `*`, for all four). The deal's own cards lie under them, as many as are
  * dealt there; `-` after the cards, none. Whatever a hand does not name is dealt as usual from the rest of its deck.
  * A part that is a word is no hand: `out`, `long` and `left` (`CodedTable`), which go with anything, and one of `busy`,
- * `finished` (`finished3`: three piles in the tray), `jam` and `stuck`, which lay the whole table out (`CodedLayout`)
+ * `finished` (`finished3`: three piles in the tray), `jam`, `stuck` and `held`, which lay the whole table out (`CodedLayout`)
  * and so go with no hands. A bad code is said why (`error`).
  */
 export function parseSetup(code: string): CodedTable | { error: string } {
@@ -159,7 +160,7 @@ export function parseSetup(code: string): CodedTable | { error: string } {
       const name = (word[1] ?? word[2])!.toLowerCase();
       if (name === 'out' || name === 'long' || name === 'left') said[name] = true;
       else if (said.laid) return { error: `"${part}": the table is laid out as ${said.laid.as} already` };
-      else said.laid = name === 'finished' ? { as: 'finished', tray: Number(word[3]) } : name === 'busy' ? { as: 'busy' } : { as: name as 'jam' | 'stuck' };
+      else said.laid = name === 'finished' ? { as: 'finished', tray: Number(word[3]) } : name === 'busy' ? { as: 'busy' } : { as: name as 'jam' | 'stuck' | 'held' };
       continue;
     }
     const hand: CodedHand = {};

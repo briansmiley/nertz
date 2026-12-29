@@ -56,7 +56,7 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   - `scores`: round 4 in play with the score sheet of the three before it open over it (`&busy` too).
   - `dealt`: a round ends, and its host (Sam, as with `&away`) deals the next while its end plays out: the button to go
     on to the deal, there and on the sheet.
-  - `&watch` with any of these but `finished`, `jam` and `stuck`: you get up from the table first and watch it, with
+  - `&watch` with any of these but `finished`, `jam`, `stuck` and `held`: you get up from the table first and watch it, with
     the bots at it (`seated` of them): the line along the foot that says you are watching, and its Take a seat or Join the
     queue (`?screen=paused&watch&seated=10`: a round in play at a full table; `paused` is in play, not paused, without you).
   - `&away` with `full` or a sheet (`sheet`, `later`, `stalemate`): the table is then someone else's, Sam's, who sits at
@@ -107,6 +107,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
       down and say so too, and the round ends jammed (Stalemate on the sheet). `?setup=jam`.
     - `stuck`: nobody can move, and the bots have said so. Say so too: the stocks are turned over, and your next draw
       turns up your A♠, so play goes on. `?setup=3_stuck`.
+    - `held`: as `stuck`, but you say so by picking a card up, within a second: the reshuffle waits for you to let it
+      go. `?setup=4_held`.
 - `&nertzleft` with either of these turns on **Nertz on left** in your settings (`?setup=4f&nertzleft`); untick it
   there to have it off again. Signed in, it is saved to your account, as if you had ticked it.
 - `/decks`: your deck style (backs and faces), a page of its own; the card beside your name on the home page goes there.
@@ -302,7 +304,8 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   scored as it stands: a low, sour note as every hand's cards dim, then **The table jammed!** across the middle before
   the score sheet. The server asks the same of its own accord once nobody has moved for 2 seconds, so a table that is
   jammed for good ends without anyone saying they are stuck (not while someone's nertz pile is empty: they have Nertz
-  to call); the vote is for a table only stuck. Otherwise each player's
+  to call); the vote is for a table only stuck. Otherwise, once none of them has a card in hand (one still held after
+  4 seconds goes back), each player's
   waste (a group in flight included) goes back onto their stock, the top
   stock card moves to the bottom (so the threes come out differently: three votes in a row show every card), and all
   flags clear, and the round counts one more reshuffle. The table says so as it happens: **Reshuffle!** across the

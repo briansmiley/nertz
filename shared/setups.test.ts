@@ -77,6 +77,7 @@ describe('a set-up code (`?setup=`)', () => {
     expect(table('4_finished3')).toEqual({ seated: 4, hands: [], laid: { as: 'finished', tray: 3 } });
     expect(table('jam')).toEqual({ seated: 2, hands: [], laid: { as: 'jam' } });
     expect(table('3_stuck')).toEqual({ seated: 3, hands: [], laid: { as: 'stuck' } });
+    expect(table('4_held')).toEqual({ seated: 4, hands: [], laid: { as: 'held' } });
     // A word is no hand: it seats nobody, and goes with hands only if it lays none out itself.
     expect(table('nA_n-_n-_out')).toMatchObject({ seated: 3, out: true });
     expect(table('3_nA_out').hands).toEqual(table('3_nA').hands);

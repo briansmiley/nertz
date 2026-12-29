@@ -72,6 +72,8 @@ export interface Aided {
 const LONG_NAMES = ['Bartholomew Quincey', 'Maximiliana Rosewood', 'Constantinople Jones', 'Wilhelmina Blackwood', 'Archibald Pennyworth', 'Seraphina Montgomery', 'Ptolemy Vanderbilt', 'Evangeline Holloway', 'Leopoldine Ashcombe'];
 /** How long after play opens a bot goes out, at a table whose code says one does (`out`). */
 const OUT_MS = 1500;
+/** How often a table whose code says `held` looks whether you have a card in hand. */
+const IN_HAND_MS = 1000;
 /** How long into the end of the round its host deals the next, at a table opened into `dealt`. */
 const DEALT_MS = 2500;
 /** How long each round played out on the way to a screen's sheet ran, in turn: 4:12, 6:47, 2:58. */
@@ -169,11 +171,24 @@ export function screen(room: Aided, { screen, seated = 2, long = false, busy = f
   room.changed();
 }
 
+/** For a code's `held`, while the round is played: whoever asked says they are stuck once they have a card in hand, as nobody can with the one pointer that drags it. */
+function stuckInHand(room: Aided): void {
+  room.later(IN_HAND_MS, () => {
+    const game = room.game();
+    if (!game || !isLive(game)) return;
+    if (game.players.some((p) => p.seat === room.seat() && p.holding !== null && !p.stuck)) {
+      room.rearrange((g) => ({ ...g, players: g.players.map((p) => (p.seat === room.seat() ? { ...p, stuck: true } : p)) }));
+      room.settle();
+    }
+    stuckInHand(room);
+  });
+}
+
 /**
  * A table just opened, laid out as a set-up code says (`?setup=10_nA`, shared/setups.ts `parseSetup`): only where the
  * aids are on, for whoever deals. Bots sit down until as many are at it as the code says (as fast as it says, named
  * long, and every other with its nertz pile on the left, if it says), and the round is dealt (the same every time, `screenRng`) and opened at once, as a screen's is,
- * then laid out: whole, by the code's word (`busy`, `finished`, `jam`, `stuck`), or hand by hand. `out`: a bot goes
+ * then laid out: whole, by the code's word (`busy`, `finished`, `jam`, `stuck`, `held`), or hand by hand. `out`: a bot goes
  * out a moment after, so that a window there sees the call come and the round end. A bad code is said why in the
  * server's log, and the table dealt as usual.
  */
@@ -189,8 +204,9 @@ export function setup(room: Aided, code: string): void {
   const laid = table.laid;
   if (laid?.as === 'busy') underWay(room, 0);
   else if (laid?.as === 'finished') room.rearrange((game) => setUpFinished(game, room.seat(), laid.tray));
-  else if (laid) room.rearrange((game) => setUpStuck(game, room.seat(), laid.as, room.bots()));
+  else if (laid) room.rearrange((game) => setUpStuck(game, room.seat(), laid.as === 'jam' ? 'jam' : 'stuck', room.bots()));
   else if (!('error' in read)) room.rearrange((game) => setUpCoded(game, table));
+  if (laid?.as === 'held') stuckInHand(room);
   if (table.out) room.later(OUT_MS, () => botOut(room));
   room.changed();
 }

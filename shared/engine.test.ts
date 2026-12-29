@@ -29,6 +29,7 @@ import {
   resolveEndVote,
   resolveJam,
   resolveStuck,
+  reshuffleWaits,
   scoreRound,
   scoredMost,
   seatedPeople,
@@ -1261,6 +1262,19 @@ describe('stuck', () => {
     expect(ids(flips(r, 0, 3).players[0]!.waste)).toEqual(['0:S2', '0:S3', '0:S4']);
   });
 
+  it('waits while anyone with a say in it has a card in hand: put down it frees the table, let go the stocks are turned over', () => {
+    const held = stuck(stuck(run(base, [0, hold('0:H6')]), 0), 1);
+    expect(reshuffleWaits(held, [0, 1])).toBe(true);
+    expect(resolveStuck(held, 0, [0, 1])).toBe(held);
+    const down = run(held, [0, move('0:H6', work(0))]);
+    expect([reshuffleWaits(down, [0, 1]), resolveStuck(down, 0, [0, 1])]).toEqual([false, down]);
+    const letGo = run(held, [0, RELEASE]);
+    expect([reshuffleWaits(letGo, [0, 1]), resolveStuck(letGo, 0, [0, 1]).reshuffles]).toEqual([false, 1]);
+    // Not before everyone is stuck, nor for the card of someone with no say (up from their cards, say).
+    expect(reshuffleWaits(held, [0, 1, 2])).toBe(false);
+    expect([reshuffleWaits(held, [1]), resolveStuck(held, 0, [1]).reshuffles]).toEqual([false, 1]);
+  });
+
   it('is a no-op once Nertz has been called', () => {
     const over: GameState = { ...stuck(stuck(stuck(base, 0), 1), 2), status: { at: 'over', end: { by: 'nertz', seat: 1, out: [1] } } };
     expect(resolveStuck(over, 0, [0, 1, 2])).toBe(over);
@@ -1368,7 +1382,8 @@ describe('holding a card', () => {
     expect(ok(applyIntent(waste, 0, { k: 'draw' })).players[0]!.holding).toBeNull();
     const nertz = ok(applyIntent(s, 0, hold('0:H6')));
     expect(ok(applyIntent(nertz, 0, { k: 'draw' })).players[0]!.holding).toBe('0:H6');
-    const allStuck = (g: GameState) => resolveStuck(run(g, [0, { k: 'stuck', on: true }], [1, { k: 'stuck', on: true }]), 0, [0, 1]);
+    // (Turned over all the same, as a log from before a reshuffle waited has it.)
+    const allStuck = (g: GameState) => resolveStuck(run(g, [0, { k: 'stuck', on: true }], [1, { k: 'stuck', on: true }]), 0, [0, 1], [0, 1], false);
     expect(allStuck(waste).players[0]!.holding).toBeNull();
     expect(allStuck(nertz).players[0]!.holding).toBe('0:H6');
   });

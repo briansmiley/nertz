@@ -9,7 +9,7 @@
 // reports until the snapshot that ends the hold lets it land or go home.
 import { animate, m, useMotionValue, useMotionValueEvent, type MotionValue } from 'motion/react';
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
-import { beforeStart, calledBy, completedBy, DEAL, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
+import { beforeStart, calledBy, completedBy, DEAL, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, reburiedSince, reshuffledSince, reshuffleWaits, wentOut, whereabouts } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
 import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, RoomView, Suit } from '../shared/types';
@@ -1208,6 +1208,8 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const say = new Set(room.players.filter(hasSay).map((p) => p.seat));
   const active = game.players.filter((p) => say.has(p.seat));
   const waitingOn = active.filter((p) => !p.stuck).length;
+  /** Everyone has said so, and the reshuffle waits for a card in someone's hand: the full count pulses. */
+  const waits = reshuffleWaits(game, say);
   /** The vote to end the round: stands at the table once the round drags on, or once anyone has voted (the same vote as in the table's menu). */
   const vote = ballot(room);
   /** You have stood up from your cards for now (actions.ts `standing`): as good as away, until you sit back down. */
@@ -1372,7 +1374,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
             <button
               type="button"
               ref={fitting('stuck')}
-              className={`stuck${mine.stuck ? ' on' : ''}`}
+              className={`stuck${mine.stuck ? ' on' : ''}${waits ? ' waits' : ''}`}
               aria-pressed={mine.stuck}
               onClick={(e) => {
                 send({ k: 'stuck', on: !mine.stuck });
@@ -1381,7 +1383,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
             >
               {mine.stuck ? (
                 <>
-                  Stuck <small>{waitingOn > 0 ? `${active.length - waitingOn}/${active.length}` : 'reshuffling'}</small>
+                  Stuck <small>{waitingOn > 0 || waits ? `${active.length - waitingOn}/${active.length}` : 'reshuffling'}</small>
                 </>
               ) : (
                 <>

@@ -9,7 +9,7 @@
 // order in which messages arrive IS the order of play. An intent is applied to
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
-import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inFlight, inRound, isLive, landsAt, named, openPlay, type Rng, scoreRound, slotOf, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear } from '../shared/engine';
+import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inFlight, inRound, isLive, landsAt, named, openPlay, reshuffleWaits, type Rng, scoreRound, slotOf, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear } from '../shared/engine';
 import { anotherBack, backPool, type Backs, CHANGE_BURST, CHANGE_RATE, type ClientMsg, DEAL_MS, DRAG_BURST, DRAG_RATE, type DragAt, fewestSeats, freeSeats, GRACE_MS, levelsFor, type Look, MAX_MEMBERS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, type Pace, PLAIN_LOOK, type ServerMsg, START_MS, taking, withRounds } from '../shared/protocol';
 import type { Account, BotLevel, CentrePile, Draw, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, setup, testing, type Aided } from './aids';
@@ -333,6 +333,8 @@ export const HOLD_LAG_MS = 1000;
  * question is cheap; the wait is so that a dead table does not snap shut the instant its last card lands.
  */
 export const QUIET_MS = 2000;
+/** How long a reshuffle waits for the cards in hand (`reshuffleWaits`), from when it was first held up, before the room puts them back and turns the stocks over. */
+export const RESHUFFLE_WAIT_MS = 4000;
 /** How long a host may be away (no window of theirs here) and keep the table: after it, it falls to its heir (`Room.keepHost`). */
 export const HOST_AWAY_MS = 60_000;
 /**
@@ -419,6 +421,8 @@ export class Room {
   private hearTimer: Later | null = null;
   /** While the round is played and not paused, the end of its quiet since the last move taken (`QUIET_MS`, `quiet`): called off with the round timer, and by a pause. */
   private quietTimer: Later | null = null;
+  /** While a reshuffle waits for a card in hand (`reshuffleWaits`), the end of its patience (`RESHUFFLE_WAIT_MS`): set and called off by `settle`, and called off with the round timer and by a pause. */
+  private reshuffleTimer: Later | null = null;
   /** A fact of the table: back from a restart (`restored`), with everyone away, and still to play a first round (`opened`). Rule 2 goes by it: nobody is stood up for being away yet. */
   private back = false;
   /** Who paused the round in play, if it is paused (`Pause`, with the player themself): someone in the room, or the server stopping for an update (`halt`). */
@@ -1108,6 +1112,21 @@ export class Room {
     this.cancel(this.hearTimer);
     this.cancel(this.quietTimer);
     this.roundTimer = this.hearTimer = this.quietTimer = null;
+    this.reshuffleWaiting(false);
+  }
+
+  /** Whether a reshuffle is waiting for a card in hand: its time runs from when it began to wait, whoever holds what since. */
+  private reshuffleWaiting(waits: boolean): void {
+    if (waits) {
+      this.reshuffleTimer ??= this.later(RESHUFFLE_WAIT_MS, () => {
+        this.reshuffleTimer = null;
+        for (const p of this.players) this.letGo(p);
+        this.settle();
+      });
+    } else {
+      this.cancel(this.reshuffleTimer);
+      this.reshuffleTimer = null;
+    }
   }
 
   /**
@@ -1216,9 +1235,10 @@ export class Room {
     // Asked unbidden, it leaves be a table where a hand played has its nertz pile empty: that player has Nertz to call,
     // and a jam must not cut the call off. (Said stuck, they have had their say.)
     const calling = emptied(was);
-    const how = { k: 'settled' as const, jam: quiet && !played.some((p) => calling.includes(p.seat)), played: played.map((p) => p.seat), here: here.map((p) => p.seat), people: here.filter((p) => !p.bot).map((p) => p.seat) };
+    const how = { k: 'settled' as const, jam: quiet && !played.some((p) => calling.includes(p.seat)), played: played.map((p) => p.seat), here: here.map((p) => p.seat), people: here.filter((p) => !p.bot).map((p) => p.seat), waits: true as const };
     this.state = settled(was, how, now);
     if (this.state !== was) this.logged([now, null, how]);
+    this.reshuffleWaiting(reshuffleWaits(this.state, how.here));
     const { status } = this.state;
     // (A round ended without a call, by a jam or a vote, is over at once: nobody was in grace.)
     if (status.at !== 'over') return this.changed();
@@ -1286,7 +1306,7 @@ export class Room {
     this.changed();
   }
 
-  /** The count back in from a pause is done: play goes on, and the round's clock, its quiet and the bots with it. */
+  /** The count back in from a pause is done: play goes on, and the round's clock, its quiet and the bots with it; and a reshuffle the pause found waiting for a card in hand (put back by it) is made. */
   private resumed(): void {
     if (this.phase !== 'playing' || !this.pausedBy?.resuming) return;
     this.pausedBy = null;
@@ -1294,7 +1314,7 @@ export class Room {
     this.playingSince = Date.now();
     this.quiet();
     for (const p of this.players) if (p.bot && this.inRound(p)) this.wake(p);
-    this.changed();
+    this.settle();
   }
 
   /** Written in the round's log (server/roundlog.ts), at what its clock reads: something of `whose` (their seat's; the table's, with nobody), which is not an intent the engine was just given (`intent` writes those, at the time it gave it). */
@@ -1329,6 +1349,7 @@ export class Room {
     this.pausedBy = by;
     this.stopClock();
     this.quiet(); // (paused: called off)
+    this.reshuffleWaiting(false);
     for (const p of this.players) this.letGo(p);
     this.stopBots();
   }
