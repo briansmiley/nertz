@@ -15,8 +15,7 @@ import type { BotLevel, Card, GameState, Intent, PlayerState, RoundEnd, RoundSco
  * What the room does to a round after anything that can end it or turn its stocks over (server/room.ts `settle`), told
  * only when it did something: asked whether the table is jammed (`jam`: it had been quiet a while), then whether
  * everyone `here` is stuck, of the hands still `played`, then whether all the `people` with a say voted to end it.
- * `waits`: a reshuffle waits for a card in hand (`reshuffleWaits`). A log without it is from before that, when the
- * stocks were turned over all the same.
+ * Nobody is `here` while the round is paused or a reshuffle waits for a card in hand: the stocks are not turned over.
  */
 export interface Settled {
   k: 'settled';
@@ -24,7 +23,6 @@ export interface Settled {
   played: number[];
   here: number[];
   people: number[];
-  waits?: true;
 }
 
 /**
@@ -82,7 +80,7 @@ export interface RoundLog {
 
 /** `state` after the room has settled it as `how` says, `now` by the round's clock. */
 export function settled(state: GameState, how: Settled, now: number): GameState {
-  return resolveEndVote(resolveStuck(how.jam ? resolveJam(state, now, how.played) : state, now, how.here, how.played, how.waits ?? false), now, how.people);
+  return resolveEndVote(resolveStuck(how.jam ? resolveJam(state, now, how.played) : state, now, how.here, how.played), now, how.people);
 }
 
 const isIntent = (did: Sent | Step): did is Sent => ['move', 'draw', 'stuck', 'end', 'nertz', 'heard', 'clear', 'hold', 'release'].includes(did.k);
@@ -172,8 +170,7 @@ function stepOf(v: unknown): Step | null {
   switch (v.k) {
     case 'settled': {
       const [played, here, people] = [seatsOf(v.played), seatsOf(v.here), seatsOf(v.people)];
-      if (typeof v.jam !== 'boolean' || !played || !here || !people || (v.waits !== undefined && v.waits !== true)) return null;
-      return { k: 'settled', jam: v.jam, played, here, people, ...(v.waits && { waits: v.waits }) };
+      return typeof v.jam === 'boolean' && played && here && people ? { k: 'settled', jam: v.jam, played, here, people } : null;
     }
     case 'expired':
     case 'unheard':

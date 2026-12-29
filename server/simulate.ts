@@ -39,7 +39,7 @@ export function round(levels: readonly (BotLevel | BotPlay)[], seed: number, saw
   for (const b of bots) b.next = level(b).delayMs * (0.5 + rng());
   const log: RoundLog = { engine: null, size: seats.length, seats: levels.map((bot, seat) => ({ seat, account: null, bot: typeof bot === 'string' ? bot : null })), dealt: state, events: [] };
   /** (As Room.settle, of a table of bots: all of them here, and none with a vote to end it.) */
-  const how: Settled = { k: 'settled', jam: false, played: seats, here: seats, people: [], waits: true };
+  const how: Settled = { k: 'settled', jam: false, played: seats, here: seats, people: [] };
   saw(state, 0);
 
   const decide = (seat: number, now: number, spent: number) => {

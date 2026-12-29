@@ -57,7 +57,7 @@ async function round(order: readonly string[], seed: number, tallies: readonly T
   const bots: Bot[] = order.map((kind) => ({ kind, level: isLevel(kind) ? kind : LLM_LEVEL, memory: freshMemory(), pending: null, plan: [], next: 0 }));
   for (const b of bots) b.next = at(b).delayMs * (0.5 + rng());
   /** (As Room.settle, of a table of bots: all of them here, and none with a vote to end it; as server/simulate.ts has it.) */
-  const how: Settled = { k: 'settled', jam: false, played: seats, here: seats, people: [], waits: true };
+  const how: Settled = { k: 'settled', jam: false, played: seats, here: seats, people: [] };
 
   /** Its look (as server/room.ts `decide` has a built-in bot's): what it will do next, and when. */
   const look = async (seat: number, now: number, spent: number): Promise<void> => {

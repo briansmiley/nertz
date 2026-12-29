@@ -638,7 +638,10 @@ export class Room {
         // Someone getting up from their own cards in a round being played stands, and may sit back down until it is over.
         // (Before play opens, or by the word of whoever deals, it is for good: `up`, below.)
         if (who === player && this.holds(who) && hasOpened(this.state!)) {
-          if (msg.on) return this.sitBack(who);
+          if (msg.on) {
+            this.sitBack(who);
+            return this.settle(); // (with their say, a reshuffle that waits for a card in hand may be off)
+          }
           if (who.standing) return;
           who.standing = true;
           this.note(who, { k: 'up', how: 'standing' });
@@ -1235,10 +1238,13 @@ export class Room {
     // Asked unbidden, it leaves be a table where a hand played has its nertz pile empty: that player has Nertz to call,
     // and a jam must not cut the call off. (Said stuck, they have had their say.)
     const calling = emptied(was);
-    const how = { k: 'settled' as const, jam: quiet && !played.some((p) => calling.includes(p.seat)), played: played.map((p) => p.seat), here: here.map((p) => p.seat), people: here.filter((p) => !p.bot).map((p) => p.seat), waits: true as const };
+    // The stocks are not turned over while the round is paused, nor under a card in hand (`reshuffleWaits`): nobody is
+    // asked whether they are stuck, only, with a card in hand, whether the table is jammed, which no card undoes.
+    const waits = !this.pausedBy && reshuffleWaits(was, here.map((p) => p.seat));
+    const how = { k: 'settled' as const, jam: (quiet || waits) && !played.some((p) => calling.includes(p.seat)), played: played.map((p) => p.seat), here: (this.pausedBy || waits ? [] : here).map((p) => p.seat), people: here.filter((p) => !p.bot).map((p) => p.seat) };
     this.state = settled(was, how, now);
     if (this.state !== was) this.logged([now, null, how]);
-    this.reshuffleWaiting(reshuffleWaits(this.state, how.here));
+    this.reshuffleWaiting(waits);
     const { status } = this.state;
     // (A round ended without a call, by a jam or a vote, is over at once: nobody was in grace.)
     if (status.at !== 'over') return this.changed();
@@ -1306,7 +1312,7 @@ export class Room {
     this.changed();
   }
 
-  /** The count back in from a pause is done: play goes on, and the round's clock, its quiet and the bots with it; and a reshuffle the pause found waiting for a card in hand (put back by it) is made. */
+  /** The count back in from a pause is done: play goes on, and the round's clock, its quiet and the bots with it; and a reshuffle the pause held off is made. */
   private resumed(): void {
     if (this.phase !== 'playing' || !this.pausedBy?.resuming) return;
     this.pausedBy = null;

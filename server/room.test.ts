@@ -1894,6 +1894,7 @@ describe('Room', () => {
       const { room, b, reshuffles, holding } = waiting();
       room.handle(b, { t: 'pause', on: true });
       expect(holding()).toEqual([null, null]);
+      room.join(new FakeConn(), 'C', 'tok-cccc'); // (to watch: nothing is turned over for that either)
       vi.advanceTimersByTime(RESHUFFLE_WAIT_MS * 3);
       expect(reshuffles()).toBe(0);
       unpause(room, b);
@@ -1909,6 +1910,22 @@ describe('Room', () => {
       const stood = waiting();
       standUp(stood.room, stood.a);
       expect(stood.reshuffles()).toBe(1);
+    });
+
+    it('someone sitting back down, not stuck, calls it off: the card stays in hand', () => {
+      vi.useFakeTimers();
+      const { room, conns } = roomWith(3, { deal: rigged() });
+      const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
+      startRound(room, a);
+      const ace = workTop(room.game!, 0, 0);
+      standUp(room, c);
+      sendIntent(room, a, 0, hold(ace));
+      sendIntent(room, a, 1, { k: 'stuck', on: true });
+      sendIntent(room, b, 0, { k: 'stuck', on: true });
+      vi.advanceTimersByTime(QUIET_MS + 100); // (so nothing else asks of the table after they are back)
+      sitDown(room, c);
+      vi.advanceTimersByTime(RESHUFFLE_WAIT_MS);
+      expect([room.game!.reshuffles, room.game!.players[0]!.holding]).toEqual([0, ace]);
     });
 
     it('a table laid out to see it (`held`): you are stuck once you have a card in hand', () => {
