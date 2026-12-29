@@ -112,8 +112,8 @@ export function Results({ room, onward, onClose, returnTo }: { room: RoomView; o
           me={room.me}
           line={(s, earlier) => {
             const p = of(s);
-            /** On the latest round, which is also who will be dealt next: no longer at the table (stood up since, watching or waiting for a seat again, or left), their line faint and their name not in the colour they played in; the name says why. An earlier round is a record, everyone in it as they played. */
-            const up = earlier ? null : !p ? 'Left' : hasSeat(p) ? null : SEAT_STATUS[seatless(room, p).status];
+            /** On the latest round, which is also who will be dealt next: away, or without a seat (stood up, watching, queued or left), their line faint and their name not in the colour they played in; the name says why. An earlier round is a record, everyone in it as they played. */
+            const up = earlier ? null : !p ? 'Left' : hasSeat(p) ? (p.connected ? null : 'Away') : SEAT_STATUS[seatless(room, p).status];
             /** Where their page is: as the room tells it while they are in it, and as their line kept it once they have left. */
             const handle = p ? p.handle : s.handle;
             return {
@@ -191,8 +191,8 @@ export function Results({ room, onward, onClose, returnTo }: { room: RoomView; o
 /**
  * A sitting's score sheet, a round at a time, stepped back and forth through its rounds: at the table (`Results`, of
  * the room's rounds so far, `on` the round it is on), and of a sitting kept (client/Usage.tsx). `me` is whose line is
- * the viewer's own; `line` what stands in a line's name cell, and why its player is no longer at the table (`up`), if
- * they are not (each line's name in its seat's colour, unless it says); `more`, under the latest round only, lines
+ * the viewer's own; `line` what stands in a line's name cell, and why its player is away or gone (`up`), if
+ * they are (each line's name in its seat's colour, unless it says); `more`, under the latest round only, lines
  * after the round's own; `under`, what comes after the sheet, before the snipes.
  */
 export function Sheet({ rounds, on, opens, me, line, more, under }: {
