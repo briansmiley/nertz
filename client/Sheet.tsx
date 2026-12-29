@@ -25,6 +25,10 @@ const ended = (at: number): string => `Ended ${new Date(at).toDateString() === n
 /** On the score sheet, for someone seated with no line of the round: here and dealt into it, they sat it out (a hand nobody touched has no line); here and not, they sat down since, and come in at the next deal; not here to be dealt in, away. */
 export const comingIn = (p: PlayerView, dealt: boolean): string => (p.connected ? (dealt ? 'Sat it out' : 'In next round') : 'Away');
 
+/** On the latest round's sheet, which is also who will be dealt next: why whoever played a line of it (none: they left the room) would not be, away or without a seat; null if they would. */
+export const whyUp = (room: Pick<RoomView, 'players' | 'seats'>, p: PlayerView | undefined): string | null =>
+  !p ? 'Left' : hasSeat(p) && p.connected ? null : SEAT_STATUS[seatless(room, p).status];
+
 /** The round's snipes, kept small: one line for the top sniper, and behind a button who did it to whom, the most first. */
 function Snipes({ snipes, top, who }: { snipes: NonNullable<RoundResult['snipes']>; top: { by: number; n: number }; who: (seat: number) => string }) {
   const backColour = useBackColour();
@@ -112,8 +116,8 @@ export function Results({ room, onward, onClose, returnTo }: { room: RoomView; o
           me={room.me}
           line={(s, earlier) => {
             const p = of(s);
-            /** On the latest round, which is also who will be dealt next: away, or without a seat (stood up, watching, queued or left), their line faint and their name not in the colour they played in; the name says why. An earlier round is a record, everyone in it as they played. */
-            const up = earlier ? null : !p ? 'Left' : hasSeat(p) ? (p.connected ? null : 'Away') : SEAT_STATUS[seatless(room, p).status];
+            /** Their line faint and their name not in the colour they played in; the name says why. An earlier round is a record, everyone in it as they played. */
+            const up = earlier ? null : whyUp(room, p);
             /** Where their page is: as the room tells it while they are in it, and as their line kept it once they have left. */
             const handle = p ? p.handle : s.handle;
             return {

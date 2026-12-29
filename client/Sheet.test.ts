@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLAIN_LOOK } from '../shared/protocol';
 import type { PlayerView, RoundLine } from '../shared/types';
-import { comingIn, onwardSays, sheetOrder } from './Sheet';
+import { comingIn, onwardSays, sheetOrder, whyUp } from './Sheet';
 import { seatless } from './Seats';
 
 /** A line of the sheet: whose, what they played and had left in the nertz pile, and what they have kept across rounds. */
@@ -40,6 +40,12 @@ describe('the score sheet', () => {
     expect(comingIn(seated(true), false)).toBe('In next round');
     expect(comingIn(seated(true), true)).toBe('Sat it out');
     expect(comingIn(seated(false), true)).toBe('Away');
+  });
+
+  it('says why whoever played the latest round would not be dealt the next: away, seat or no seat, or up from the table, or gone', () => {
+    const player = (seat: number | null, connected: boolean): PlayerView => ({ id: 1, seat, name: 'Bo', connected, score: 0, rounds: 1, calls: 0, isHost: false, look: PLAIN_LOOK });
+    const why = (p?: PlayerView) => whyUp({ players: p ? [p] : [], seats: { of: 4, taken: 2 } }, p);
+    expect([why(player(1, true)), why(player(1, false)), why(player(null, false)), why(player(null, true)), why()]).toEqual([null, 'Away', 'Away', 'Spectating', 'Left']);
   });
 
   it('offers someone dealt into the next round to say they are ready, and anyone else only the way to it', () => {

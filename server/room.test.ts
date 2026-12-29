@@ -143,8 +143,8 @@ describe('Room', () => {
     expect(open('full').view.seats).toEqual({ of: MAX_PLAYERS, taken: MAX_PLAYERS });
     // (`&away`: the table is then someone else's, who sits at it and is away.)
     for (const [screen, phase] of [['full', 'lobby'], ['sheet', 'results']] as const) {
-      const away = open(screen, { away: true });
-      expect([away.room.phase, away.view.seats.taken]).toEqual([phase, screen === 'full' ? MAX_PLAYERS : 3]);
+      const away = open(screen, { away: true, seated: 3 });
+      expect([away.room.phase, away.view.seats.taken]).toEqual([phase, screen === 'full' ? MAX_PLAYERS : 4]);
       expect(away.view.players.filter((p) => p.isHost)).toMatchObject([{ name: 'Sam', connected: false }]);
       // (On a sheet, one who played the round is away too.)
       const scores = away.view.rounds.at(-1)?.scores ?? [];
