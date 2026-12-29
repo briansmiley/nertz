@@ -203,6 +203,8 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
   /** On a phone on its side the eye stands top right on its own: there the chat's row would reach over the felt. */
   const eyeAlone = shape === 'low';
   const covered = useCovered();
+  /** The room the lines have as they are shown now. */
+  const under = reading ? social.space?.still : social.space?.passing;
   const voiceSlip = open === 'voice' && voiceOpen;
   // A press anywhere else puts a slip away.
   const slip = voiceSlip || open === 'watchers';
@@ -383,7 +385,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
 
       {/* Under the buttons, on the cloth: the line to type in (once Chat is pressed), and what is being said. */}
       {social.text && !slip && (
-        <div className="chat-under" style={within(reading ? social.space?.still : social.space?.passing)}>
+        <div className={`chat-under${under && under.w < LINE.beside && under.h >= LINE.two ? ' narrow' : ''}`} style={within(under)}>
           {reading && mayText && (
             <form onSubmit={submit} className={social.space?.field ? 'in-row' : undefined} style={social.space?.field ?? undefined}>
               <input autoFocus value={draft} maxLength={CHAT_MAX_LENGTH} onChange={(e) => setDraft(e.target.value)} placeholder="Say something" aria-label="Message" autoComplete="off" enterKeyHint="send" />

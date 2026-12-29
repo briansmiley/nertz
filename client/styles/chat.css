@@ -752,12 +752,13 @@
   opacity: 0.85;
 }
 
-/* The notice that someone follows you, with its button: beside the words, which are cut short before it is. Never higher
-   than two rows of words, the most any line is, nor than one where there is room for no more. */
+/* The notice that someone follows you, with its button: beside the words, which are cut short before it is, or, where the
+   lines are narrow (fittings.ts, `LINE.beside`), under one row of them. Never higher than two rows of words, the most any line is, nor
+   than one where there is room for no more. */
 .passing li:has(> .follow-back) {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
   padding-right: 3px;
 }
 
@@ -771,6 +772,29 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: var(--rows, 2);
   overflow: hidden;
+  padding-right: 3px; /* (the lean of the last letter) */
+}
+
+.narrow .passing li:has(> .follow-back) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding-right: 8px;
+}
+
+.narrow .passing li.new:has(> .follow-back) {
+  position: relative;
+  padding-left: 18px;
+}
+
+.narrow .passing li.new:has(> .follow-back)::before {
+  position: absolute;
+  left: 8px;
+  top: 9px;
+}
+
+.narrow .passing:not(.still) li > .notice:not(:only-child) {
+  -webkit-line-clamp: 1;
 }
 
 .passing .follow-back {
@@ -794,10 +818,13 @@
   background: var(--marigold);
 }
 
-/* Under a finger it is as high as the line may be. */
+/* Under a finger it is as high to press as the line may be, though not drawn so. */
 @media (pointer: coarse) {
-  .passing button.follow-back {
+  .chat-under:not(.narrow) .passing button.follow-back {
     min-height: calc(var(--rows, 2) * 19.5px);
+    border: solid transparent;
+    border-width: calc((var(--rows, 2) - 1) * 6px) 0;
+    background-clip: padding-box;
   }
 }
 
