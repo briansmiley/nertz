@@ -1209,7 +1209,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const active = game.players.filter((p) => say.has(p.seat));
   const waitingOn = active.filter((p) => !p.stuck).length;
   /** Everyone has said so, and the reshuffle waits for a card in someone's hand: the full count pulses. */
-  const waits = reshuffleWaits(game, say);
+  const waits = reshuffleWaits(game, active.map((p) => p.seat));
   /** The vote to end the round: stands at the table once the round drags on, or once anyone has voted (the same vote as in the table's menu). */
   const vote = ballot(room);
   /** You have stood up from your cards for now (actions.ts `standing`): as good as away, until you sit back down. */
