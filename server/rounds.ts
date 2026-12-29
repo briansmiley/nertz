@@ -258,26 +258,19 @@ const figures = (source: string, s: typeof playedHere) => `${source}
 const LEVELS = levelsFor(false);
 /**
  * The owner's hand m against each bot b of those levels, a line for each two (`BotMatchups`), and every score o of their round.
- * The latest so many rounds are numbered for each level apart, so m is then a round and a level met in it, and b of that level.
+ * (Of the recent ones, the latest $most are counted for each level apart: a round is one, however many bots of it are in it.)
  */
-const matchups = (recent: boolean) => {
-  const met = `k.bot in (${LEVELS.map((l) => `'${l}'`).join()})`;
-  const mine = recent
-    ? `select round, delta, level from (
-         select h.round, h.delta, k.bot as level, row_number() over (partition by k.bot order by ${playedAt} desc, h.round desc) as nth
-           from hand h join hand k on k.round = h.round and ${met}
-          where h.account = $account and ${playedAt} >= $since
-          group by h.round, k.bot)
-        where $most < 0 or nth <= $most`
-    : `select h.round, h.delta from hand h
-        where h.account = $account and exists (select 1 from hand k where k.round = h.round and ${met})`;
-  return `with mine as (${mine}),
+const matchups = (recent: boolean) => `with mine as (
+    select h.round, h.delta${recent ? `, ${playedAt} as at` : ''} from hand h
+     where h.account = $account and exists (select 1 from hand k where k.round = h.round and k.bot in (${LEVELS.map((l) => `'${l}'`).join()}))
+     ${recent ? `and ${playedAt} >= $since` : ''}),
   paired as (
     select b.bot as level, m.delta, b.delta as theirs, count(*) - 1 as others, ${below('m.delta')} as place, ${below('b.delta')} as botPlace
-      from mine m join hand b on b.round = m.round and ${recent ? 'b.bot = m.level' : 'b.bot is not null'} join hand o on o.round = m.round
+           ${recent ? ', dense_rank() over (partition by b.bot order by m.at desc, m.round desc) as nth' : ''}
+      from mine m join hand b on b.round = m.round and b.bot is not null join hand o on o.round = m.round
      group by m.round, b.seat)
-  select level, ${results('delta', 'theirs')}, avg((place - botPlace) / others) as edge from paired group by level`;
-};
+  select level, ${results('delta', 'theirs')}, avg((place - botPlace) / others) as edge from paired
+   ${recent ? 'where $most < 0 or nth <= $most' : ''} group by level`;
 
 /** The visitor against the owner, from the same row as the record. */
 type Comparison = { vs_contested: number; vs_won: number; vs_tied: number; alone_contested: number; alone_won: number; alone_tied: number; edge: number; yours: number; theirs: number; onThem: number; onYou: number };
