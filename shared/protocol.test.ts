@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anotherBack, CARD_BACKS, cleanName, DRAG_HZ, DRAG_RATE, isBack, isRoomCode, MAX_MESSAGE_BYTES, MAX_NAME_LENGTH, MAX_PLAYERS, parseClientMsg, parseIntent, PLAIN_LOOK, randomRoomCode, withRounds, fromWire, toWire, type ServerMsg } from './protocol';
+import { anotherBack, CARD_BACKS, cleanName, DRAG_HZ, DRAG_RATE, isBack, isRoomCode, MAX_MESSAGE_BYTES, MAX_NAME_LENGTH, MAX_PLAYERS, parseClientMsg, parseIntent, PLAIN_LOOK, randomRoomCode, ROOM_ALPHABET, withRounds, fromWire, toWire, type ServerMsg } from './protocol';
 import type { GameState, RoomView, RoundResult } from './types';
 import { viewFor } from './engine';
 import { inPlay, pile, seats, seeded, withPile } from './testkit';
@@ -163,6 +163,15 @@ describe('small helpers', () => {
     expect(isRoomCode(randomRoomCode(() => 1))).toBe(true);
     expect(isRoomCode('abcd')).toBe(false);
     expect(isRoomCode('ABCDE')).toBe(false);
+  });
+
+  it('a room code that would spell something unfit is drawn again', () => {
+    const drawing = (letters: string) => {
+      const rolls = [...letters].map((c) => (ROOM_ALPHABET.indexOf(c) + 0.5) / ROOM_ALPHABET.length);
+      return () => rolls.shift()!;
+    };
+    expect(randomRoomCode(drawing('RAPEFUCKNATE'))).toBe('NATE');
+    expect(randomRoomCode(drawing('XFAGFAGSHURT'))).toBe('HURT');
   });
 
   it('anotherBack is any back but the one the card had', () => {

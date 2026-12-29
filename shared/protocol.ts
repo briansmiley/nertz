@@ -376,7 +376,7 @@ export type Pace = Speed | 0;
 export const speedText = (speed: number): string => `${({ 0.125: '⅛', 0.25: '¼', 0.5: '½', 1.5: '1½' } as Record<number, string>)[speed] ?? speed}×`;
 
 /** No I, O (look like 1, 0). */
-const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const ROOM_CODE_LENGTH = 4;
 const ROOM_RE = new RegExp(`^[${ROOM_ALPHABET}]{${ROOM_CODE_LENGTH}}$`);
 const TOKEN_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -397,12 +397,22 @@ export const handleOf = (s: string): string | null => {
   return isHandle(handle) ? handle : null;
 };
 
+/**
+ * What no code drawn may have anywhere in it: every word of three or four letters the alphabet can spell on the LDNOOBW
+ * and profane-words lists (less any with a shorter one in it), and a few more. Harmless ones among them cost nothing.
+ */
+const UNFIT = new RegExp(
+  'ANAL ANUS ARSE ASS AZZ BBW BDSM BTCH BUNG BUTT CACA CAWK CHAV CHUG CHUJ CNTS CNTZ CNUT CRAP CUCK CUM CUNN CUNT DAMM DAMN DETH DLCK DUPA DVDA DYKE EVL FACK FAEN FAG FCK FCUK FECK FEG FUCK FUK FUX FVCK FVK FXCK GAE GAYS GAYZ GEY GFY GHAY GHEY GUB GYP HAPA HEBE HEEB HELL HERP JAP JUGG KAWK KKK KLAN KRAP KUK KUM KUNT KWA KYKE LECH LEZ LSD MAMS MERD MUFF MUNT NADS NGGA NGGR NSFW NUDE PAKY PCP PERV PHUC PHUK PHUQ PTHC PUBE PUDD PULA PUSS PUSY PUTA RAPE RAPY RERE SCAG SCAT SEX SHAG SHAT SHAV SHYT SKAG SKWE SLAG SLUT SMEG SMUT SPAC SPAZ SQEH SQUA STFU SUCK SUKA TAFF TARD TEAT TEEZ TERD TUSH TWAT VAG VGRA WAB WANG WANK WETB WTF WUSS XKWE XTC XXX YANK YED YURY'.replaceAll(' ', '|'),
+);
+
 export function randomRoomCode(rng: () => number = Math.random): string {
-  let code = '';
-  for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
-    code += ROOM_ALPHABET[Math.min(ROOM_ALPHABET.length - 1, Math.floor(rng() * ROOM_ALPHABET.length))];
+  for (;;) {
+    let code = '';
+    for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
+      code += ROOM_ALPHABET[Math.min(ROOM_ALPHABET.length - 1, Math.floor(rng() * ROOM_ALPHABET.length))];
+    }
+    if (!UNFIT.test(code)) return code;
   }
-  return code;
 }
 
 export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
