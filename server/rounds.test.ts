@@ -186,11 +186,19 @@ describe('rounds kept', () => {
     for (const among of ['humans', 'real'] as const) expect(met('ada', among)).toEqual([]);
     expect(met('bob')).toEqual([against('slow', 1, 0, 0, -1 / 3), ...unmet.slice(1)]);
     expect(rounds.record('ada', 'bob').stats.bots).toEqual(both);
-    // As far back as the record goes: days, or the latest rounds with such a bot in them.
+    // As far back as the record goes: days, or for each level the latest rounds with a bot of it in them.
     expect(met('ada', 'all', '7d', now)).toEqual([both[0], ...unmet.slice(1)]);
     for (let n = 3; n < 12; n++) rounds.keep(round([hand(0, 'ada', 3), hand(1, null, 1, 'fast')], undefined, n), now - DAY);
     for (let n = 12; n < 24; n++) rounds.keep(round([hand(0, 'ada', 3), hand(1, 'bob', 1)], undefined, n), now);
-    expect(met('ada', 'all', '10r', now)).toEqual([both[0], against('medium'), against('fast', 9, 9, 0, 1), against('faster')]);
+    // Levels not met in all that while still have their own latest ten.
+    const fast = against('fast', 9, 9, 0, 1);
+    expect(met('ada', 'all', '10r', now)).toEqual([both[0], mixed[1], fast, mixed[3]]);
+    // Two bots of a level in a round are two matchups in one of the ten: nine such and the old one, then ten without it.
+    const twoMediums = (n: number): void => rounds.keep(round([hand(0, 'ada', 3), hand(1, null, 1, 'medium'), hand(2, null, 1, 'medium')], undefined, n), now);
+    for (let n = 24; n < 33; n++) twoMediums(n);
+    expect(met('ada', 'all', '10r', now)).toEqual([both[0], against('medium', 20, 19, 0, 0.675), fast, mixed[3]]);
+    twoMediums(33);
+    expect(met('ada', 'all', '10r', now)).toEqual([both[0], against('medium', 20, 20, 0, 0.75), fast, mixed[3]]);
   });
 
   it('keeps the round and every hand of it, or none of it', () => {

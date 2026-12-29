@@ -548,7 +548,8 @@ export interface Stats extends Wins {
 /**
  * How someone has done against the bots of one level, as against one person: every such bot in a round is a matchup of
  * its own, whoever else was in it. Over every round with a bot in it, as far back as the record goes (`RecordSpan`; the
- * latest so many are of those rounds), so the same whichever kind with bots in it the record is over.
+ * latest so many are of the rounds with a bot of this level, however long since), so the same whichever kind with bots in
+ * it the record is over.
  */
 export interface BotMatchups extends Results {
   level: BotLevel;
