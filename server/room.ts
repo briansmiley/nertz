@@ -1941,6 +1941,13 @@ export class Room {
       seat: () => at(by),
       bots: () => this.players.filter((p) => p.bot && this.state?.players.some((g) => g.seat === p.seat)).map((p) => p.seat!),
       watch: () => this.up(by, 'stood'),
+      dropBot: () => {
+        const player = this.table.findLast((p) => p.bot);
+        if (!player?.bot) return;
+        this.cancel(player.bot.timer);
+        player.bot = undefined;
+        player.conn = null;
+      },
       hostAway: (name) => {
         if (this.players.length >= MAX_MEMBERS) return;
         const id = this.ids++;

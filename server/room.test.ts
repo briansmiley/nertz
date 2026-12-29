@@ -146,6 +146,9 @@ describe('Room', () => {
       const away = open(screen, { away: true });
       expect([away.room.phase, away.view.seats.taken]).toEqual([phase, screen === 'full' ? MAX_PLAYERS : 3]);
       expect(away.view.players.filter((p) => p.isHost)).toMatchObject([{ name: 'Sam', connected: false }]);
+      // (On a sheet, one who played the round is away too.)
+      const scores = away.view.rounds.at(-1)?.scores ?? [];
+      expect(away.view.players.filter((p) => !p.connected && scores.some((s) => s.id === p.id))).toHaveLength(screen === 'sheet' ? 1 : 0);
     }
     expect(open('settings').room.game!.status.at).toBe('play');
     const scores = open('scores', { seated: 3 });
