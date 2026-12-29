@@ -15,7 +15,7 @@ import { go, ready } from './net';
 
 /** How long the word stays up once play is open. It lets every click through. */
 const WORD_MS = 650;
-/** How soon after the warning a press is still the same one (a double click, a held key): too soon to have read it. */
+/** How soon after what is there to press has changed a press is still the same one (a double click, a held key): too soon to have read it. */
 const SAME_PRESS_MS = 400;
 
 /** A Start the dealer has pressed while someone was not ready (the warning): when, and the ids of who it still waits on. */
@@ -149,6 +149,16 @@ export function Opening({ room, at, chat, onSeats }: { room: RoomView; at: { x: 
     else if (does === 'ask') setAsk({ at: now, on: late.map((p) => p.id) });
   };
 
+  // Saying ready, and taking it back, stand in the same place: the second tap of a double one (here, or on the sheet's
+  // Ready) is not let undo the first.
+  const amReady = !!me?.ready;
+  const turned = useRef(0);
+  useEffect(() => void (turned.current = Date.now()), [amReady]);
+  const sayReady = (on: boolean) => {
+    if (Date.now() - turned.current >= SAME_PRESS_MS) ready(on);
+  };
+  const forDealer = `Waiting for ${dealer?.name ?? 'the dealer'} to start`;
+
   // Where there is no room for the line over Start, Start and the names stand lower (`dropFor`): from the deal, not
   // when the line comes, so nothing jumps then. (The line is there unseen until it is wanted, to be measured.)
   const line = useRef<HTMLParagraphElement>(null);
@@ -191,13 +201,23 @@ export function Opening({ room, at, chat, onSeats }: { room: RoomView; at: { x: 
               {warned ? 'Start anyway' : 'Start'}
             </button>
           </>
-        ) : me ? (
-          <button type="button" className={`kickoff readyup${me.ready ? ' on' : ''}`} aria-pressed={!!me.ready} onClick={(e) => (ready(!me.ready), e.currentTarget.blur())}>
-            {me.ready ? 'Ready ✓' : 'Ready?'}
-            {me.ready && <small>Waiting for {dealer?.name ?? 'the dealer'} to start</small>}
+        ) : me && !amReady ? (
+          <button type="button" className="kickoff readyup" onClick={() => sayReady(true)}>
+            Ready?
           </button>
+        ) : me ? (
+          // Being ready is said, not shown as a button: the only thing to press names what pressing it does.
+          <p className="waitfor amready">
+            <span>
+              {forDealer}
+              <Dots />
+            </span>
+            <button type="button" className="unask" onClick={() => sayReady(false)}>
+              Cancel ready
+            </button>
+          </p>
         ) : (
-          <p className="waiting">Waiting for {dealer?.name ?? 'the dealer'} to start</p>
+          <p className="waiting">{forDealer}</p>
         )}
         {/* Everyone dealt in: colour and name; the dealer first, with the host's mark (nobody waits on them); the rest, three
             dots until they have said ready, then a tick; someone away, a plug pulled out (Start does not wait on them). Under them, how many have (`readyCount`).

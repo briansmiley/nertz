@@ -32,13 +32,6 @@
   animation: ready 1.2s ease-in-out infinite alternate;
 }
 
-.opening .kickoff small {
-  font: 600 13px/1.2 var(--ui);
-  letter-spacing: 0.03em;
-  text-transform: none;
-  opacity: 0.72;
-}
-
 .opening .kickoff:active {
   translate: 0 5px;
   box-shadow:
@@ -120,14 +113,13 @@
   animation: none;
 }
 
-/* Ready, in the middle where the dealer has Start: smaller than Start, and still once pressed. */
+/* Ready, in the middle where the dealer has Start: smaller than Start. */
 .opening .kickoff.readyup {
   padding: 13px 40px 12px;
   font-size: clamp(28px, 4.5vw, 46px);
 }
 
-/* Green: you are ready, or (the dealer's Start) everyone is. */
-.opening .kickoff.readyup.on,
+/* The dealer's Start, green: everyone is ready. */
 .opening .kickoff.all {
   color: var(--chalk);
   background: #2f8f5b;
@@ -135,10 +127,6 @@
     inset 0 0 0 3px var(--card),
     0 7px 0 #1f6440,
     0 16px 32px rgba(0, 0, 0, 0.45);
-}
-
-.opening .kickoff.readyup.on {
-  animation: none;
 }
 
 .opening .kickoff.all:active {
@@ -255,11 +243,6 @@
     font-size: 26px;
   }
 
-  .opening .kickoff.readyup small {
-    font-size: 11px;
-    white-space: nowrap;
-  }
-
   .opening .kickoff {
     padding: 12px 34px 11px;
     font-size: 34px;
@@ -335,7 +318,28 @@
   visibility: hidden;
 }
 
-/* The dealer takes the ask back: quiet chalk, not a second slab; tall enough for a thumb. */
+/* You are ready: the same line, in Ready's place and as tall, so the names under it stay put. A long name puts the
+   button under it on a phone. */
+.opening .waitfor.amready {
+  position: static;
+  translate: none;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+  min-height: calc(clamp(28px, 4.5vw, 46px) + 25px);
+  max-width: 94vw;
+  margin: 0;
+  white-space: normal;
+}
+
+@media (max-width: 560px) {
+  .opening .waitfor.amready {
+    min-height: 44px;
+    font-size: 15px;
+  }
+}
+
+/* The dealer takes the ask back, or anyone else their ready: quiet chalk, not a second slab; tall enough for a thumb. */
 .opening .unask {
   pointer-events: auto;
   min-height: 34px;
