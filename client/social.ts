@@ -6,7 +6,7 @@ import { hasSeat } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
 import { windowed } from '../server/limit';
 import type { LinesAt } from './fittings';
-import { current, onSocial, post, subscribe as onNet } from './net';
+import { current, onSignedOnLine, onSocial, post, subscribe as onNet } from './net';
 import { chatLine, voiceCame } from './sound';
 import { store } from './store';
 import { dropped as voiceDropped, leaveVoice, onSignal, seated, setIce, sync } from './voice';
@@ -164,6 +164,15 @@ onSocial((msg) => {
   } else {
     void onSignal(msg.from, msg.data);
   }
+});
+
+/** Who a new follower is told of to: whoever the line is signed in as. Nobody else in this window sees who follows them, nor follows them back as themselves. */
+let told: string | null | undefined;
+onSignedOnLine((as) => {
+  if (as === told) return; // (the line back, signed in as before)
+  told = as;
+  const { lines, unread, passing } = state.get();
+  set({ ...kept(lines.filter((l) => l.k !== 'followed'), unread), passing: passing.filter((p) => p.line.k !== 'followed') });
 });
 
 // The connection and the table come and go underneath us.

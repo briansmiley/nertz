@@ -251,7 +251,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const toldOf = windowed<string>(1, FOLLOWED_MS);
   /** Someone has begun to follow `account`: each of its sockets is told, in the words of its own list of followers (nothing of one it does not list). */
   const followed = (account: string, by: string): void => {
-    const to = [...signed.values()].filter((as) => as.account.id === account);
+    const to = [...signed.values()].filter((as) => as.account.id === account && stands(as.session));
     const them = to.length ? accounts?.people(account).find((p) => p.id === by) : undefined;
     const name = them?.name ?? them?.handle;
     if (!them || !name || !toldOf.take(`${by} ${account}`)) return;

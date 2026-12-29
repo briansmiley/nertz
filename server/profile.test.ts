@@ -985,7 +985,8 @@ describe('profile', () => {
     });
 
     it('tells the one followed, in every window at a table, once: not again for a follow that is no news, nor for one undone and done again', async () => {
-      fakeGoogle([ADA, BOB, CY]);
+      const dee: Googler = { sub: 'google-987', email: 'dee@example.com', name: 'Dee Dale' };
+      fakeGoogle([ADA, BOB, CY, dee]);
       const ada = await signedIn(ADA);
       const bob = await signedIn(BOB);
       const cy = await signedIn(CY);
@@ -1008,6 +1009,10 @@ describe('profile', () => {
       await cy.ask('/profile', { private: true }, { method: 'PUT' });
       await follow(cy, 'bob');
       expect(await heard(windows[0]!)).toEqual([...told, { t: 'followed', name: 'Cyrus', handle: null, following: true }]);
+      // Bob's signing in runs out (and the server has yet to look for any that have): nothing more is told there.
+      write('update session set expiresAt = ? where userId = (select id from user where email = ?)', new Date(Date.now() - 1000).toISOString(), BOB.email);
+      await follow(await signedIn(dee), 'bob');
+      expect(await heard(windows[0]!)).toHaveLength(2);
       for (const c of [...windows, other]) c.ws.close();
     });
 

@@ -225,6 +225,22 @@ describe('someone who follows you', () => {
     expect(t.passing().map(([line]) => line)).toEqual([a.id, 2]);
   });
 
+  it('is told to that account alone: gone once the window is signed in as another, or nobody, and not for a line back as the same', async () => {
+    const t = await atTable();
+    vi.useFakeTimers();
+    const as = (account: string | null) => FakeSocket.last!.deliver({ t: 'welcome', build: null, as: account });
+    as('ada');
+    const a = said('one');
+    t.hear([a]);
+    followed();
+    reopen();
+    as('ada');
+    FakeSocket.last!.deliver(table('ABCD'));
+    expect(t.shown()).toEqual([a.id, 2]);
+    as(null);
+    expect([t.shown(), t.state().unread, t.passing().map(([line]) => line)]).toEqual([[a.id], [a.id], [a.id]]);
+  });
+
   it('is not told where text chat is off', async () => {
     const t = await atTable();
     FakeSocket.last!.deliver(voices([], [], { text: false }));
