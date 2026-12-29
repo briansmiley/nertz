@@ -157,7 +157,7 @@ export function Opening({ room, at, chat, onSeats }: { room: RoomView; at: { x: 
   const sayReady = (on: boolean) => {
     if (Date.now() - turned.current >= SAME_PRESS_MS) ready(on);
   };
-  const forDealer = `Waiting for ${dealer?.name ?? 'the dealer'} to start`;
+  const dealerName = dealer?.name ?? 'the dealer';
 
   // Where there is no room for the line over Start, Start and the names stand lower (`dropFor`): from the deal, not
   // when the line comes, so nothing jumps then. (The line is there unseen until it is wanted, to be measured.)
@@ -209,7 +209,7 @@ export function Opening({ room, at, chat, onSeats }: { room: RoomView; at: { x: 
           // Being ready is said, not shown as a button: the only thing to press names what pressing it does.
           <p className="waitfor amready">
             <span>
-              {forDealer}
+              Waiting for <span className="who">{dealerName}</span> to start
               <Dots />
             </span>
             <button type="button" className="unask" onClick={() => sayReady(false)}>
@@ -217,7 +217,7 @@ export function Opening({ room, at, chat, onSeats }: { room: RoomView; at: { x: 
             </button>
           </p>
         ) : (
-          <p className="waiting">{forDealer}</p>
+          <p className="waiting">Waiting for {dealerName} to start</p>
         )}
         {/* Everyone dealt in: colour and name; the dealer first, with the host's mark (nobody waits on them); the rest, three
             dots until they have said ready, then a tick; someone away, a plug pulled out (Start does not wait on them). Under them, how many have (`readyCount`).

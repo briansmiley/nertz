@@ -318,18 +318,26 @@
   visibility: hidden;
 }
 
-/* You are ready: the same line, in Ready's place and as tall, so the names under it stay put. A long name puts the
-   button under it on a phone. */
+/* You are ready: the same line, in Ready's place and as tall, so the names under it stay put: always one
+   row, a long name cut short where there is no room for it. */
 .opening .waitfor.amready {
   position: static;
   translate: none;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px 12px;
   min-height: calc(clamp(28px, 4.5vw, 46px) + 25px);
   max-width: 94vw;
   margin: 0;
-  white-space: normal;
+}
+
+.opening .amready > span {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.opening .amready .who {
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
 }
 
 @media (max-width: 560px) {
