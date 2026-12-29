@@ -1,6 +1,6 @@
 /* The end of a round: the wash, the sorted piles and their labels,
    the table cleared for it on a phone, and the button to skip it.
-   Every duration here goes by --finale-time: the table's, below 1 when the end of a round plays fast (Finale.tsx `FAST`). */
+   Every duration here goes by --finale-time: the table's, one over the pace the end of a round plays at (Finale.tsx `USUAL`, `FAST`). */
 
 .wash {
   position: absolute;
