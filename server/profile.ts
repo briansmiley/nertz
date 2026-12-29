@@ -38,6 +38,8 @@ export interface ProfileKeeping {
   gone: (account: string) => void;
   /** Tells every table what an account now is: its page made private or not, its picture put up or taken down. */
   changed: (account: Account) => void;
+  /** Tells `account`, at whatever table they are, that `by` has just begun to follow them. */
+  followed: (account: string, by: string) => void;
   /** The listed table someone is at just now (server/index.ts), if any. */
   tableOf?: (account: string) => string | null;
   /** The key a browser subscribes to pings with (server/beacon.ts): null where none are sent to browsers. */
@@ -64,7 +66,7 @@ export function deviceIn(said: unknown): Device | null {
   return { endpoint, p256dh, auth };
 }
 
-export function profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, tableOf, pushKey }: ProfileKeeping) {
+export function profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, followed, tableOf, pushKey }: ProfileKeeping) {
   const { ours, who, still, session, body, nobody } = preamble({ accounts, home });
   const profile = (account: Account): Account => pushKey ? { ...account, bells: true } : account;
   /** The accounts a picture is being read or drawn for. */
@@ -153,7 +155,7 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     if (method === 'PUT' && !settingBell) {
       if (!them || (them.private && them.id !== me.id)) return json(res, 404, null);
       if (them.id === me.id) return json(res, 400, null);
-      accounts.follow(me.id, them.id, true);
+      if (accounts.follow(me.id, them.id, true)) followed(them.id, me.id);
     }
     if (method === 'DELETE' && them) accounts.follow(me.id, them.id, false);
     const undo = method === 'DELETE' && at?.startsWith('private/') ? at.slice('private/'.length) : undefined;

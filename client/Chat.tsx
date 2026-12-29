@@ -1,7 +1,7 @@
 // Chat and voice, in the top-left corner of every screen of a table. Nothing here is a panel over the table: what is
 // said is written on the cloth under the buttons, and "Chat" only adds a line to type in above it. The headset opens a
 // small slip for voice: who is there, and Join; once in, mute yourself and Leave.
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, useLayoutEffect } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, useLayoutEffect } from 'react';
 import { CHAT_MAX_LENGTH, type Named } from '../shared/chat';
 import { signed } from '../shared/numbers';
 import type { PlayerView, RoomView } from '../shared/types';
@@ -13,13 +13,14 @@ import { SaidWord, useHotkey } from './hotkey';
 import { hotkeyName, setPrefs, usePrefs } from './prefs';
 import { Eye, RobotBroken, Speaker } from './icons';
 import { AskKick } from './Host';
+import { FollowBack } from './Profile';
 import { AwayMark, seatless, SitControl, SEAT_STATUS } from './Seats';
 import { MicLevels } from './MicLevels';
 import { fitting, LINE, type LinesAt } from './fittings';
 import { useCovered } from './Menu';
 import { shapeOf } from './layout';
 import { useNet } from './net';
-import { mayVoice, PASSING_MS, readPassing, say, setOpen, tooFast, useSocial, type Heard, type Open, type SocialState } from './social';
+import { mayVoice, PASSING_MS, readLine, readPassing, say, setOpen, tooFast, useSocial, type Heard, type Open, type SocialState } from './social';
 import { useWindow } from './viewport';
 import { joinVoice, leaveVoice, toggleMuted, useVoice } from './voice';
 
@@ -29,7 +30,7 @@ const SLOW_MS = 2000;
 /** The colour a name is written in: that of the seat its player has now. Someone watching (or gone) has no seat and no colour: the colour of the words. */
 type Colour = (who: number) => string | undefined;
 
-/** One line: a name in its colour and what was said; or who came or went; or how a round went. */
+/** One line: a name in its colour and what was said; or who came or went, or follows you now; or how a round went. */
 function Line({ line, colour }: { line: Heard; colour: Colour }) {
   const named = (n: Named) => <b style={{ color: colour(n.who) }}>{n.name}</b>;
   /** "A", "A and B", "A, B and C". */
@@ -52,6 +53,16 @@ function Line({ line, colour }: { line: Heard; colour: Colour }) {
       <em className="notice">
         {all(line.by)} {line.on ? 'joined' : 'left'} {line.to === 'voice' ? 'voice' : 'the table'}
       </em>
+    );
+  }
+  if (line.k === 'followed') {
+    return (
+      <>
+        <em className="notice">
+          <b style={{ color: line.who === undefined ? undefined : colour(line.who) }}>{line.name}</b> follows you
+        </em>
+        {line.handle && <FollowBack handle={line.handle} following={line.following} />}
+      </>
     );
   }
   // Everyone who got Nertz is named first; then whoever scored most in the round wins it (as the table says at its
@@ -83,7 +94,7 @@ const within = (at: LinesAt['still'] | undefined): CSSProperties | undefined => 
 /**
  * What has just been said, under the buttons while you are not typing: plain words over the table, gone again after a
  * while. The newest that fit the room they have, each cut short after two rows (or one, where there is no room for more). Only the words take the pointer: a tap
- * on one reads them all and sends them away, and on one cut short opens the chat, where it is whole. `covered`: a slip
+ * on one reads them all and sends them away, and on one cut short opens the chat, where it is whole (a button on one does only what it says). `covered`: a slip
  * or a sheet is over the table, and the lines are hidden under it, not taken away, so each fades on its own clock.
  */
 function Passing({ lines, colour, space, covered }: { lines: SocialState['passing']; colour: Colour; space: LinesAt | null; covered: boolean }) {
@@ -109,10 +120,15 @@ function Passing({ lines, colour, space, covered }: { lines: SocialState['passin
     return () => clearTimeout(t);
   }, [next, lines]);
   if (!shown.length) return null;
+  const tap = (e: MouseEvent<HTMLElement>, id: number) => {
+    if ((e.target as HTMLElement).closest('button')) return readLine(id);
+    if ([e.currentTarget, ...e.currentTarget.children].some((el) => el.scrollHeight > el.clientHeight + 2 && el.clientHeight > 0)) setOpen('chat');
+    else readPassing();
+  };
   return (
     <ol className={covered ? 'passing covered' : 'passing'} aria-live="polite" ref={list}>
       {shown.map(({ line }, i) => (
-        <li key={line.id} className={i < out ? 'out' : undefined} onClick={(e) => (e.currentTarget.scrollHeight > e.currentTarget.clientHeight + 2 ? setOpen('chat') : readPassing())}>
+        <li key={line.id} className={i < out ? 'out' : undefined} onClick={(e) => tap(e, line.id)}>
           <Line line={line} colour={colour} />
         </li>
       ))}

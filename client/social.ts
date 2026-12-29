@@ -16,8 +16,10 @@ export type Open = 'chat' | 'voice' | 'watchers' | null;
 
 /** Some of the others came to the table or went from it, or joined its voice chat or left it: seen by this window itself (`look`), and never sent. */
 export type Coming = { k: 'coming'; by: Named[]; to: 'table' | 'voice'; on: boolean };
+/** Someone has begun to follow you: told to you alone (`SocialServerMsg`). `who`: which player at the table they are, if they are at it and their page is not private. */
+export type Followed = { k: 'followed'; name: string; handle: string | null; following: boolean; who?: number };
 /** A line as this window has it, numbered as it came. */
-export type Heard = (ChatLine | Coming) & { id: number };
+export type Heard = (ChatLine | Coming | Followed) & { id: number };
 
 export interface SocialState extends SocialSettings {
   /** The last `LINES_KEPT` lines said while this window was at the table. They are kept here alone: a page loaded again has none. */
@@ -26,7 +28,7 @@ export interface SocialState extends SocialSettings {
   /** Those whose place in voice the server holds while their connection is away (shared/chat.ts, `held`). */
   voiceHeld: readonly VoiceMember[];
   /**
-   * Those of `lines` from other people (their ids) that arrived while the chat was not open. Opening it keeps them, each with
+   * Those of `lines` from other people (their ids; a new follower's is one) that arrived while the chat was not open. Opening it keeps them, each with
    * a red mark among the lines, until it is closed again; lines that come while it is open are seen as they come. A
    * tap on a line passing over the table lets them go as well (`readPassing`).
    */
@@ -154,6 +156,11 @@ onSocial((msg) => {
     if (current().status === 'online') (barred(), sync(msg.inVoice), look());
   } else if (msg.t === 'outOfVoice') {
     outOfVoice(); // the host's switches keep us out, or somebody else is signed in here: the microphone is released at once
+  } else if (msg.t === 'followed') {
+    const { t: _, ...by } = msg;
+    const who = by.handle === null ? undefined : current().room?.players.find((p) => p.handle === by.handle)?.id;
+    // Unread till seen, so that it is found in the chat where no lines pass over the table (`Prefs.chatOver`). With text chat off there is nowhere to read it: their list of followers has it.
+    if (state.get().text) add({ k: 'followed', ...by, ...(who !== undefined && { who }), id: ++heard }, true);
   } else {
     void onSignal(msg.from, msg.data);
   }
@@ -228,6 +235,8 @@ export const setSocial = (change: Partial<SocialSettings>): void => void post({ 
 export const setOpen = (open: Open): void => set({ open, unread: state.get().open === 'chat' && open !== 'chat' ? [] : state.get().unread });
 /** A line passing over the table is tapped: nothing is unread any more (whether or not it is still passing), and the lines over the table leave it at once. */
 export const readPassing = (): void => set({ unread: [], passing: [] });
+/** One line is seen, the rest left as they are: the button on it is pressed. */
+export const readLine = (id: number): void => set({ unread: state.get().unread.filter((u) => u !== id) });
 
 /** The room the table in this window leaves the chat's lines (Table.tsx), or null: none shown. */
 export function setSpace(space: LinesAt | null): void {

@@ -196,6 +196,43 @@ describe('the lines unread', () => {
   });
 });
 
+describe('someone who follows you', () => {
+  const followed = (more: object = {}) => FakeSocket.last!.deliver({ t: 'followed', name: 'Bo', handle: 'bo', following: false, ...more });
+
+  it('is told in a line, over the table and unread, as the player they are if they are at it', async () => {
+    const t = await atTable();
+    vi.setSystemTime(1000);
+    followed();
+    const line = { k: 'followed', name: 'Bo', handle: 'bo', following: false, id: 1 };
+    expect(t.state().lines).toEqual([line]);
+    expect(t.passing()).toEqual([[1, 1000]]);
+    expect(t.state().unread).toEqual([1]);
+
+    const base = table('ABCD');
+    FakeSocket.last!.deliver({ ...base, rev: 1, room: { ...base.room, players: base.room.players.map((p) => (p.id === 1 ? { ...p, handle: 'bo' } : p)) } });
+    followed();
+    followed({ name: 'Cy', handle: null }); // (a private page: nothing says which of them it is)
+    expect(t.state().lines.slice(1)).toEqual([{ ...line, who: 1, id: 2 }, { ...line, name: 'Cy', handle: null, id: 3 }]);
+  });
+
+  it('is seen, and the other lines not, when the button on it is pressed', async () => {
+    const t = await atTable();
+    const a = said('one');
+    t.hear([a]);
+    followed();
+    t.readLine(2);
+    expect(t.state().unread).toEqual([a.id]);
+    expect(t.passing().map(([line]) => line)).toEqual([a.id, 2]);
+  });
+
+  it('is not told where text chat is off', async () => {
+    const t = await atTable();
+    FakeSocket.last!.deliver(voices([], [], { text: false }));
+    followed();
+    expect(t.state().lines).toEqual([]);
+  });
+});
+
 describe('the lines kept', () => {
   it('are the last few, and none that has gone is unread', async () => {
     const t = await atTable();

@@ -752,6 +752,55 @@
   opacity: 0.85;
 }
 
+/* The notice that someone follows you, with its button: beside the words, which are cut short before it is. Never higher
+   than two rows of words, the most any line is, nor than one where there is room for no more. */
+.passing li:has(> .follow-back) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 3px;
+}
+
+.passing li.new:has(> .follow-back)::before {
+  flex: none;
+  margin-right: -4px;
+}
+
+.passing:not(.still) li > .notice:not(:only-child) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--rows, 2);
+  overflow: hidden;
+}
+
+.passing .follow-back {
+  flex: none;
+  color: var(--chalk);
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 19px;
+  text-shadow: none;
+}
+
+.passing span.follow-back {
+  padding: 0 8px 0 0;
+  opacity: 0.85;
+}
+
+.chat .passing button.follow-back {
+  padding: 0 10px;
+  border: 0;
+  color: var(--ink);
+  background: var(--marigold);
+}
+
+/* Under a finger it is as high as the line may be. */
+@media (pointer: coarse) {
+  .passing button.follow-back {
+    min-height: calc(var(--rows, 2) * 19.5px);
+  }
+}
+
 /* The door by a name in the people list: the row's own gap is the space between them. */
 .voice-slip li .gone {
   margin-left: 0;

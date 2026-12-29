@@ -1956,6 +1956,7 @@ export class Room {
       go: () => this.go(by),
       pause: () => this.pause(by, true),
       later: (ms, fn) => void this.later(ms, fn),
+      followed: (name, handle) => by.conn?.send({ t: 'followed', name, handle, following: false }),
       changed: () => this.changed(),
       hurry: () => {
         const timer = this.roundTimer;
