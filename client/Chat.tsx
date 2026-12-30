@@ -30,7 +30,7 @@ const SLOW_MS = 2000;
 /** The colour a name is written in: that of the seat its player has now. Someone watching (or gone) has no seat and no colour: the colour of the words. */
 type Colour = (who: number) => string | undefined;
 
-/** One line: a name in its colour and what was said; or who came or went, or follows you now; or how a round went. */
+/** One line: a name in its colour and what was said; or who came or went, or followed you; or how a round went. */
 function Line({ line, colour }: { line: Heard; colour: Colour }) {
   const named = (n: Named) => <b style={{ color: colour(n.who) }}>{n.name}</b>;
   /** "A", "A and B", "A, B and C". */
@@ -59,7 +59,7 @@ function Line({ line, colour }: { line: Heard; colour: Colour }) {
     return (
       <>
         <em className="notice">
-          <b style={{ color: line.who === undefined ? undefined : colour(line.who) }}>{line.name}</b> follows you
+          <b style={{ color: line.who === undefined ? undefined : colour(line.who) }}>{line.name}</b> followed you
         </em>
         {line.handle && <FollowBack handle={line.handle} following={line.following} />}
       </>
