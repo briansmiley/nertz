@@ -206,16 +206,19 @@ export function Opening({ room, at, chat, onSeats }: { room: RoomView; at: { x: 
             Ready?
           </button>
         ) : me ? (
-          // Being ready is said, not shown as a button: the only thing to press names what pressing it does.
-          <p className="waitfor amready">
-            <span>
-              Waiting for <span className="who">{dealerName}</span> to start
-              <Dots />
-            </span>
-            <button type="button" className="unask" onClick={() => sayReady(false)}>
-              Cancel ready
-            </button>
-          </p>
+          // Being ready is lettering, nothing that looks pressable: the only thing to press names what pressing it does.
+          <div className="amready">
+            <b>Ready ✓</b>
+            <p>
+              <span>
+                Waiting for <span className="who">{dealerName}</span> to start
+                <Dots />
+              </span>
+              <button type="button" className="unready" onClick={() => sayReady(false)}>
+                Cancel ready
+              </button>
+            </p>
+          </div>
         ) : (
           <p className="waiting">Waiting for {dealerName} to start</p>
         )}
