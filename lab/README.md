@@ -51,6 +51,34 @@ How big cards come out in various windows, for the table in the README's "The ta
 
 Status: live
 
+## stats
+
+Numbers about how the game is played that are worth having now and then, but not worth a place in it. Asked of the prod
+database over `fly ssh`, which is opened read-only. What comes back has people's names in it, and this repo is public:
+keep results out of it.
+
+```sh
+lab/stats/run hours            # everyone with an hour or more
+lab/stats/run hours --signal   # the same as a plain list, to paste into a chat
+lab/stats/run codes            # every table code that has come up (--who: and who played there)
+lab/stats/run codes | tr -d '\r' | grep -xiFf /usr/share/dict/words   # those that are words
+```
+
+`LAB_APP=nertz-staging` asks another app, `LAB_DB=data/nertz.db` a file here. A new stat is a `lab/stats/<name>.cjs`,
+with `db`, `flag(name, default)` and `has(name)` there to use.
+
+Of `hours`: rounds less than 10 minutes apart (the end of one to the start of the next) are one session, counted from
+its first round's start to its last one's end, and `online` is the sum of those. `in rounds` is the rounds alone, `between %` the
+share of online that is not in them, `avg gap s` the time between two rounds of a session. `offline` is rounds played
+offline, without the breaks between them, and `total` is it and `online` together. The lobby, watching, and rounds never
+finished are not counted. A guest counts with the account of the same name, and so do two accounts of one name: a guess,
+for these numbers only. `--split` keeps them apart; `--gap 5` (minutes), `--min 0` (hours) and `--since 2026-12-01` too.
+
+The record starts on 2026-11-20 (the game on 2026-11-10), and lacks some rounds with a "faster" bot from 2026-12-13 to
+12-15, which the database refused.
+
+Status: live
+
 ## Drops
 
 Why a card did not land where it was let go (SMI-676). The game as `npm run dev` serves it, but for client/hand.ts,

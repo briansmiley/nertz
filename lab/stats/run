@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Runs one of the lab's stats against the prod database, which it opens read-only: lab/stats/run <stat> [--flags]
+# LAB_APP=nertz-staging asks another app; LAB_DB=data/nertz.db asks a file here.
+set -euo pipefail
+cd "$(dirname "$0")"
+stat=${1:-}
+[[ $stat =~ ^[a-z-]+$ && -f $stat.cjs ]] || { echo "stats: $(ls -- *.cjs | sed 's/\.cjs$//' | tr '\n' ' ')" >&2; exit 1; }
+shift
+db=/data/nertz.db
+[[ -z ${LAB_DB:-} ]] || db=$(cd "$OLDPWD" && realpath "$LAB_DB")
+code=$(node -e '
+  const [file, db, ...args] = process.argv.slice(1);
+  const head = `const db = new (require("node:sqlite").DatabaseSync)(${JSON.stringify(db)}, { readOnly: true });
+    const args = ${JSON.stringify(args)};
+    const flag = (name, or) => { const i = args.indexOf("--" + name); return i < 0 ? or : args[i + 1]; };
+    const has = (name) => args.includes("--" + name);\n`;
+  process.stdout.write(Buffer.from(head + require("fs").readFileSync(file, "utf8")).toString("base64"));
+' -- "$stat.cjs" "$db" "$@")
+js="eval(Buffer.from('$code','base64').toString())"
+if [[ -n ${LAB_DB:-} ]]; then node -e "$js"; else fly ssh console -q -a "${LAB_APP:-nertz}" -C "node -e \"$js\""; fi
