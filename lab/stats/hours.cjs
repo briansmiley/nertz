@@ -36,7 +36,7 @@ for (const h of hands) {
 const hours = (ms) => (ms / 3_600_000).toFixed(1);
 const total = (p) => p.session + p.offline;
 const listed = [...people.values()].filter((p) => total(p) >= least * 3_600_000).sort((a, b) => total(b) - total(a));
-if (has('signal')) {
+if (has('list')) {
   listed.forEach((p, i) => console.log(`${['🥇', '🥈', '🥉'][i] ?? `${i + 1}.`} ${p.name} – ${hours(total(p))}`));
 } else {
   console.table(

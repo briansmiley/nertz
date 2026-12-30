@@ -59,7 +59,7 @@ keep results out of it.
 
 ```sh
 lab/stats/run hours            # everyone with an hour or more
-lab/stats/run hours --signal   # the same as a plain list, to paste into a chat
+lab/stats/run hours --list     # the same as a plain list, not a table
 lab/stats/run codes            # every table code that has come up (--who: and who played there)
 lab/stats/run codes | tr -d '\r' | grep -xiFf /usr/share/dict/words   # those that are words
 ```
