@@ -32,13 +32,6 @@
   animation: ready 1.2s ease-in-out infinite alternate;
 }
 
-.opening .kickoff small {
-  font: 600 13px/1.2 var(--ui);
-  letter-spacing: 0.03em;
-  text-transform: none;
-  opacity: 0.72;
-}
-
 .opening .kickoff:active {
   translate: 0 5px;
   box-shadow:
@@ -120,14 +113,13 @@
   animation: none;
 }
 
-/* Ready, in the middle where the dealer has Start: smaller than Start, and still once pressed. */
+/* Ready, in the middle where the dealer has Start: smaller than Start. */
 .opening .kickoff.readyup {
   padding: 13px 40px 12px;
   font-size: clamp(28px, 4.5vw, 46px);
 }
 
-/* Green: you are ready, or (the dealer's Start) everyone is. */
-.opening .kickoff.readyup.on,
+/* The dealer's Start, green: everyone is ready. */
 .opening .kickoff.all {
   color: var(--chalk);
   background: #2f8f5b;
@@ -135,10 +127,6 @@
     inset 0 0 0 3px var(--card),
     0 7px 0 #1f6440,
     0 16px 32px rgba(0, 0, 0, 0.45);
-}
-
-.opening .kickoff.readyup.on {
-  animation: none;
 }
 
 .opening .kickoff.all:active {
@@ -255,11 +243,6 @@
     font-size: 26px;
   }
 
-  .opening .kickoff.readyup small {
-    font-size: 11px;
-    white-space: nowrap;
-  }
-
   .opening .kickoff {
     padding: 12px 34px 11px;
     font-size: 34px;
@@ -335,6 +318,85 @@
   visibility: hidden;
 }
 
+/* You are ready: the word, and under it who it waits for, in Ready?'s place and exactly as tall, so the names under it
+   stay put (what is taller goes up, over bare felt). The line is always one row, a long name cut short. */
+.opening .amready {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  height: calc(clamp(28px, 4.5vw, 46px) + 25px);
+  max-width: 94vw;
+  white-space: nowrap;
+  color: var(--chalk);
+  text-shadow: 0 1px 3px rgba(4, 18, 22, 0.9);
+}
+
+.opening .amready > b {
+  font: 400 clamp(34px, 5vw, 54px) / 1 var(--display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #6fe0a0;
+}
+
+.opening .amready > p {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  max-width: 100%;
+  margin: 0;
+  font: 700 clamp(15px, 1.8vw, 20px) / 1.15 var(--ui);
+}
+
+.opening .amready p > span {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.opening .amready .who {
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+}
+
+/* Taking a ready back: an underlined word, its thumb-sized target taking no room. */
+.opening .unready {
+  pointer-events: auto;
+  flex: none;
+  margin: -13px -8px;
+  padding: 13px 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-shadow: inherit;
+  color: var(--marigold);
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.22em;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .opening .unready:hover {
+    text-decoration-thickness: 2.5px;
+  }
+}
+
+@media (max-width: 560px) {
+  .opening .amready {
+    height: 44px;
+  }
+
+  .opening .amready > b {
+    font-size: 30px;
+  }
+
+  .opening .amready > p {
+    font-size: 15px;
+  }
+}
+
 /* The dealer takes the ask back: quiet chalk, not a second slab; tall enough for a thumb. */
 .opening .unask {
   pointer-events: auto;
@@ -401,7 +463,8 @@
 }
 
 .opening .roster.dealer[role='button']:focus-visible,
-.opening .unask:focus-visible {
+.opening .unask:focus-visible,
+.opening .unready:focus-visible {
   outline: 2px solid var(--chalk);
   outline-offset: 2px;
 }
