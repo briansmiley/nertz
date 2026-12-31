@@ -5,7 +5,7 @@
 // plays any other. The table is this line's alone, and gone with it: nobody else can come to it, and nothing of it is
 // kept but its rounds. Its one person is whoever was last signed in here (client/who.ts), by their name, and is whoever
 // that is from the moment it changes, in whichever window: the round goes to the record of whoever holds the hand as it
-// ends, once they are back (client/record.ts), unless the settings say not to (`Prefs.saveStats`, as each round ends).
+// ends, or to the server as a guest's, once they are back (client/record.ts), unless the settings say not to (`Prefs.saveStats`, as each round ends).
 import { Room, type Conn, type RoomOptions, type SignedAs } from '../server/room';
 import { guard } from '../server/guard';
 import { seatAt, type Tables } from '../server/seat';
@@ -29,7 +29,8 @@ export const local: Dial = (heard) => {
     testing: () => import.meta.env.DEV,
     hearMs: HEAR_MS, // (a bot's call is heard here as any call is)
     record: (round) => {
-      if (getPrefs().saveStats) void keep(round, round.hands.find((h) => !h.bot)?.account ?? null); // (a round nobody played is nobody's)
+      const yours = round.hands.find((h) => !h.bot); // (none: a round you did not play, which is not kept)
+      if (yours && getPrefs().saveStats) void keep(round, yours.account);
     },
   };
   /** The one table there is here, once it is opened. */

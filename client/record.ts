@@ -1,11 +1,12 @@
 // Rounds played offline, on their way to the record of whoever played them (`POST /stats`, server/stats.ts). A window
 // playing offline asks nothing of the server, so it cannot know who is signed in: its hand is whoever's was last (client/who.ts,
-// remembered by this browser until the server says nobody is). Its rounds are kept for that account, in localStorage
-// (client/local.ts keeps them, if the settings say Save stats), and sent as soon as there is a network to send them on,
+// remembered by this browser until the server says nobody is), or a guest's. Its rounds are kept for that account, or as a
+// guest's, in localStorage (client/local.ts keeps them, if the settings say Save stats), and sent as soon as there is a network to send them on,
 // the window still playing offline or not: as each is kept, when the page loads, when the network comes back, as the
 // server says who is signed in, and a minute after a try the server put off. Whose they are is the server's to say: sent
 // for the account remembered while it is not known who is signed in, one the server will not take for whoever is signed
-// in there (nobody, or someone else) waits for its own account.
+// in there (nobody, or someone else) waits for its own account. A guest's is sent as nobody's, whoever is signed in by
+// then: whose a round is was settled as it was kept.
 //
 // As for feedback (client/outbox.ts), what is kept is every window's of this browser, and goes once (client/queue.ts);
 // the server keeps a round sent twice once besides.
@@ -14,10 +15,10 @@ import { STATS_PATH } from '../shared/paths';
 import { newId, queue, send as sent } from './queue';
 import { onWho, remembered, shown } from './who';
 
-/** A round as it is kept: an id of its own, whose it is, and when it was played. */
+/** A round as it is kept: an id of its own, whose it is (null: a guest's), and when it was played. */
 export interface Waiting {
   id: string;
-  account: string;
+  account: string | null;
   at: number;
   round: RoundRecord;
 }
@@ -30,12 +31,11 @@ const PATIENCE_MS = 60_000;
 const AGAIN_MS = 60_000;
 
 /**
- * A round played offline, kept for `account`, who holds its hand (client/local.ts): for nobody, if nobody does. Where the
+ * A round played offline, kept for `account`, who holds its hand (client/local.ts): null for a guest. Where the
  * browser has no room for every round kept with its log, the oldest log there is gives way, and the next, until there is:
  * a round itself never does.
  */
 export async function keep(round: RoundRecord, account: string | null, at = Date.now()): Promise<void> {
-  if (!account) return;
   const mine: Waiting = { id: newId(), account, at, round };
   await change((kept, bare) => {
     const all = [...kept.slice(-(MOST - 1)), mine];
@@ -63,13 +63,15 @@ const send = (round: Waiting): Promise<Answer> =>
       return res.status >= 400 && res.status < 500 && res.status !== 429 ? 'refused' : { again: true };
     },
     (worth) => ({ again: worth }),
-    round.account,
+    round.account ?? undefined,
   );
 
 /** Whose rounds go: whoever the server says is signed in; while it has not said (a window playing offline never asks), whoever is remembered, nobody if it said nobody. */
 const sending = (): string | undefined => shown() ?? remembered()?.id;
-/** What is kept for whoever is signed in is sent, the oldest first, until one does not get there (it and the rest wait for next time). One the server refuses for good is dropped. */
-const { change, settle, again, flush } = queue<Waiting>(KEY, AGAIN_MS, (all) => all.find((r) => r.account === sending()), async (round) => {
+/** Guests' first, which wait for nobody: one waiting for its account ends a flush. */
+const next = (all: Waiting[]): Waiting | undefined => all.find((r) => r.account === null) ?? all.find((r) => r.account === sending());
+/** What is kept for a guest, then for whoever is signed in, is sent, the oldest first, until one does not get there (it and the rest wait for next time). One the server refuses for good is dropped. */
+const { change, settle, again, flush } = queue<Waiting>(KEY, AGAIN_MS, next, async (round) => {
   const answer = await send(round);
   if (answer === 'theirs') return false;
   if (typeof answer === 'object') {

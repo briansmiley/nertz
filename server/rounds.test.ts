@@ -1075,11 +1075,12 @@ describe('over the wire', () => {
     const played: RoundRecord = { game: sitting, code: room.code, number: 2, end: { by: 'jam' }, ms: 60_000, hands: [hand(0, null, 12), hand(1, null, -4, 'slow')], snipes: [], reshuffles: 0 };
     expect((await ada.ask('/stats', { id: 'ab'.repeat(12), account: adas, at: Date.now(), round: played })).status).toBe(200);
     expect((await bob.ask('/stats', { id: 'cd'.repeat(12), account: bobs, at: Date.now(), round: played })).status).toBe(200);
+    expect((await ada.ask('/stats', { id: 'ef'.repeat(12), account: null, at: Date.now(), round: played }, { as: null })).status).toBe(200); // (a guest's)
     const games = rows(join(dir, 'nertz.db'), 'round').map((r) => r.game);
     expect(games[0]).toBe(sitting);
     // (Each kept apart, under an id drawn for it: it says nothing of whose it is.)
     for (const game of games.slice(1)) expect(game).toMatch(/^[0-9a-f]{32}$/);
-    expect(games[1]).not.toBe(games[2]);
+    expect(new Set(games).size).toBe(4);
     a.ws.terminate();
     g.ws.terminate();
   });
@@ -1135,6 +1136,73 @@ describe('over the wire', () => {
     expect(header).toMatchObject({ size: 6, seats: [{ seat: 0, account: me, bot: null }, ...[1, 2, 3, 4, 5].map((seat) => ({ seat, account: null, bot: 'medium' }))] });
     expect(header.dealt).toEqual(played.log!.dealt);
     expect(JSON.parse(log!.events as string)).toEqual(played.log!.events);
+  });
+
+  it("a round a guest played offline is kept once, as a guest's, whoever is signed in where it is sent from: with its time, name, bots and log, in the history and the usage", async () => {
+    const admins = await startServer({ port: 0, dist: '/nonexistent', data: join(dir, 'admins.db'), accounts: { ...ACCOUNTS, admins: [ADA.email] } });
+    try {
+      const [ada, guest] = [new Browser(admins.port), new Browser(admins.port)];
+      await ada.signIn(ADA);
+      const me = ((await (await ada.ask('/profile')).json()) as Account).id;
+      const played = playedOffline();
+      const at = Date.now() - 60_000;
+      // (The browser says the person's hand is an account's: it is a guest's all the same.)
+      const sent = (n: number) => ({ id: n.toString(16).padStart(24, '0'), account: null, at: at + n, round: { ...played, number: n, hands: played.hands.map((h) => (h.bot ? h : { ...h, account: me })), log: { ...played.log, seats: played.log!.seats.map((s) => (s.bot ? s : { ...s, account: me })) } } });
+      // Signed in since, and then again by nobody (the answer lost on the way, say); and at an address of the game's that nobody can sign in at.
+      expect((await ada.ask('/stats', sent(1), { as: null })).status).toBe(200);
+      expect(await (await guest.ask('/stats', sent(1))).json()).toEqual({ ok: true });
+      expect((await guest.ask('/stats', sent(2), { origin: 'https://nertz.fly.dev' })).status).toBe(200);
+      expect(await (await ada.ask('/stats')).json()).toMatchObject({ rounds: 0 });
+      expect(await (await ada.ask('/logs')).text()).toBe('');
+
+      type Line = { at: number; number: number; game: string; hands: RoundRecord['hands']; log: RoundLog };
+      const lines = (await (await ada.ask('/logs/everyone')).text()).trim().split('\n').map((l) => JSON.parse(l) as Line);
+      expect(lines.map((l) => [l.at, l.number])).toEqual([[at + 1, 1], [at + 2, 2]]);
+      expect(lines[0]!.game).toMatch(/^[0-9a-f]{32}$/);
+      expect(lines[1]!.game).toBe(lines[0]!.game);
+      const inOrder = [...played.hands].sort((a, b) => a.seat - b.seat);
+      expect(inOrder.find((h) => !h.bot)).toMatchObject({ name: 'Ada' });
+      for (const { hands, log } of lines) {
+        expect(hands.map((h) => [h.name, h.account, h.bot, h.delta])).toEqual(inOrder.map((h) => [h.name, null, h.bot, h.delta]));
+        expect(log.seats).toEqual([{ seat: 0, account: null, bot: null }, ...[1, 2, 3, 4, 5].map((seat) => ({ seat, account: null, bot: 'medium' }))]);
+        expect(log.events).toEqual(played.log!.events);
+      }
+      const usage = (await (await ada.ask('/usage?total')).json()) as Usage;
+      expect(usage.total).toMatchObject({ games: 1, rounds: 2, players: 0, guests: 2 });
+      expect(usage.games).toHaveLength(1);
+      expect(usage.games[0]).toMatchObject({ game: lines[0]!.game, rounds: 2 });
+      expect(usage.games[0]!.players.filter((p) => p.as !== 'bot')).toEqual([{ name: 'Ada', as: 'guest' }]);
+    } finally {
+      await admins.close();
+    }
+  });
+
+  it("a guest's round is refused where it is not said to be one, is not JSON, or holds together no better than anyone's; and one address sends so many in a minute", async () => {
+    const ada = new Browser(server.port);
+    await ada.signIn(ADA);
+    const me = ((await (await ada.ask('/profile')).json()) as Account).id;
+    const played: RoundRecord = { game: 'sitting', code: 'ABCD', number: 1, end: { by: 'jam' }, ms: 60_000, hands: [hand(0, null, 12), hand(1, null, -4, 'slow')], snipes: [], reshuffles: 0 };
+    const round = (n: number, more = {}): object => ({ id: n.toString(16).padStart(24, '0'), account: null, at: Date.now(), round: { ...played, number: n + 1 }, ...more });
+    const send = async (from: string, body: object, type = 'application/json'): Promise<number> =>
+      (await fetch(`http://localhost:${server.port}/stats`, { method: 'POST', headers: { 'fly-client-ip': from, 'content-type': type }, body: JSON.stringify(body) })).status;
+    expect(await send('192.0.2.1', round(0), 'text/plain')).toBe(415);
+    expect((await ada.ask('/stats', round(0, { account: me }), { as: null })).status).toBe(401);
+    expect((await ada.ask('/stats', round(0))).status).toBe(400); // (said to be ada's, and nobody's)
+    expect(await send('192.0.2.1', round(0, { round: { ...played, hands: [hand(0, null, 12), hand(1, null, -4)] } }))).toBe(400);
+    expect(rows(join(dir, 'nertz.db'), 'round')).toEqual([]);
+    const now = vi.spyOn(Date, 'now');
+    const at = Date.now();
+    now.mockReturnValue(at);
+    try {
+      for (let n = 0; n < 60; n++) expect(await send('192.0.2.2', round(n))).toBe(200);
+      expect(await send('192.0.2.2', round(60))).toBe(429);
+      expect(await send('192.0.2.3', round(61))).toBe(200);
+      expect((await ada.ask('/stats', round(62, { account: me }))).status).toBe(200);
+      now.mockReturnValue(at + 60_000);
+      expect(await send('192.0.2.2', round(60))).toBe(200);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('a round queued in a browser from before cards were named is kept without its log', async () => {
@@ -1234,7 +1302,7 @@ describe('over the wire', () => {
     const id = async (b: Browser): Promise<string> => ((await (await b.ask('/profile')).json()) as Account).id;
     const [adas, bobs] = [await id(ada), await id(bob)];
     // (More than is ever read: nobody signed in is told so, not that it was too big.)
-    expect((await guest.ask('/stats', { pad: 'x'.repeat(4_100_000) })).status).toBe(401);
+    expect((await guest.ask('/stats', { pad: 'x'.repeat(4_100_000) }, { as: adas })).status).toBe(401);
     expect((await ada.ask('/stats', { pad: 'x'.repeat(4_100_000) })).status).toBe(413);
     const played: RoundRecord = { game: 'sitting', code: 'ABCD', number: 1, end: { by: 'jam' }, ms: 60_000, hands: [hand(0, null, 12), hand(1, null, -4, 'slow')], snipes: [], reshuffles: 0 };
     const send = (b: Browser, account: string, n: number, more = {}): Promise<Response> => b.ask('/stats', { id: n.toString(16).padStart(24, '0'), account, at: Date.now(), round: { ...played, number: n + 1 }, ...more });
