@@ -218,7 +218,7 @@
   text-align: right;
 }
 
-/* A line of someone no longer at the table (they stood up since the round, or left): the whole of it faint, the name
+/* A line of someone away or gone (stood up since the round, or left): the whole of it faint, the name
    slanted like the note of someone coming in, not in the colour they played in. */
 .scores tr.up th,
 .scores tr.up td {

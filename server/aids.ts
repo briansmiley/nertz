@@ -40,6 +40,8 @@ export interface Aided {
   watch(): void;
   /** The table is someone else's, called `name`, who sits down at it (with a seat free) and is away: whoever asked hosts it no more. */
   hostAway(name: string): void;
+  /** The last bot seated is from now on a person who is away: no step makes one of a bot, or takes a window's connection. */
+  dropBot(): void;
   /** A bot sits down: slow if not said. */
   addBot(level?: BotLevel): void;
   /** Start, by whoever deals: the round is dealt, by `rng` if given (the room's own if not). */
@@ -119,7 +121,7 @@ export function botOut(room: Aided, nth = 0): void {
  * of each, after another time (`SCREEN_ROUND_MS`). `watch`: whoever asked gets up first, so `seated` bots sit at it, and
  * they watch. `away`: once the table is there, it is someone else's, who is away (`hostAway`): what a table that waits
  * for its host looks like to the others, until it is theirs (only between rounds: the lobby, where `full` keeps a seat
- * for them, and the sheets).
+ * for them, and the sheets, where one of three or more who played the round drops too, `dropBot`).
  */
 export function screen(room: Aided, { screen, seated = 2, long = false, busy = false, watch = false, away = false }: ScreenAsked): void {
   if (!room.allowed() || room.phase() !== 'lobby' || room.round() > 0) return;
@@ -165,6 +167,7 @@ export function screen(room: Aided, { screen, seated = 2, long = false, busy = f
   }
   if (screen === 'paused') room.pause();
   // (Last: nothing above is theirs to do once the table is someone else's.)
+  if (away && room.phase() === 'results' && room.seated() > MIN_PLAYERS) room.dropBot(); // (enough stay to be dealt the next round)
   if (away && room.phase() !== 'playing') room.hostAway(long ? LONG_NAMES.at(-1)! : 'Sam');
   room.changed();
 }

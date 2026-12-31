@@ -60,7 +60,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
     the bots at it (`seated` of them): the line along the foot that says you are watching, and its Take a seat or Join the
     queue (`?screen=paused&watch&seated=10`: a round in play at a full table; `paused` is in play, not paused, without you).
   - `&away` with `full` or a sheet (`sheet`, `later`, `stalemate`): the table is then someone else's, Sam's, who sits at
-    it and is away, so it waits for its host (`?screen=full&away`, `?screen=sheet&away&seated=5`); after a minute it is
+    it and is away, so it waits for its host (`?screen=full&away`, `?screen=sheet&away&seated=5`; on a sheet
+    with three or more seated, one bot that played the round is now a person who is away too); after a minute it is
     yours again, as it would be anyone's who was first at it and here.
 - `/dev/as/<handle>`: signs the window in as a made-up account (server/seed.ts) and goes home, or to `?to=<path>`:
   `/dev/as/main?to=/u/main/following` is Main's Following list, signed in as Main (`/followers`, who follows Main;
