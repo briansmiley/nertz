@@ -134,6 +134,19 @@ describe('rounds played offline', () => {
     expect(kept()).toEqual([['ada', 1], ['ada', 3]]);
   });
 
+  it("a guest's put off by the server (429: their address has sent its share) holds up no account's, and goes a minute later", async () => {
+    vi.useFakeTimers();
+    storage.set('nertz.rounds', JSON.stringify([null, null, 'ada', 'ada'].map((account, i) => ({ id: `r${i}`, account, at: 0, round: round(i + 1) }))));
+    const record = await load();
+    answers = [429, 200];
+    record.heard(who('ada'));
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(sent.map((r) => [r.account, r.round.number])).toEqual([[null, 1], ['ada', 3], ['ada', 4]]);
+    expect(kept()).toEqual([[null, 1], [null, 2]]);
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(storage.has('nertz.rounds')).toBe(false);
+  });
+
   it('remember who was signed in, name and picture, across a reload: who you are offline', async () => {
     let record = await load();
     answers = ['down'];

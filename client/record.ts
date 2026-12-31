@@ -68,20 +68,25 @@ const send = (round: Waiting): Promise<Answer> =>
 
 /** Whose rounds go: whoever the server says is signed in; while it has not said (a window playing offline never asks), whoever is remembered, nobody if it said nobody. */
 const sending = (): string | undefined => shown() ?? remembered()?.id;
-/** Guests' first, which wait for nobody: one waiting for its account ends a flush. */
-const next = (all: Waiting[]): Waiting | undefined => all.find((r) => r.account === null) ?? all.find((r) => r.account === sending());
-/** What is kept for a guest, then for whoever is signed in, is sent, the oldest first, until one does not get there (it and the rest wait for next time). One the server refuses for good is dropped. */
-const { change, settle, again, flush } = queue<Waiting>(KEY, AGAIN_MS, next, async (round) => {
-  const answer = await send(round);
-  if (answer === 'theirs') return false;
-  if (typeof answer === 'object') {
-    if (answer.again) again();
-    return false;
-  }
-  await settle(round.id);
-  return true;
-});
-export { flush };
+/** What `next` picks of what is kept is sent, one after another, until one does not get there (it and the rest wait for next time). One the server refuses for good is dropped. */
+function sender(next: (all: Waiting[]) => Waiting | undefined) {
+  const line = queue<Waiting>(KEY, AGAIN_MS, next, async (round) => {
+    const answer = await send(round);
+    if (answer === 'theirs') return false;
+    if (typeof answer === 'object') {
+      if (answer.again) line.again();
+      return false;
+    }
+    await line.settle(round.id);
+    return true;
+  });
+  return line;
+}
+/** Guests' rounds, and those of whoever is signed in, each the oldest first: apart, so that neither waits for what holds the other up (an account not signed in, an address that has sent its share). */
+const guests = sender((all) => all.find((r) => r.account === null));
+const theirs = sender((all) => all.find((r) => r.account === sending()));
+const { change } = guests; // (what is kept is one list, whichever changes it)
+export const flush = async (): Promise<void> => void (await Promise.all([guests.flush(), theirs.flush()]));
 onWho((you) => void (you && flush()));
 
 /** Account `id` is gone for good: what is kept for it is on its way to no record. */
