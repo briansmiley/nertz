@@ -418,6 +418,20 @@ export function Follow({ handle, name, small }: { handle: string; name: string; 
   );
 }
 
+/** On the notice that `handle` follows you: follow them too, and then that you do. Nothing where you did already (`following`, until who you follow is known). */
+export function FollowBack({ handle, following }: { handle: string; following: boolean }) {
+  const people = usePeople();
+  const is = people ? people.some((p) => p.handle === handle && p.following) : following;
+  const [on, turn] = useSwitch(is, (on) => follow(handle, on));
+  const [pressed, setPressed] = useState(false);
+  if (on) return pressed ? <span className="follow-back">Following</span> : null;
+  return (
+    <button type="button" className="follow-back" onClick={() => (setPressed(true), turn())}>
+      Follow back
+    </button>
+  );
+}
+
 /** A request to hear about them if they send. Their own settings stay private. */
 function Bell({ handle, name, choice }: { handle: string; name: string; choice: boolean | undefined }) {
   const on = useBell(handle, choice);

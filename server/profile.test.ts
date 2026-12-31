@@ -984,6 +984,38 @@ describe('profile', () => {
       expect(await listed.text()).not.toContain('"cyrus"');
     });
 
+    it('tells the one followed, in every window at a table, once: not again for a follow that is no news, nor for one undone and done again', async () => {
+      const dee: Googler = { sub: 'google-987', email: 'dee@example.com', name: 'Dee Dale' };
+      fakeGoogle([ADA, BOB, CY, dee]);
+      const ada = await signedIn(ADA);
+      const bob = await signedIn(BOB);
+      const cy = await signedIn(CY);
+      const windows = [await Client.open(server.port, null, 'Bob', undefined, true, bob.cookie), await Client.open(server.port, null, 'Bob', undefined, true, bob.cookie)];
+      const other = await Client.open(server.port, null, 'Cy', undefined, true, cy.cookie);
+      const heard = async (client: Client): Promise<unknown[]> => {
+        await client.synced();
+        return client.raw.map((m) => JSON.parse(m) as { t: string }).filter((m) => m.t === 'followed');
+      };
+      await follow(ada, 'bob');
+      const told = [{ t: 'followed', name: 'Ada', handle: 'ada', following: false }];
+      for (const w of windows) expect(await heard(w)).toEqual(told);
+      await follow(ada, 'bob');
+      await unfollow(ada, 'bob');
+      await follow(ada, 'bob');
+      for (const w of windows) expect(await heard(w)).toEqual(told);
+      // Cy, whom Bob follows already, and whose page is private: by name alone.
+      await follow(bob, 'cyrus');
+      expect(await heard(other)).toEqual([{ t: 'followed', name: 'Bob', handle: 'bob', following: false }]);
+      await cy.ask('/profile', { private: true }, { method: 'PUT' });
+      await follow(cy, 'bob');
+      expect(await heard(windows[0]!)).toEqual([...told, { t: 'followed', name: 'Cyrus', handle: null, following: true }]);
+      // Bob's signing in runs out (and the server has yet to look for any that have): nothing more is told there.
+      write('update session set expiresAt = ? where userId = (select id from user where email = ?)', new Date(Date.now() - 1000).toISOString(), BOB.email);
+      await follow(await signedIn(dee), 'bob');
+      expect(await heard(windows[0]!)).toHaveLength(2);
+      for (const c of [...windows, other]) c.ws.close();
+    });
+
     it('is nobody\'s for nobody signed in, and not of yourself, of nobody, or from another site', async () => {
       const ada = await signedIn(ADA);
       await signedIn(BOB);

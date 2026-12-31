@@ -129,8 +129,8 @@ export interface Accounts {
   refer(account: string, other: string): string;
   /** Whether `who`, as `account` says it (`refer`), is nobody who still has an account. */
   isGone(account: string, who: string): boolean;
-  /** `account` follows `followed`, or unfollows them. */
-  follow(account: string, followed: string, on: boolean): void;
+  /** `account` follows `followed`, or unfollows them: whether that changed anything. */
+  follow(account: string, followed: string, on: boolean): boolean;
   /** Only existing follows have bells. Changing them never creates a follow or subscribes a device. */
   setAllBells(account: string, on: boolean): void;
   setBell(account: string, followed: string, on: boolean): boolean;
@@ -721,7 +721,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     },
     refer,
     isGone: (account, who) => !(everyone.all() as { id: string }[]).some(({ id }) => refer(account, id) === who),
-    follow: (account, followed, on) => void (on ? follow : unfollow).run(account, followed),
+    follow: (account, followed, on) => (on ? follow : unfollow).run(account, followed).changes > 0,
     setAllBells: (account, on) => void setAllBells.run(+on, account),
     setBell: (account, followed, bell) => setBell.run(+bell, account, followed).changes > 0,
     setBeacon: (account, beacon) => void setBeacon.run(beacon, account),

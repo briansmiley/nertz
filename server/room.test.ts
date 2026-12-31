@@ -126,7 +126,7 @@ describe('Room', () => {
       const { room, conns } = roomWith(1, { testing: () => on });
       expect(send(room, conns[0]!, { t: 'screen', screen, ...more })).toBe(true);
       room.flush();
-      return { room, view: conns[0]!.last.room };
+      return { room, conn: conns[0]!, view: conns[0]!.last.room };
     };
     const first = open('sheet');
     expect([first.room.phase, first.room.round, first.room.lastRound?.scores.length, first.room.lastRound?.end.by]).toEqual(['results', 1, 2, 'nertz']);
@@ -160,6 +160,10 @@ describe('Room', () => {
     expect([dealt.room.round, dealt.room.phase]).toEqual([1, 'results']);
     vi.advanceTimersByTime(2500);
     expect([dealt.room.round, dealt.room.phase]).toEqual([2, 'playing']);
+    // (`followed`: a moment into play, you hear that someone follows you.)
+    const followed = open('followed');
+    vi.advanceTimersByTime(1000);
+    expect([followed.room.game!.status.at, followed.conn.of('followed')]).toEqual(['play', [{ t: 'followed', name: 'Gus', handle: 'gus', following: false }]]);
     // (`&watch`: you get up first, and watch the bots play, without a seat.)
     const watched = open('paused', { seated: 3, watch: true });
     expect([watched.room.game!.status.at, watched.view.players.length, watched.view.seats.taken]).toEqual(['play', 4, 3]);

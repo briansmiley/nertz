@@ -38,6 +38,7 @@ const HEARTBEAT_MS = 30_000;
 const MAX_ROOMS = 2000;
 const TABLES_PER_ADDRESS = 30; // tables one address may open in any ROOM_TTL_MS: so, about as many as it can have left behind at once
 const MAX_LISTED = 20; // tables on the home page's list: those opened last
+const FOLLOWED_MS = 60 * 60_000; // someone is told of the same follower once in this long, however often they unfollow and follow again
 const LIST_AFTER_MS = 8000; // a new table is listed only once it has been open this long: its host's time to make it private first
 const MAX_BUFFERED_BYTES = 1 << 20; // a client this far behind on snapshots is dropped
 const RATE_PER_SECOND = 60; // sustained messages per connection; far above what a hand can do
@@ -226,9 +227,9 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const real = accounts && rounds && realHandler({ accounts, rounds, home });
   /**
    * Who each open socket is signed in as: what its cookie said as it opened, until that signing in is over (signed out, run
-   * out, or the account gone), and then nobody. `over` tells the socket that it is.
+   * out, or the account gone), and then nobody. `over` tells the socket that it is; `send`, anything else.
    */
-  const signed = new Map<WebSocket, SignIn & { over: () => void }>();
+  const signed = new Map<WebSocket, SignIn & { over: () => void; send: (msg: ServerMsg) => void }>();
   /** Whether a signing in still stands. With accounts off just now, nobody can ask, nor sign out: a table brought back keeps whose hands are whose. */
   const stands = (session: string | undefined): boolean => !accounts || accounts.stands(session);
   /** An account is gone: its sockets are nobody's from now on, and so is whoever sits at a table as it. */
@@ -247,12 +248,21 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     for (const as of signed.values()) if (as.account.id === account.id) as.account = account;
     atEach(rooms.values(), (room) => room.reaccount(account));
   };
+  const toldOf = windowed<string>(1, FOLLOWED_MS);
+  /** Someone has begun to follow `account`: each of its sockets is told, in the words of its own list of followers (nothing of one it does not list). */
+  const followed = (account: string, by: string): void => {
+    const to = [...signed.values()].filter((as) => as.account.id === account && stands(as.session));
+    const them = to.length ? accounts?.people(account).find((p) => p.id === by) : undefined;
+    const name = them?.name ?? them?.handle;
+    if (!them || !name || !toldOf.take(`${by} ${account}`)) return;
+    for (const as of to) as.send({ t: 'followed', name, handle: them.handle, following: them.following });
+  };
   /** A table anyone may see listed (`/tables`): someone at it just now, not private, and not just opened (its host may be about to make it private). */
   const listed = (room: Room, now = Date.now()): boolean => room.connected > 0 && !room.unlisted && now - room.openedAt >= listAfterMs;
   /** The listed table someone is at just now, if they are at one: whoever follows them, or they follow, may go to it. */
   const tableOf = (account: string): string | null => [...rooms.values()].find((room) => listed(room) && room.hasHere(account))?.code ?? null;
   const pushKey = options.push?.publicKey ?? null;
-  const profile = db && accounts && home ? profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, tableOf, pushKey }) : null;
+  const profile = db && accounts && home ? profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, followed, tableOf, pushKey }) : null;
   // (Nowhere to send a ping without the keys: then there is no Beacon, and nothing of it is shown.)
   const pings = options.pings ?? (options.push ? byPush(options.push) : null);
   /** The tables followers may be called to just now (server/beacon.ts): on the home page's list, each with whoever they may be called by. */
@@ -501,7 +511,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     const seat = seatAt(conn, tablesFor(from));
     /** Which build the server serves, and who this socket is signed in as: said as it opens, and again once that is over. */
     const welcome = (): void => send({ t: 'welcome', build, as: signed.get(ws)?.account.id ?? null });
-    if (as) signed.set(ws, { ...as, over: welcome });
+    if (as) signed.set(ws, { ...as, over: welcome, send });
     welcome();
 
     ws.on('pong', () => {

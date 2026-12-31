@@ -219,9 +219,9 @@ type Room = Pick<Rect, 'w' | 'h'>;
 /**
  * The most a line is wide (and the field it is typed in), and the least worth reading. How high a line of one row is,
  * and of two, as the stylesheet has them, with what is between it and the next. And the most the open chat takes:
- * the field, and the longest line there is, whole.
+ * the field, and the longest line there is, whole. In less than `beside` a line's button goes under its words, not after them.
  */
-export const LINE = { most: 340, least: 160, one: 27, two: 46, still: 290 };
+export const LINE = { most: 340, least: 160, one: 27, two: 46, still: 290, beside: 210 };
 /** How high the field is, with what is between it and the lines. */
 export const FIELD = 46;
 /** How far under the buttons the lines begin. */

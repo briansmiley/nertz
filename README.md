@@ -56,6 +56,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   - `scores`: round 4 in play with the score sheet of the three before it open over it (`&busy` too).
   - `dealt`: a round ends, and its host (Sam, as with `&away`) deals the next while its end plays out: the button to go
     on to the deal, there and on the sheet.
+  - `followed`: a round in play, and Gus follows you (a long name with `&long`): the notice, with its Follow back. Signed
+    in as Main it follows him: `/dev/as/main?to=/?screen=followed` (once it has, the notice has no button: unfollow him at `/u/gus`).
   - `&watch` with any of these but `finished`, `jam` and `stuck`: you get up from the table first and watch it, with
     the bots at it (`seated` of them): the line along the foot that says you are watching, and its Take a seat or Join the
     queue (`?screen=paused&watch&seated=10`: a round in play at a full table; `paused` is in play, not paused, without you).

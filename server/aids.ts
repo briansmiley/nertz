@@ -51,6 +51,8 @@ export interface Aided {
   pause(): void;
   /** `fn` runs in `ms`, as every timer of the room's does. */
   later(ms: number, fn: () => void): void;
+  /** Whoever asked hears that `name`, whose page is `handle`, follows them. */
+  followed(name: string, handle: string): void;
   /** Everyone is owed a snapshot. */
   changed(): void;
 
@@ -74,6 +76,8 @@ export interface Aided {
 const LONG_NAMES = ['Bartholomew Quincey', 'Maximiliana Rosewood', 'Constantinople Jones', 'Wilhelmina Blackwood', 'Archibald Pennyworth', 'Seraphina Montgomery', 'Ptolemy Vanderbilt', 'Evangeline Holloway', 'Leopoldine Ashcombe'];
 /** How long after play opens a bot goes out, at a table whose code says one does (`out`). */
 const OUT_MS = 1500;
+/** How long after play opens someone follows you, at a table opened into `followed`: for the window to have drawn it. */
+const FOLLOWED_MS = 1000;
 /** How long into the end of the round its host deals the next, at a table opened into `dealt`. */
 const DEALT_MS = 2500;
 /** How long each round played out on the way to a screen's sheet ran, in turn: 4:12, 6:47, 2:58. */
@@ -161,11 +165,12 @@ export function screen(room: Aided, { screen, seated = 2, long = false, busy = f
     room.start(rng);
     room.hurry(); // round 2 dealt: the window opens its seats sheet
   }
-  if (screen === 'paused' || screen === 'feedback' || screen === 'settings' || screen === 'scores') {
+  if (screen === 'paused' || screen === 'feedback' || screen === 'settings' || screen === 'scores' || screen === 'followed') {
     open(room, rng);
     if (busy) underWay(room, 0);
   }
   if (screen === 'paused') room.pause();
+  if (screen === 'followed') room.later(FOLLOWED_MS, () => room.followed(long ? LONG_NAMES[0]! : 'Gus', 'gus')); // (a made-up account, server/seed.ts: it follows Main, who does not follow it)
   // (Last: nothing above is theirs to do once the table is someone else's.)
   if (away && room.phase() === 'results' && room.seated() > MIN_PLAYERS) room.dropBot(); // (enough stay to be dealt the next round)
   if (away && room.phase() !== 'playing') room.hostAway(long ? LONG_NAMES.at(-1)! : 'Sam');

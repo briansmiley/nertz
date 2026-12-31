@@ -603,6 +603,7 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
   social: social.tell,
   signal: social.tell,
   outOfVoice: social.tell,
+  followed: social.tell,
   pong: (msg) => {
     if (msg.at !== undefined) heardBack(msg.at);
   },

@@ -88,6 +88,8 @@ export type SocialServerMsg =
   | ({ t: 'social'; inVoice: VoiceMember[]; held: VoiceMember[]; ice?: IceServer[] } & SocialSettings)
   /** To one connection: it is out of voice, for the host's switches keep it out (its `voice` on was refused, or it has just been put out) or somebody else is signed in there now (sent before the `social` without it). */
   | { t: 'outOfVoice' }
+  /** To someone signed in, wherever they are at a table: someone has just begun to follow them. What their list of followers says of whoever it is and no more: no handle where the page is private. `following`: they follow them already. */
+  | { t: 'followed'; name: string; handle: string | null; following: boolean }
   /** `from` (an id) is stamped by the server. */
   | { t: 'signal'; from: number; data: string };
 
