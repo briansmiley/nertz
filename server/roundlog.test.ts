@@ -1,10 +1,10 @@
 // A round's log (server/roundlog.ts) is all of the round: played back, it comes to the cards the room had. (That what is
 // measured of it played back is what was measured of it as it was played: lab/notice.test.ts.)
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { deal, scoreRound } from '../shared/engine';
-import { rig, seeded, toPlay } from '../shared/testkit';
+import { hold, rig, seeded, toPlay } from '../shared/testkit';
 import type { GameState } from '../shared/types';
-import { LOG_BYTES } from './room';
+import { LOG_BYTES, RESHUFFLE_WAIT_MS } from './room';
 import { cameToSoon, faces, logOf, renamed, replay, type Ended, type Entry } from './roundlog';
 import type { RoundRecord } from './rounds';
 import { round as simulated } from './simulate';
@@ -117,6 +117,39 @@ describe("a round's log", () => {
     expect(said.map((did) => did.k)).toEqual(['tried', 'judged', 'tried', 'judged']);
     expect(piles).toBeLessThan(seen.length);
     expect(said.flatMap((did) => (did.k === 'tried' ? [did.seen] : []))).toEqual([seen.slice(0, piles), seen.slice(0, piles)]);
+  });
+
+  it('a reshuffle that waited out a card in hand plays back as it went: the card put back, then the stocks turned over (SMI-779)', () => {
+    vi.useFakeTimers();
+    try {
+      const { room, conns: [a, b], kept, end } = table();
+      const top = room.game!.players[0]!.work[0]!.cards.at(-1)!.id;
+      room.handle(a, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+      vi.advanceTimersByTime(1000);
+      room.handle(a, { t: 'intent', seq: 1, intent: hold(top) });
+      room.handle(a, { t: 'intent', seq: 2, intent: { k: 'stuck', on: true } });
+      room.handle(b, { t: 'intent', seq: 0, intent: { k: 'stuck', on: true } });
+      vi.advanceTimersByTime(RESHUFFLE_WAIT_MS);
+      expect(room.game!.reshuffles).toBe(1);
+      end();
+      const { log } = kept[0]!;
+      expect(log!.events.map(([, seat, did]) => [seat, did.k])).toEqual([[0, 'draw'], [0, 'hold'], [0, 'stuck'], [1, 'stuck'], [0, 'release'], [null, 'settled'], [0, 'end'], [1, 'end'], [null, 'settled']]);
+      expect(replay(log!).at(-1)!.state).toEqual(renamed(room.game, faces(room.game!)));
+      expect(logOf(log!.dealt, log!.events, LOG_BYTES)!.events).toEqual(log!.events);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a round ended by a vote while a reshuffle waits plays back with no reshuffle (SMI-779)', () => {
+    const { room, conns: [a, b], kept, end } = table();
+    room.handle(a, { t: 'intent', seq: 0, intent: hold(room.game!.players[0]!.work[0]!.cards.at(-1)!.id) });
+    room.handle(a, { t: 'intent', seq: 1, intent: { k: 'stuck', on: true } });
+    room.handle(b, { t: 'intent', seq: 0, intent: { k: 'stuck', on: true } });
+    end();
+    const { state } = replay(kept[0]!.log!).at(-1)!;
+    expect([state.status, state.reshuffles]).toEqual([{ at: 'over', end: { by: 'vote', voters: 2 } }, 0]);
+    expect(state).toEqual(renamed(room.game, faces(room.game!)));
   });
 
   it('past LOG_BYTES is dropped: the round is kept without one', () => {

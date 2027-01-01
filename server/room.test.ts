@@ -15,7 +15,7 @@ import { PICKUP_GRACE } from '../shared/tops';
 import { placeNear } from '../shared/table';
 import { seatAt } from './seat';
 import { testing } from './aids';
-import { HOLD_LAG_MS, HOST_AWAY_MS, KEPT, KEPT_SHAPES, QUIET_MS, Room, upgradesFrom, type Conn, type Kept } from './room';
+import { HOLD_LAG_MS, HOST_AWAY_MS, KEPT, KEPT_SHAPES, QUIET_MS, RESHUFFLE_WAIT_MS, Room, upgradesFrom, type Conn, type Kept } from './room';
 import type { RoundRecord } from './rounds';
 import { Client, FakeConn, opening, roomWith, rows, send, signedAs, startOver, startRound, unpause, type StateMsg } from './testkit';
 
@@ -1825,6 +1825,125 @@ describe('Room', () => {
     expect(back.room.paused).toEqual({ by: 'player', id: 0 });
     expect([room.game!.reshuffles, mine().waste.length]).toEqual([0, before.waste]);
     vi.useRealTimers();
+  });
+
+  describe('a reshuffle waits for a card in hand (SMI-779)', () => {
+    /** Two people at a table, both stuck, the first with their Ace of spades in hand (it can go down): and what each does next. */
+    const waiting = () => {
+      vi.useFakeTimers();
+      const { room, conns } = roomWith(2, { deal: rigged() });
+      const [a, b] = conns as [FakeConn, FakeConn];
+      startRound(room, a);
+      const ace = workTop(room.game!, 0, 0);
+      const seqs = [0, 0];
+      const does = (seat: 0 | 1, intent: Sent) => sendIntent(room, conns[seat]!, seqs[seat]!++, intent);
+      const reshuffles = () => room.game!.reshuffles;
+      const holding = () => room.game!.players.map((p) => p.holding);
+      does(0, { k: 'draw' });
+      vi.advanceTimersByTime(10 * STOCK_CARD_MS);
+      does(0, { k: 'stuck', on: true });
+      does(0, hold(ace));
+      does(1, { k: 'stuck', on: true });
+      expect([reshuffles(), holding()]).toEqual([0, [ace, null]]);
+      return { room, a, b, ace, does, reshuffles, holding };
+    };
+
+    it('put down where it goes, it calls the reshuffle off', () => {
+      const { room, ace, does, reshuffles } = waiting();
+      does(0, move(ace, felt(0, 0)));
+      expect(room.game!.players.map((p) => p.stuck)).toEqual([false, true]);
+      vi.advanceTimersByTime(RESHUFFLE_WAIT_MS * 3);
+      expect([reshuffles(), room.game!.players[0]!.waste.length]).toEqual([0, 3]);
+    });
+
+    it('let go, or put down where it does not go, the stocks are turned over at once', () => {
+      const one = waiting();
+      one.does(0, { k: 'release' });
+      expect([one.reshuffles(), one.room.game!.players[0]!.waste.length]).toEqual([1, 0]);
+      const two = waiting();
+      two.does(0, move(two.ace, { k: 'work', i: 1 }));
+      expect([two.reshuffles(), two.holding()]).toEqual([1, [null, null]]);
+    });
+
+    it('waits RESHUFFLE_WAIT_MS from when it began to, whatever is taken up since, and then puts the cards back itself', () => {
+      const { room, ace, does, reshuffles, holding } = waiting();
+      expect(RESHUFFLE_WAIT_MS).toBeGreaterThan(QUIET_MS); // (so the table's quiet is asked about meanwhile)
+      vi.advanceTimersByTime(QUIET_MS + 100);
+      const theirs = workTop(room.game!, 1, 0);
+      does(1, hold(theirs));
+      does(0, { k: 'release' }); // (the other still has one)
+      does(0, hold(ace));
+      vi.advanceTimersByTime(RESHUFFLE_WAIT_MS - QUIET_MS - 101);
+      expect([reshuffles(), holding()]).toEqual([0, [ace, theirs]]);
+      vi.advanceTimersByTime(1);
+      expect([reshuffles(), holding()]).toEqual([1, [null, null]]);
+      expect(room.game!.players.some((p) => p.stuck)).toBe(false);
+      expect(checkInvariants(room.game!)).toBeNull();
+    });
+
+    it('a wait called off leaves nothing of its time to the next', () => {
+      const { does, ace, reshuffles } = waiting();
+      vi.advanceTimersByTime(RESHUFFLE_WAIT_MS - 500);
+      does(0, { k: 'stuck', on: false }); // (they take it back, the card still in hand)
+      does(0, { k: 'stuck', on: true });
+      vi.advanceTimersByTime(RESHUFFLE_WAIT_MS - 1);
+      expect(reshuffles()).toBe(0);
+      does(0, move(ace, felt(0, 0)));
+      vi.advanceTimersByTime(RESHUFFLE_WAIT_MS);
+      expect(reshuffles()).toBe(0);
+    });
+
+    it('a pause puts the card back and stops the wait: the stocks are turned over as play goes on', () => {
+      const { room, b, reshuffles, holding } = waiting();
+      room.handle(b, { t: 'pause', on: true });
+      expect(holding()).toEqual([null, null]);
+      room.join(new FakeConn(), 'C', 'tok-cccc'); // (to watch: nothing is turned over for that either)
+      vi.advanceTimersByTime(RESHUFFLE_WAIT_MS * 3);
+      expect(reshuffles()).toBe(0);
+      unpause(room, b);
+      expect(reshuffles()).toBe(1);
+      vi.advanceTimersByTime(RESHUFFLE_WAIT_MS * 3);
+      expect(reshuffles()).toBe(1);
+    });
+
+    it('whoever holds the card gone, or up from their cards, it waits for them no more', () => {
+      const gone = waiting();
+      gone.room.disconnect(gone.a);
+      expect([gone.reshuffles(), gone.holding()]).toEqual([1, [null, null]]);
+      const stood = waiting();
+      standUp(stood.room, stood.a);
+      expect(stood.reshuffles()).toBe(1);
+    });
+
+    it('someone sitting back down, not stuck, calls it off: the card stays in hand', () => {
+      vi.useFakeTimers();
+      const { room, conns } = roomWith(3, { deal: rigged() });
+      const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
+      startRound(room, a);
+      const ace = workTop(room.game!, 0, 0);
+      standUp(room, c);
+      sendIntent(room, a, 0, hold(ace));
+      sendIntent(room, a, 1, { k: 'stuck', on: true });
+      sendIntent(room, b, 0, { k: 'stuck', on: true });
+      vi.advanceTimersByTime(QUIET_MS + 100); // (so nothing else asks of the table after they are back)
+      sitDown(room, c);
+      vi.advanceTimersByTime(RESHUFFLE_WAIT_MS);
+      expect([room.game!.reshuffles, room.game!.players[0]!.holding]).toEqual([0, ace]);
+    });
+
+    it('a table laid out to see it (`held`): you are stuck once you have a card in hand', () => {
+      vi.useFakeTimers();
+      const { room, conns } = roomWith(1, { testing: () => true });
+      const me = conns[0]!;
+      expect(send(room, me, { t: 'setup', code: '4_held' })).toBe(true);
+      vi.advanceTimersByTime(3000);
+      expect(room.game!.players.map((p) => p.stuck)).toEqual([false, true, true, true]);
+      sendIntent(room, me, 0, hold(room.game!.players[0]!.nertz.at(-1)!.id));
+      vi.advanceTimersByTime(1000);
+      expect([room.game!.players.every((p) => p.stuck), room.game!.reshuffles]).toEqual([true, 0]);
+      vi.advanceTimersByTime(RESHUFFLE_WAIT_MS);
+      expect([room.game!.players[0]!.holding, room.game!.reshuffles]).toEqual([null, 1]);
+    });
   });
 
   // SMI-536 review: the dealer watching a round of bots alone, the bots stuck, and the stocks never turned over.

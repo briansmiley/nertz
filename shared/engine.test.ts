@@ -29,6 +29,7 @@ import {
   resolveEndVote,
   resolveJam,
   resolveStuck,
+  reshuffleWaits,
   scoreRound,
   scoredMost,
   seatedPeople,
@@ -1259,6 +1260,16 @@ describe('stuck', () => {
     expect(r.players[0]!.nertz).toEqual(base.players[0]!.nertz);
     // the next group now shows different cards than the first one did
     expect(ids(flips(r, 0, 3).players[0]!.waste)).toEqual(['0:S2', '0:S3', '0:S4']);
+  });
+
+  it('waits (`reshuffleWaits`) while anyone with a say in it has a card in hand, once everyone is stuck', () => {
+    const held = stuck(stuck(run(base, [0, hold('0:H6')]), 0), 1);
+    expect(reshuffleWaits(held, [0, 1])).toBe(true);
+    expect(reshuffleWaits(run(held, [0, move('0:H6', work(0))]), [0, 1])).toBe(false);
+    expect(reshuffleWaits(run(held, [0, RELEASE]), [0, 1])).toBe(false);
+    // Not before everyone is stuck, nor for the card of someone with no say (up from their cards, say).
+    expect(reshuffleWaits(held, [0, 1, 2])).toBe(false);
+    expect(reshuffleWaits(held, [1])).toBe(false);
   });
 
   it('is a no-op once Nertz has been called', () => {

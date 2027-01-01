@@ -670,6 +670,17 @@ export function resolveJam(state: GameState, now: number, played: Iterable<numbe
 }
 
 /**
+ * Every seat in `activeSeats` has said it is stuck, and one of them has a card in hand: it may be the very move they
+ * have just seen, so the room does not turn the stocks over (`resolveStuck`) until it is put down (which takes back
+ * their "stuck") or let go.
+ */
+export function reshuffleWaits(state: GameState, activeSeats: Iterable<number>): boolean {
+  const active = new Set(activeSeats);
+  const voters = state.players.filter((p) => active.has(p.seat));
+  return isLive(state) && voters.every((p) => p.stuck) && voters.some((p) => p.holding !== null);
+}
+
+/**
  * If every seat in `activeSeats` (the connected players) has flagged "stuck":
  * - when the table is jammed (`resolveJam`, over the hands still `played`), the round ends there;
  *   With no hand played at all it is jammed whoever has or has not said so.

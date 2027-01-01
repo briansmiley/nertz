@@ -15,6 +15,7 @@ import type { BotLevel, Card, GameState, Intent, PlayerState, RoundEnd, RoundSco
  * What the room does to a round after anything that can end it or turn its stocks over (server/room.ts `settle`), told
  * only when it did something: asked whether the table is jammed (`jam`: it had been quiet a while), then whether
  * everyone `here` is stuck, of the hands still `played`, then whether all the `people` with a say voted to end it.
+ * Nobody is `here` while the round is paused or a reshuffle waits for a card in hand: the stocks are not turned over.
  */
 export interface Settled {
   k: 'settled';
@@ -29,7 +30,8 @@ export interface Settled {
  * out; `unheard`, the call's wait to be heard did (the `heard` after it are the server's word, not the windows');
  * `paused` (by the seat it is told of; by nobody, the server stopping) and `resumed`. Of who is at their cards: `up`
  * from them (for good: stood up, left, sent away; or `standing` for now) and `back`; `away`, their window gone (a
- * `release` and `heard` after any of these are the server's, for them), and `here` again.
+ * `release` and `heard` after any of these are the server's, for them), and `here` again. So are the `release`s
+ * just before a `settled` when a reshuffle has waited its time for cards in hand (server/room.ts `RESHUFFLE_WAIT_MS`).
  * `tried`: what a window said of the card in its hand (`held`) as it put it back, as it came (`seen`: the middle's tops
  * as it took the card up); of any other card, nothing.
  * `judged`: the server's verdict on whether the card in that seat's hand (`held`: the hand of the one sniped, if anyone

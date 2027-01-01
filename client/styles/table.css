@@ -638,6 +638,18 @@
   color: var(--ink);
 }
 
+/* (Within the pill: it lies close to your cards and your name.) */
+.stuck.waits {
+  animation: brighten 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes brighten {
+  to {
+    background: color-mix(in srgb, var(--marigold), var(--card) 65%);
+    border-color: color-mix(in srgb, var(--marigold), var(--card) 65%);
+  }
+}
+
 /* The call. It stands exactly where the nertz pile stood, card-sized. */
 .nertz {
   position: absolute;
@@ -984,7 +996,8 @@
 /* Reduced motion. A class rather than a media query: the player's own setting (prefs.ts) overrules the system's either way. */
 .calm .nertz,
 .calm .shout span,
-.calm .slot.centre.yours {
+.calm .slot.centre.yours,
+.calm .stuck.waits {
   animation: none;
 }
 
