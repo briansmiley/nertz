@@ -18,11 +18,12 @@ import { Crown } from './icons';
 /** How long each step of the end-of-round sequence takes (ms). */
 export const TIMING = { ruffle: 1400, flip: 1000, spread: 1100, open: 400, out: 1100, wash: 1400, sortEach: 1700, hold: 3250 };
 /**
- * How many times its pace the end of a round plays at in a window that asks for it fast (`Prefs.fastFinale`). Every
- * time in this file is at the one pace: a window plays them all `pace` times as fast (the stages, the canvas's clock,
- * the sound, and the table's own motions and stylesheet with them: Table.tsx `--finale-time`).
+ * The pace the end of a round plays at, and the one in a window that asks for it fast (`Prefs.fastFinale`). Every time
+ * in this file is at a pace of 1: a window plays them all `pace` times as fast (the stages, the canvas's clock, the
+ * sound, and the table's own motions and stylesheet with them: Table.tsx `--finale-time`).
  */
-export const FAST = 1.5;
+export const USUAL = 1.15;
+export const FAST = 1.4;
 /**
  * A table that is cleared (`Plan.clears`) is cleared between the wash and the sorting: the hands and the felt fade out,
  * then the places the piles will be gathered at fade in, each with its name, and only then are the cards sorted. This

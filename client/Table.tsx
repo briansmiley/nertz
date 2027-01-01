@@ -15,7 +15,7 @@ import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, RoomView, Suit } from '../shared/types';
 import { backOf, nameColour, CARD_H, CARD_R, CARD_W, Face, warm } from './cards/Face';
 import { useBackColour } from './colours';
-import { clearedAt, FAST, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
+import { clearedAt, FAST, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf, USUAL } from './Finale';
 import { aloftAt, computeLayout, countBox, inside, countdownTop, dealOrder, dealWait, drawnMini, MOTION, nertzCanWait, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
 import { clockAt, fitting, linesAt, measure, nameAt, pillsAt, skipAt, useFittings } from './fittings';
 import { useWindow } from './viewport';
@@ -686,8 +686,8 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const clears = !!plan?.clears;
   /** The table jammed a moment ago: it stands as it was, its hands dimming, before its end is shown (on every window's own clock, from the same snapshot). */
   const dimming = useDimming(results && game.status.at === 'over' && game.status.end.by === 'jam', room.round);
-  /** The pace the round's end plays at here (`FAST`), as it was asked for when the round was scored: one pace from its start to its end. */
-  const finalePace = useMemo(() => (prefs.fastFinale ? FAST : 1), [results, room.round]);
+  /** The pace the round's end plays at here (`USUAL` or `FAST`), as it was asked for when the round was scored: one pace from its start to its end. */
+  const finalePace = useMemo(() => (prefs.fastFinale ? FAST : USUAL), [results, room.round]);
   const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, turnsOf(gatherTurns(game, room.rounds.at(-1)?.scores ?? [])), clears, finalePace);
   const covered = stage === 'sheet' || seatsOpen;
   useEffect(() => {
@@ -1255,7 +1255,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     <>
     <div
       className={`table${L.shape === 'tall' ? ' tall' : L.shape === 'low' ? ' short' : ''}${cleared ? ' cleared' : ''}${held ? ' dragging' : ''}${frozen ? ' frozen' : ''}${paused ? ' paused' : ''}`}
-      style={finalePace === 1 ? undefined : ({ '--finale-time': 1 / finalePace } as CSSProperties)}
+      style={{ '--finale-time': 1 / finalePace } as CSSProperties}
       aria-hidden={paused || undefined}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
