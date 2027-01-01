@@ -4,7 +4,7 @@ import type { OpenTables } from '../shared/types';
 import { readTables } from './tables';
 
 describe('the open tables the server lists', () => {
-  const table = { code: 'ABCD', names: ['Ada', 'Bot Bix'], seats: 6, watching: 1, round: 2, playing: true };
+  const table = { code: 'ABCD', names: ['Ada', 'Bot Bix'], seats: 6, watching: 1, round: 2, playing: true, idle: false };
   const tables: OpenTables = { open: 1, tables: [table] };
 
   it('are what it says, and nothing else it may have sent along', () => {
@@ -41,6 +41,7 @@ describe('the open tables the server lists', () => {
     expect(readTables(200, { open: 1, tables: [{ ...table, names: 'Ada' }] })).toBeNull();
     expect(readTables(200, { open: 1, tables: [{ ...table, seats: 2.5 }] })).toBeNull();
     expect(readTables(200, { open: 1, tables: [{ ...table, playing: 1 }] })).toBeNull();
+    expect(readTables(200, { open: 1, tables: [{ ...table, idle: undefined }] })).toBeNull();
     expect(readTables(200, { open: 1, tables: [{ ...table, round: undefined }] })).toBeNull();
   });
 });

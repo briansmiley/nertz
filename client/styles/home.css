@@ -97,6 +97,11 @@
   text-align: left;
 }
 
+/* Nobody has done anything there for a while: in pencil. */
+.tables li .idle {
+  color: var(--ink-soft);
+}
+
 .tables li b {
   letter-spacing: 0.06em;
 }

@@ -2,16 +2,18 @@
 // with real sockets sitting at the tables. And how many tables one connection, or one address, can have the server hold.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
-import { CLOSE_OVER, MAX_PLAYERS, parseClientMsg } from '../shared/protocol';
+import { CLOSE_OVER, MAX_PLAYERS, parseClientMsg, PLAIN_LOOK } from '../shared/protocol';
 import { wire } from '../shared/testkit';
 import type { OpenTables } from '../shared/types';
 import { startServer, type NertzServer } from './index';
-import { Room, type Conn } from './room';
-import { Client, FakeConn, roomWith } from './testkit';
+import { IDLE_MS, Room, type Conn } from './room';
+import { Client, FakeConn, roomWith, send, startRound } from './testkit';
 
 const quiet = (): Conn => ({ send: () => {}, close: () => {} });
 
 describe('Room.summary', () => {
+  afterEach(() => void vi.useRealTimers());
+
   it('says who is at the table by name, how many watch, and which round is on; nothing that says who anyone is', () => {
     const room = new Room('ABCD', { schedule: () => {} });
     const [ann, bob, cy, dee] = [quiet(), quiet(), quiet(), quiet()];
@@ -20,7 +22,7 @@ describe('Room.summary', () => {
     room.handle(bob, { t: 'sit', on: true });
     room.join(cy, 'Cy', 'tok-cy');
     room.handle(cy, { t: 'sit', on: false });
-    expect(room.summary()).toEqual({ code: 'ABCD', names: ['Ann', 'Bob'], seats: MAX_PLAYERS, watching: 1, round: 0, playing: false });
+    expect(room.summary()).toEqual({ code: 'ABCD', names: ['Ann', 'Bob'], seats: MAX_PLAYERS, watching: 1, round: 0, playing: false, idle: false });
 
     room.join(dee, 'Dee', 'tok-dee');
     room.handle(ann, { t: 'addBot', level: 'slow' }); // (seated before Dee, and named after)
@@ -37,6 +39,47 @@ describe('Room.summary', () => {
 
     const text = JSON.stringify(room.summary());
     expect(text).not.toMatch(/tok-|"id"|"me"|"token"|"seat"/);
+    room.close();
+  });
+
+  it('is idle once no person has done anything there for IDLE_MS, whatever the bots play and the windows send by themselves', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(2);
+    const [ann, bob] = conns as [FakeConn, FakeConn];
+    const wait = (ms: number) => vi.setSystemTime(Date.now() + ms); // (no timer runs)
+    /** Whether the table, gone idle, is so still once `does` is done. */
+    const idleAfter = (does: () => unknown): boolean => {
+      wait(IDLE_MS);
+      expect(room.summary().idle).toBe(true);
+      does();
+      return room.summary().idle;
+    };
+    wait(IDLE_MS - 1);
+    expect(room.summary().idle).toBe(false);
+
+    expect(idleAfter(() => send(room, ann, { t: 'chat', text: 'Anyone there?' }))).toBe(false);
+    expect(idleAfter(() => send(room, ann, { t: 'addBot', level: 'slow' }))).toBe(false);
+    startRound(room, ann);
+    expect(idleAfter(() => send(room, bob, { t: 'intent', seq: 0, intent: { k: 'draw' } }))).toBe(false);
+
+    const { rev } = room;
+    expect(idleAfter(() => vi.advanceTimersByTime(20_000))).toBe(true);
+    expect(room.rev).toBeGreaterThan(rev); // (the bot has played)
+
+    const byThemselves = [
+      { t: 'deck', look: PLAIN_LOOK },
+      { t: 'intent', seq: 1, intent: { k: 'heard' } },
+      { t: 'voice', on: true, muted: true },
+      { t: 'signal', to: 0, data: '{}' },
+      { t: 'drag', id: room.game!.players[1]!.nertz.at(-1)!.id, w: 0.5, h: [1, 1], p: [0, 0] },
+      { t: 'watchBots', on: true },
+    ];
+    for (const msg of byThemselves) expect(idleAfter(() => expect(send(room, bob, msg)).toBe(true)), msg.t).toBe(true);
+
+    // A line lost and made again is the window's doing; somebody coming to the table is not.
+    room.disconnect(bob);
+    expect(idleAfter(() => room.join(new FakeConn(), 'P1', 'tok-0001', false, null, true))).toBe(true);
+    expect(idleAfter(() => room.join(new FakeConn(), 'Cy', 'tok-cy'))).toBe(false);
     room.close();
   });
 });
@@ -77,6 +120,7 @@ describe('GET /tables', () => {
     for (const ws of sockets.splice(0)) ws.terminate();
     await server?.close();
     server = undefined;
+    vi.useRealTimers();
   });
 
   it('lists the tables someone is at, the latest opened first whatever happens at them, and nothing that could be used to take a seat', async () => {
@@ -104,7 +148,7 @@ describe('GET /tables', () => {
     const bob = await open(code, 'Bob');
     const cy = await open(code, 'Cy', false);
     cy.send({ t: 'sit', on: false });
-    await vi.waitFor(async () => expect((await get()).tables).toEqual([{ code, names: ['Ann', 'Bob'], seats: MAX_PLAYERS, watching: 1, round: 0, playing: false }]));
+    await vi.waitFor(async () => expect((await get()).tables).toEqual([{ code, names: ['Ann', 'Bob'], seats: MAX_PLAYERS, watching: 1, round: 0, playing: false, idle: false }]));
 
     // The latest opened comes first, and stays there when something happens at the other.
     const dee = await open(null, 'Dee');
@@ -186,16 +230,28 @@ describe('GET /tables', () => {
     expect((await there(ann.code, 'POST')).status).toBe(405);
   });
 
-  it('lists at most twenty, and counts them all', async () => {
+  it('lists at most twenty, the idle ones after all the others, and counts them all', async () => {
     server = await startServer({ port: 0, listAfterMs: 0 });
     const port = server.port;
-    for (let i = 0; i < 22; i++) sockets.push((await Client.open(port, null, `P${i}`)).ws);
-    const res = await fetch(`http://127.0.0.1:${port}/tables`);
-    const { tables, open } = (await res.json()) as OpenTables;
+    const get = async () => (await (await fetch(`http://127.0.0.1:${port}/tables`)).json()) as OpenTables;
+    const first = await Client.open(port, null, 'P0');
+    sockets.push(first.ws);
+    for (let i = 1; i < 22; i++) sockets.push((await Client.open(port, null, `P${i}`)).ws);
+    const { tables, open } = await get();
     expect(server.rooms.size).toBe(22);
     expect(open).toBe(22);
     expect(tables).toHaveLength(20);
-    expect(new Set(tables.map((t) => t.code)).size).toBe(20);
+    const codes = tables.map((t) => t.code);
+    expect(new Set(codes).size).toBe(20);
+    expect(codes).not.toContain(first.code); // (opened before twenty others)
+
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + IDLE_MS });
+    first.send({ t: 'chat', text: 'Anyone there?' });
+    await first.synced();
+    const later = await get();
+    expect(later.open).toBe(22);
+    expect(later.tables.map((t) => t.code)).toEqual([first.code, ...codes.slice(0, 19)]);
+    expect(later.tables.map((t) => t.idle)).toEqual([false, ...Array<boolean>(19).fill(true)]);
   });
 });
 

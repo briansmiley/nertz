@@ -650,9 +650,11 @@ export interface TableSummary {
   round: number;
   /** Round `round` is on: dealt, and not yet scored. */
   playing: boolean;
+  /** Nobody has done anything there for a while (server/room.ts `IDLE_MS`), though a window is still open at it. */
+  idle: boolean;
 }
 
-/** What `GET /tables` answers: how many tables someone is at just now, and the latest opened of them (the list is cut short). */
+/** What `GET /tables` answers: how many tables someone is at just now, and the first of them (the list is cut short): the latest opened first, with the idle ones after all the others. */
 export interface OpenTables {
   open: number;
   tables: TableSummary[];

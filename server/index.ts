@@ -37,7 +37,7 @@ const UPDATE_MS = 500; // stopping for an update, the server stays this long aft
 const HEARTBEAT_MS = 30_000;
 const MAX_ROOMS = 2000;
 const TABLES_PER_ADDRESS = 30; // tables one address may open in any ROOM_TTL_MS: so, about as many as it can have left behind at once
-const MAX_LISTED = 20; // tables on the home page's list: those opened last
+const MAX_LISTED = 20; // tables on the home page's list
 const LIST_AFTER_MS = 8000; // a new table is listed only once it has been open this long: its host's time to make it private first
 const MAX_BUFFERED_BYTES = 1 << 20; // a client this far behind on snapshots is dropped
 const RATE_PER_SECOND = 60; // sustained messages per connection; far above what a hand can do
@@ -355,10 +355,12 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         const open = [...rooms.values()].filter((room) => listed(room, now));
         const body: OpenTables = {
           open: open.length,
+          // The latest opened first, and never by what happens at them, or the list would change its order as it is read.
+          // But for one thing, rare enough: a table gone idle goes last, so that it keeps no other off the list.
           tables: open
-            .sort((a, b) => b.openedAt - a.openedAt) // (never by what happens at them: the list would change its order as it is read)
+            .sort((a, b) => Number(a.idle(now)) - Number(b.idle(now)) || b.openedAt - a.openedAt)
             .slice(0, MAX_LISTED)
-            .map((room) => room.summary()),
+            .map((room) => room.summary(now)),
         };
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
         res.end(req.method === 'HEAD' ? undefined : JSON.stringify(body));
