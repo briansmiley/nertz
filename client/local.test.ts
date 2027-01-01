@@ -6,6 +6,9 @@ import { dragsOn } from '../shared/engine';
 import { lcg } from '../shared/testkit';
 import type { RoomView } from '../shared/types';
 import { local } from './local';
+import { keep } from './record';
+
+vi.mock('./record', () => ({ keep: vi.fn() }));
 
 /** A window on a local line: everything it heard, and the table as it last saw it. */
 function dial() {
@@ -40,6 +43,7 @@ async function seated() {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.mocked(keep).mockReset();
   vi.unstubAllGlobals();
 });
 
@@ -146,11 +150,15 @@ describe('a local line', () => {
     vi.useFakeTimers();
     const w = await seated();
     w.say({ t: 'setup', code: 'out' });
+    w.say({ t: 'intent', seq: 1, intent: { k: 'draw' } }); // (a hand is scored if it was played)
     for (let i = 0; i < 100 && w.room()!.game?.status.at !== 'grace'; i++) await vi.advanceTimersByTimeAsync(50);
     expect(w.room()!.game!.status).toMatchObject({ at: 'grace', unheard: [w.room()!.seat] });
-    w.say({ t: 'intent', seq: 1, intent: { k: 'heard' } });
+    w.say({ t: 'intent', seq: 2, intent: { k: 'heard' } });
     await vi.advanceTimersByTimeAsync(0);
     expect(w.room()!.phase).toBe('results');
+    // Nobody is signed in: the round is kept to send as a guest's, under the name they played by.
+    expect(vi.mocked(keep).mock.calls).toEqual([[expect.objectContaining({ code: w.room()!.code }), null]]);
+    expect(vi.mocked(keep).mock.calls[0]![0].hands.filter((h) => !h.bot)).toMatchObject([{ name: 'Ada', account: null }]);
     w.line.close();
   });
 
@@ -178,6 +186,7 @@ describe('a local line', () => {
     expect(w.room()!.rounds.at(-1)!.scores).toHaveLength(3); // the bots': you touched nothing, so yours is not scored
     await playRound();
     expect(w.room()).toMatchObject({ phase: 'results', round: 2 });
+    expect(keep).not.toHaveBeenCalled(); // (rounds you did not play)
 
     w.say({ t: 'start' });
     await vi.advanceTimersByTimeAsync(100);

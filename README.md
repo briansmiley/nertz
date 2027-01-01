@@ -1196,17 +1196,17 @@ no handle in the list and no figures. You can still unfollow them in Following. 
 first, as you cannot follow them again while their page is private.
 
 Rounds played offline count too, for whoever was last signed in in that browser as the round ends, whose name the table shows (a sign-in that was good is trusted
-offline: there is nobody to ask), unless **Save stats** (in the settings while offline, when someone was signed in
+offline: there is nobody to ask), or with nobody signed in as a guest's, like a guest's round online, unless **Save stats** (in the settings while offline, when someone was signed in
 there last; on unless switched off) says not. They wait in the browser (`client/record.ts`) and go as soon as there is a network,
-without going back online: the server takes them for that same account if it is signed in there; another account's wait for theirs. **Sign out** beside Save stats forgets the
-account there (nothing more is kept; what was waits for it), ends the browser's notifications, and signs it out at the server once that is back. `POST /stats {id, account, at, round}` takes
+without going back online: the server takes them for that same account if it is signed in there; another account's wait for theirs, and a guest's go whoever is signed in, and stay a guest's. **Sign out** beside Save stats forgets the
+account there (what is played after is a guest's; what was kept waits for it), ends the browser's notifications, and signs it out at the server once that is back. `POST /stats {id, account, at, round}` takes
 one, for the cookie's account: 401 for nobody signed in and 409 for someone signed in who is not `account` (it keeps
 waiting), 400 for anything but a round of one person and bots that holds together (it is dropped), and the person's
-hand is the account's whatever was sent. Its log goes with it only if it plays back on the server's engine to the end
+hand is the account's whatever was sent. A guest's says `account: null` and comes with no `x-nertz-as`: the cookie is not looked at, and its rate is its address's. Its log goes with it only if it plays back on the server's engine to the end
 and the scores sent; any other, the round is kept without it (and in the browser, short of room, the oldest logs give
 way, never a round). A round sent twice is kept once (`round.offline`, the browser's id for it),
 and both times answered 200. Played with nobody but bots, they count as such: in All and Bots, never in Humans or
-Humans and bots. Whatever sitting one names, it is kept as one of the account's own, so nobody's rounds go into someone else's.
+Humans and bots. Whatever sitting one names, it is kept as one of the account's own (a guest's, under an id made from the browser's), so nobody's rounds go into someone else's.
 
 `/profile` is one's own profile, by one's cookie (`server/profile.ts`): `GET` it (or, for nobody signed in, just the ways
 in: a 200, so that a guest's page load logs no error); `PUT {name?, handle?, private?, beacon?}` a new name to go by, a handle of their own (in any case: kept in

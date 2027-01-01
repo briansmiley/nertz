@@ -6,6 +6,7 @@
 // `POST /stats` adds to one's own record a round played offline (client/record.ts): sent by the browser it was played
 // in, once that browser is back, by the account it was played signed in as. It is taken only as a round of one person
 // and bots, and the person is whoever the cookie says; a round sent twice (by the id its browser gave it) is kept once.
+// One a guest played is sent as nobody's (no `AS_HEADER`, `account` null) and kept as a guest's, whatever the cookie says.
 // Its log is kept with it only if it plays back here to the round sent (`playedBack`): otherwise the round goes without.
 // `GET /usage` is how much the game is played (`Usage`), for an admin alone (server/accounts.ts): to anyone else signed
 // in it is not there. `?zone=` is the asker's time zone, as their browser names it (UTC unless said); `?among=` picks
@@ -17,15 +18,17 @@
 // oldest first. `GET /logs/<handle>` is that person's rounds, for themselves or an admin; `GET /logs/everyone` every
 // round kept, for an admin alone: to anyone else signed in neither is there. Whose a hand is, is said to an admin of
 // every hand, and to anyone else of their own alone. `GET /logs/readme.md` says what is in them (server/logs.md), to anyone.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { NERTZ_SIZE } from '../shared/engine';
-import { LOGS_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
+import { AS_HEADER, LOGS_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { BOT_LEVELS, cleanName, handleOf, isObj, isRoomCode, MAX_PLAYERS } from '../shared/protocol';
 import { AMONG, isRecordSpan, RECORD_AMONG, type Page, type RoundEnd } from '../shared/types';
 import type { Accounts } from './accounts';
-import { json, jsonIn, preamble, readBytes, TOO_BIG } from './http';
+import { addressKey } from './feedback';
+import { clientIp, json, jsonIn, preamble, readBytes, TOO_BIG } from './http';
 import { windowed } from './limit';
 import { LOG_BYTES } from './room';
 import { cameToSoon, logOf } from './roundlog';
@@ -44,8 +47,8 @@ const MAX_OFFLINE_BYTES = 2 * LOG_BYTES;
  */
 const MOST_ENTRIES = 40_000;
 /**
- * How much of rounds played offline one account may send in OFFLINE_MS, taken or not: so many shares of OFFLINE_SHARE
- * bytes, a round counting one for each it comes to or begins (an ordinary one, one; the longest a room would log, 21;
+ * How much of rounds played offline one account, or the guests of one address, may send in OFFLINE_MS, taken or not: so
+ * many shares of OFFLINE_SHARE bytes, a round counting one for each it comes to or begins (an ordinary one, one; the longest a room would log, 21;
  * the most that is read at all, 40). By its size, since that is what it costs to play back: a log as long as a room
  * lets one be takes the game a second or so, a few milliseconds at a time, and of those there are then three a minute
  * at most, while rounds as they are played go up sixty a minute. Taken as the request comes, by the size it says it is
@@ -74,11 +77,11 @@ const whole = (n: unknown, least: number, most: number): n is number => Number.i
 const text = (v: unknown, most: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= most;
 
 /**
- * What a browser sent as a round played offline by `account`, as a round to keep: null for anything that is not one.
- * One hand is a person's, `account`'s whatever the browser says, and every other hand (one at least) a bot's; seats,
+ * What a browser sent as a round played offline by `account` (null: a guest), as a round to keep: null for anything that
+ * is not one. One hand is a person's, `account`'s whatever the browser says, and every other hand (one at least) a bot's; seats,
  * players and scores hold together; the sitting it was played in is kept apart from everyone else's.
  */
-export async function offlineRound(v: unknown, account: string, sitting: (game: string) => string): Promise<RoundRecord | null> {
+export async function offlineRound(v: unknown, account: string | null, sitting: (game: string) => string): Promise<RoundRecord | null> {
   const r = v as Partial<Record<keyof RoundRecord, unknown>> | null;
   if (!r || typeof r !== 'object' || !text(r.game, 64) || typeof r.code !== 'string' || !isRoomCode(r.code) || !whole(r.number, 1, MOST_ROUNDS)) return null;
   if (typeof r.ms !== 'number' || !(r.ms >= 0 && r.ms <= MOST_MS)) return null;
@@ -108,7 +111,7 @@ export async function offlineRound(v: unknown, account: string, sitting: (game: 
     if (snipes.some((o) => o.of === s.of && o.card === s.card)) return null;
     snipes.push({ by: s.by as number, of: s.of as number, card: s.card });
   }
-  // (A sitting's id is the browser's to make: it is kept under an id drawn for it (`sitting`, `Rounds.offline`), so it
+  // (A sitting's id is the browser's to make: it is kept under another (`sitting`: `Rounds.offline`, `guestSitting`), so it
   // can be no sitting of anyone else's, and says nothing of whose it was.)
   // (How many reshuffles it had is not known from a browser from before it said: nor kept, for anything that is not a count.)
   const reshuffles = whole(r.reshuffles, 0, MOST_RESHUFFLES) ? r.reshuffles : null;
@@ -140,10 +143,16 @@ async function playedBack(v: unknown, round: RoundRecord): Promise<{ log: NonNul
   return { log: { size: dealt.players.length, seats, dealt, events }, reshuffles: came.reshuffles };
 }
 
+/**
+ * The id a guest's sitting `game`, played offline, is kept under: made from the browser's own, so the same for each of its
+ * rounds with nothing kept to say so, and one way, so that no browser can name one that comes to a sitting it knows of.
+ */
+const guestSitting = (game: string): string => createHash('sha256').update(`guest's offline sitting: ${game}`).digest('hex').slice(0, 32);
+
 export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; rounds: Rounds; home: string | undefined }) {
   const { who, still, body, nobody } = preamble({ accounts, home });
   const sent = windowed<string>(OFFLINE_SHARES, OFFLINE_MS);
-  /** The accounts a round played offline is being read or played back for now: one at a time each. */
+  /** Whose rounds played offline are being read or played back now (an account, or the guests of an address): one at a time each. */
   const sending = new Set<string>();
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -169,35 +178,42 @@ export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; r
    * 400 for anything that is no such round (the browser drops it); 429 for more than an account may send in a while
    * (`OFFLINE_SHARES`: the browser tries again), or while another of theirs is still being read or played back. It
    * counts as played at `at`, or now if that is later.
+   * With no `AS_HEADER` it is a guest's: `account` is null (401 for any that does not say so), who is signed in is not
+   * asked, and the rate is its address's. It may come from any address the game is at, not `home` alone, as reports do
+   * (server/feedback.ts): JSON alone (415), which another site's page cannot send.
    */
   async function offline(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    // (Who it is first: nothing is read, or played back, for nobody, or for someone who has sent their share.)
-    const me = await who(req, res, ['GET', 'POST']);
-    if (!me) return;
+    // (Who it is first: nothing is read, or played back, for an account that is not signed in, or for anyone who has sent their share.)
+    const guest = req.headers[AS_HEADER] === undefined;
+    if (guest && !/^application\/json\s*(;|$)/i.test(req.headers['content-type'] ?? '')) return json(res, 415, null);
+    const me = guest ? null : await who(req, res, ['GET', 'POST']);
+    if (!guest && !me) return;
+    const sender = me ? me.id : `guest ${addressKey(clientIp(req))}`; // (a space: no account's id)
     const now = Date.now();
     const length = Number(req.headers['content-length']);
     const charged = sharesOf(Number.isSafeInteger(length) && length >= 0 ? length : MAX_OFFLINE_BYTES);
-    if (sending.has(me.id) || !sent.take(me.id, now, charged)) return json(res, 429, null);
-    sending.add(me.id);
+    if (sending.has(sender) || !sent.take(sender, now, charged)) return json(res, 429, null);
+    sending.add(sender);
     try {
       const came = await body(req, res, me, MAX_OFFLINE_BYTES, async (from, max): Promise<unknown> => {
         const bytes = await readBytes(from, max);
-        sent.give(me.id, charged - sharesOf(bytes === TOO_BIG ? max : bytes.length));
+        sent.give(sender, charged - sharesOf(bytes === TOO_BIG ? max : bytes.length));
         return bytes === TOO_BIG ? TOO_BIG : jsonIn(bytes);
       });
       if (!came) return;
       const said = came.said as { id?: unknown; account?: unknown; at?: unknown; round?: unknown } | null;
-      if (!said || typeof said !== 'object' || typeof said.account !== 'string') return json(res, 400, null);
-      if (said.account !== me.id) return json(res, 409, null);
+      if (!me && said?.account !== null) return void nobody(res);
+      if (!said || typeof said !== 'object' || (me && typeof said.account !== 'string')) return json(res, 400, null);
+      if (me && said.account !== me.id) return json(res, 409, null);
       const { id, at } = said;
       if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id) || !whole(at, 1, Number.MAX_SAFE_INTEGER)) return json(res, 400, null);
-      const round = await offlineRound(said.round, me.id, (game) => rounds.offline(me.id, game));
+      const round = await offlineRound(said.round, me && me.id, me ? (game) => rounds.offline(me.id, game) : guestSitting);
       if (!round) return json(res, 400, null);
-      if (!still(req, me)) return void nobody(res); // (signed out, or deleted, while it was played back: nothing is kept)
+      if (me && !still(req, me)) return void nobody(res); // (signed out, or deleted, while it was played back: nothing is kept)
       rounds.keep(round, Math.min(at, now), id);
       json(res, 200, { ok: true });
     } finally {
-      sending.delete(me.id);
+      sending.delete(sender);
     }
   }
 }

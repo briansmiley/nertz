@@ -65,7 +65,7 @@ export interface Prefs {
   fps: boolean;
   /** Play offline: tables of this window's own, with bots, and nothing asked of the game server (client/net.ts `NetState.offline`, which is what to go by). */
   offline: boolean;
-  /** Rounds played offline count toward the record of whoever was last signed in here, once they are back (client/record.ts). */
+  /** Rounds played offline count toward the record of whoever was last signed in here, once they are back, and a guest's are kept for the server too (client/record.ts). */
   saveStats: boolean;
   /** Your backs without the white edge: the pattern runs to the edge of the card. */
   bare: boolean;
