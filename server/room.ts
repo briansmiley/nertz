@@ -171,14 +171,14 @@ export const BOT_NAMES = [
   '🤖 Gem', '🤖 Gil', '🤖 Gus', '🤖 Gwen', '🤖 Gordo', '🤖 Gort',
   '🤖 Hal', '🤖 Hank', '🤖 Hope', '🤖 Hugo', '🤖 Hattie', '🤖 Hector',
   '🤖 Ian', '🤖 Ida', '🤖 Ivy', '🤖 Igor', '🤖 Inez',
-  '🤖 Jax', '🤖 Jem', '🤖 Joy', '🤖 Jude', '🤖 Jasper', '🤖 Junipe', '🤖 Jean', '🤖 Jay',
-  '🤖 Kai', '🤖 Kay', '🤖 Kira', '🤖 Kit', '🤖 Kermit', '🤖 Kiki', '🤖 Kat',
+  '🤖 Jax', '🤖 Jem', '🤖 Joy', '🤖 Jude', '🤖 Jasper', '🤖 Joon', '🤖 Jean', '🤖 Jay',
+  '🤖 Kay', '🤖 Kira', '🤖 Kit', '🤖 Kermit', '🤖 Kiki', '🤖 Kat',
   '🤖 Lena', '🤖 Leo', '🤖 Liv', '🤖 Lou', '🤖 Lupin', '🤖 Luella',
   '🤖 Mae', '🤖 Max', '🤖 Mina', '🤖 Moe', '🤖 Mabel', '🤖 Marvin', '🤖 Marv',
   '🤖 Nan', '🤖 Ned', '🤖 Nico', '🤖 Nova', '🤖 Nigel', '🤖 Nellie',
   '🤖 Ola', '🤖 Opal', '🤖 Otto', '🤖 Oz', '🤖 Olive', '🤖 Oswald',
   '🤖 Pax', '🤖 Peg', '🤖 Pip', '🤖 Pru', '🤖 Pepper', '🤖 Percy',
-  '🤖 Quill', '🤖 Quin', '🤖 Quip', '🤖 Quincy', '🤖 Queeni',
+  '🤖 Quill', '🤖 Quin', '🤖 Quip', '🤖 Quincy',
   '🤖 Ray', '🤖 Rex', '🤖 Rosa', '🤖 Rue', '🤖 Rufus', '🤖 Ramona',
   '🤖 Sid', '🤖 Sky', '🤖 Sol', '🤖 Sue', '🤖 Sprout', '🤖 Stella',
   '🤖 Taz', '🤖 Tess', '🤖 Tia', '🤖 Tom', '🤖 Tilly', '🤖 Turnip',
@@ -187,7 +187,7 @@ export const BOT_NAMES = [
   '🤖 Wes', '🤖 Win', '🤖 Wren', '🤖 Wyn', '🤖 Waldo', '🤖 Winnie',
   '🤖 Xan', '🤖 Xeno', '🤖 Xia', '🤖 Xavier', '🤖 Xena',
   '🤖 Yan', '🤖 Yara', '🤖 Yule', '🤖 Yuri', '🤖 Yvette', '🤖 Yogi',
-  '🤖 Zed', '🤖 Zeke', '🤖 Zia', '🤖 Zoe', '🤖 Zelda', '🤖 Ziggy',
+  '🤖 Zed', '🤖 Zeke', '🤖 Zia', '🤖 Zoe', '🤖 Ziggy',
 ];
 
 /**
